@@ -572,13 +572,14 @@ struct Session {
                 const bool room = engine.pos() + most <= engine.max_context();
                 const int offered = look && room ? repeats.propose(most - 1, w + 1) : 0;
                 const int match = repeats.last_match();
+                const int repeat_widest = match >= kCopyMatch ? most : std::min(most, kBlockWindow);
                 const int widest = match >= kCopyMatch ? most : std::min(most, block_window);   // this round's window
-                const int k = std::min(offered, widest - 1);
+                const int k = std::min(offered, repeat_widest - 1);
                 // A repeat that fills the window, from a match of a length that has been right nine times in ten,
                 // is taken as it is: the block would mostly say the same, and asking it takes time.  Otherwise the
                 // block guesses, each guess from the one before, while a guess more pays (Guesses).
                 const bool blocks = engine.drafts() && room && !(k == widest - 1 && policy.lookup_rate(match) >= 0.9);
-                const bool ask = guesses.begin(blocks, policy);
+                const bool ask = guesses.begin(blocks, policy, engine.guesses_at_once());
                 // the round's time, as the policy counts it: a window of `in` tokens wrote n of them
                 const auto count = [&](int in, int n) {
                     return guesses.end(in, n, ms_since(round), engine.took_record());
@@ -604,13 +605,15 @@ struct Session {
                 }
                 w[0] = t;
                 if (!use.lookup) std::copy(d, d + use.t - 1, w + 1);
+                if (card_picks) engine.eval_picks();
                 engine.window(w, use.t);
                 // logits_of(i) is what follows w[i].  A guess that is what was picked has been through the model
                 // already; the token an answer ends with is shown and never fed, as without guesses.
                 int right = 0;
                 bool more = true;
-                t = pick(engine.logits_of(0));
-                while (right < use.t - 1 && t == w[right + 1] && (more = show(t))) t = pick(engine.logits_of(++right));
+                t = card_picks ? engine.picked(0) : pick(engine.logits_of(0));
+                while (right < use.t - 1 && t == w[right + 1] && (more = show(t)))
+                    t = card_picks ? engine.picked(++right) : pick(engine.logits_of(++right));
                 engine.keep(right + 1);
                 kept.read(w, right + 1);
                 r.guessed += use.t - 1;
@@ -1672,8 +1675,8 @@ void usage() {
                  "                         Metal default: q8_0 for a compatible Qwen35MoE geometry, else fp16\n"
 #endif
                  "  --expert-swaps N       while an answer is written, up to N experts it keeps using are on their way\n"
-                 "                         into VRAM, in place of cached ones it uses less (default 64, 0 = the cache\n"
-                 "                         stays as it was loaded)\n"
+                 "                         into VRAM, in place of cached ones it uses less (default 64, Inkling 2: 128;\n"
+                 "                         up to 256; 0 = the cache stays as it was loaded)\n"
                  "  --ram-experts-mib N    hold N MiB of RAM for the experts outside VRAM, during answers too: the ones\n"
                  "                         used most lately; the rest stay in the file cache for other programs to take,\n"
                  "                         and are read back when a token needs them (default: all of them when they\n"
@@ -1731,10 +1734,10 @@ void usage() {
                  "                         little (default 0 = none is; setup gives Qwen3.6 6)\n"
                  "  --route-top N          a token's experts from place N+1 on are left out, in VRAM or not, where\n"
                  "                         the host routes (default 0 = none is)\n"
-                 "  --attn-requant TYPE    Inkling 2: its attention's matrices quantized again to TYPE (q5_0, q4_0\n"
-                 "                         or iq4_nl) at load: fewer bytes a token, and the answers move a little\n"
-                 "                         (default: the file's types; setup gives an 8 GB card q5_0); off or none\n"
-                 "                         says the default (the last --attn-requant counts)\n"
+                 "  --attn-requant TYPE    Inkling 2: its attention's matrices quantized again to TYPE (q5_k, q6_k,\n"
+                 "                         q5_0, q4_0 or iq4_nl) at load: fewer bytes a token, and the answers move\n"
+                 "                         a little (default: the file's types; setup gives an 8 GB card q5_k); off\n"
+                 "                         or none says the default (the last --attn-requant counts)\n"
                  "  --loop-bf16            Inkling 2: its loop controllers' matrices in BF16, not F32;\n"
                  "                         --no-loop-bf16 says the default (F32; the last one counts)\n"
                  "  --prompt-int8          Inkling 2 on an RTX 20 (Turing): its prompt products on the int8 tensor\n"
@@ -1870,7 +1873,7 @@ int main(int argc, char** argv) {
         else if (a == "--tail-skip") o.tail_skip = std::atoi(val());
         else if (a == "--route-top") o.route_top = std::atoi(val());
         else if (a == "--attn-requant") {
-            // off / none: the file's types, so a flag appended to a run config can undo setup's q5_0
+            // off / none: the file's types, so a flag appended to a run config can undo setup's q5_k
             std::string t = val(), low = t;
             for (char& c : low) c = (char) std::tolower((unsigned char) c);
             o.attn_requant = (low == "off" || low == "none") ? std::string() : t;

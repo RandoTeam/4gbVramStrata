@@ -591,7 +591,7 @@ FAMILIES = {
                 # UD-Q3_K_XL on the RTX 4070 Laptop (8 GB), medians of 3 rounds: 43.7 -> 55.8 tokens/s written in the short
                 # chat, 439 -> 466 read and 33.6 -> 41.9 written after the long prompt; --inkling-small-card off leaves
                 # them out, and a later setup run keeps that (fourgbvram_small_card()).
-                "small_card_args": ["--attn-requant", "q5_0", "--loop-bf16", "--tail-skip", "4"],
+                "small_card_args": ["--attn-requant", "q5_k", "--loop-bf16", "--tail-skip", "4"],
                 "models": {"UD-Q4_K_XL": {"about": "4-bit experts (NVFP4, Unsloth Dynamic), 8-bit where they write",
                                           "download_gb": 17.6, "ram_gb": 21, "arena_gb": 15.797846016,
                                           "vram_beside_gb": 3.7},
@@ -5457,6 +5457,8 @@ def data_folder(requested: str | None) -> tuple:
 def write_config(path: Path, cfg: dict):
     """A run config, written whole or not at all (#459): to a temporary file first, then moved over the old one, so
     a setup stopped half-way (a closed window, a full disk) never leaves an empty strata-*.json behind."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     os.replace(tmp, path)
@@ -6484,6 +6486,7 @@ def use_cuda12(cards, cfg_path: Path, cfg: dict, yes: bool) -> dict:
 
 def write_run_script(model, cfg_path, port, open_browser=True):
     """run-<model>.bat / .sh: the server with this config; `open_browser` False (#609: --no-browser) leaves --open out."""
+    ROOT.mkdir(parents=True, exist_ok=True)
     serve = [sys.executable, str(ROOT / "serve" / "server.py"), "--engine", "strata", "--config", str(cfg_path),
              "--port", str(port)] + (["--open"] if open_browser else [])
     if WIN:
@@ -8178,7 +8181,7 @@ def main() -> int:
                          "experts fit on the GPU); auto: when the RAM has room for it")
     ap.add_argument("--inkling-small-card", choices=["on", "off"],
                     help="Inkling 2 Mini on a card that does not hold every expert of the size: on = the small-card "
-                         "settings (--attn-requant q5_0 --loop-bf16 --tail-skip 4: faster, the answers move a "
+                         "settings (--attn-requant q5_k --loop-bf16 --tail-skip 4: faster, the answers move a "
                          "little; the default); off = the high-accuracy mode, without them. A later setup run keeps "
                          "off (\"small_card\" in the run config) until --inkling-small-card on")
     ap.add_argument("--backend", choices=["cuda", "hip", "sycl"],

@@ -73,6 +73,44 @@ class Blocks(unittest.TestCase):
         evs = read(broken, 10_000, tools=SCHEMA)
         self.assertEqual(said(evs, "content"), broken[:-len(END)])
 
+    def test_a_streamed_call_is_announced_at_its_header(self):
+        # the call is announced as soon as its header names it, not when its block ends: a long call's arguments
+        # can take minutes to write, and the client and the server's status saw nothing until then
+        p = InklingOutputParser(tools=SCHEMA, stream_tools=True)
+        head = '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"ci'
+        self.assertEqual([e.kind for e in p.feed(head)], ["tool_start"])
+        self.assertEqual([e.kind for e in p.feed('ty":"Oslo"}}' + END)], ["tool_args", "tool_call"])
+        two = CALL + '<|message_model|>now<|content_invoke_tool_json|>{"name":"now","args":{}}' + END
+        tools2 = SCHEMA + [{"name": "now", "parameters": {}}]
+        for step in (1, 7, 10_000):
+            with self.subTest(step=step):
+                evs = read(two, step, tools=tools2, stream_tools=True)
+                starts = [e.call.id for e in evs if e.kind == "tool_start"]
+                self.assertEqual(starts, [e.call.id for e in evs if e.kind == "tool_call"])
+                self.assertEqual(len(set(starts)), 2)
+
+    def test_an_announced_call_cut_off_is_no_call(self):
+        # max_tokens inside the arguments: announced, never finished, so the reply has no call
+        half = '<|message_model|>get_weather<|content_invoke_tool_json|>{"name":"get_weather","args":{"city":"Os'
+        evs = read(half, 3, tools=SCHEMA, stream_tools=True)
+        self.assertEqual([e.kind for e in evs if e.kind.startswith("tool_")], ["tool_start"])
+        self.assertTrue(said(evs, "content").startswith("<|message_model|>get_weather<|content_invoke_tool_json|>"))
+
+    def test_a_tool_not_declared_is_not_announced(self):
+        other = CALL.replace("get_weather", "delete_all")
+        evs = read(other, 4, tools=SCHEMA, stream_tools=True)
+        self.assertEqual([e.kind for e in evs if e.kind.startswith("tool_")], [])
+
+    def test_text_written_right_after_the_block_start_shows_no_tags(self):
+        # #283: after the budget's wrap-up opened a block, the model wrote its answer with no <|content_text|>
+        for step in (1, 3, 1000):
+            with self.subTest(step=step):
+                evs = read(THINK + "<|message_model|> there! Happy to help.\nMore." + END + STOP, step)
+                self.assertEqual(said(evs, "content"), " there! Happy to help.\nMore.")
+                self.assertEqual(said(evs, "content") + said(evs, "reasoning"),
+                                 said(evs, "content").replace("<|", "") + said(evs, "reasoning"))
+                self.assertEqual(said(read("<|message_model|>Rome" + END, step), "content"), "Rome")
+
     def test_a_reply_whose_text_block_the_prompt_opened(self):
         evs = read("Rome" + END + STOP, 3, opened=True)
         self.assertEqual((said(evs, "reasoning"), said(evs, "content")), ("", "Rome"))

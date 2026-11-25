@@ -20,8 +20,13 @@ EDITABLE = [
     ("sampling.temperature", ("sampling", "num>=0"),
      "Default temperature for requests that send none (0 = greedy; without it the model card's: 1.0 thinking, 0.7 not)"),
     ("sampling.top_p", ("sampling", "0<x<=1"), "Default top_p for requests that send none"),
-    ("sampling.top_k", ("sampling", "1..64"), "Default top_k for requests that send none (1-64)"),
+    ("sampling.top_k", ("sampling", "int>=0"),
+     "Default top_k for requests that send none (0 = off; the engine keeps at most 64)"),
     ("sampling.min_p", ("sampling", "0<=x<=1"), "Default min_p for requests that send none"),
+    ("sampling.presence_penalty", ("sampling", "num>=0"),
+     "Default presence_penalty for requests that send none (0 = off, best for coding; >0 penalizes repeating tokens)"),
+    ("sampling.repetition_penalty", ("sampling", "num>0"),
+     "Default repetition_penalty for requests that send none (1 = off)"),
     ("reasoning_budget_tokens", "int>=0", "Cap the thinking of every request at this many tokens (0 or empty: no cap)"),
     ("fit_max_tokens", "bool", "Shorten a max_tokens that does not fit the context instead of answering 400"),
     ("drop_oldest", "bool", "Leave out a conversation's oldest turns when it no longer fits the context, instead of "
@@ -43,6 +48,12 @@ EDITABLE = [
     ("open_browser", "bool", "Open the chat page in the browser when the model is ready"),
     ("vram_reserve_mib", ("arg", "--vram-reserve-mib"),
      "VRAM in MiB the engine leaves free for other programs (engine default 700)"),
+    ("tail_skip", ("arg", "--tail-skip"),
+     "Skip non-VRAM experts routed at rank >= N (--tail-skip; 0 = off / full quality for coding, 4-6 = faster on 4 GB VRAM)"),
+    ("attn_requant", ("arg_enum", "--attn-requant", ["off", "q5_k", "q6_k", "q5_0", "q4_0", "iq4_nl"]),
+     "Requantize Inkling attention weights at load (--attn-requant; off = original Q8_0, q5_k = 5-bit super-block scales +66 VRAM expert slots)"),
+    ("loop_bf16", ("arg_bool", "--loop-bf16", "--no-loop-bf16"),
+     "Store Inkling loop controllers in BF16 instead of F32 (--loop-bf16 / --no-loop-bf16; off = original F32)"),
 ]
 SPEC = {k: kind for k, kind, _ in EDITABLE}
 
@@ -60,8 +71,15 @@ def value_of(cfg: dict, key: str):
     if isinstance(kind, tuple) and kind[0] == "sampling":
         s = cfg.get("sampling")
         return s.get(key.split(".", 1)[1]) if isinstance(s, dict) else None
-    if isinstance(kind, tuple) and kind[0] == "arg":
+    if isinstance(kind, tuple) and kind[0] in ("arg", "arg_enum"):
         return _arg(cfg, kind[1])
+    if isinstance(kind, tuple) and kind[0] == "arg_bool":
+        a = cfg.get("args") if isinstance(cfg.get("args"), list) else []
+        if kind[1] in a:
+            return True
+        if kind[2] in a:
+            return False
+        return None
     return cfg.get(key)
 
 
@@ -70,9 +88,13 @@ def view(cfg: dict, path: str | Path) -> dict:
     out = []
     for key, kind, help_ in EDITABLE:
         k = kind[0] if isinstance(kind, tuple) else kind
-        out.append({"key": key, "value": value_of(cfg, key), "help": help_,
-                    "kind": "number" if k in ("sampling", "arg", "int>=0", "num>=0") else k,
-                    **({"choices": kind[1]} if k == "enum" else {})})
+        ui_kind = ("number" if k in ("sampling", "arg", "int>=0", "num>=0")
+                   else "enum" if k == "arg_enum"
+                   else "bool" if k == "arg_bool"
+                   else k)
+        choices = kind[2] if k == "arg_enum" else (kind[1] if k == "enum" else None)
+        out.append({"key": key, "value": value_of(cfg, key), "help": help_, "kind": ui_kind,
+                    **({"choices": choices} if choices is not None else {})})
     return {"file": Path(path).name, "keys": out,
             "note": "Saved to the run config; used from the next start of, or switch to, the model."}
 
@@ -93,7 +115,7 @@ def check(key: str, v, cfg: dict):
         return None
     kind = SPEC[key]
     k = kind[0] if isinstance(kind, tuple) else kind
-    if k == "bool":
+    if k == "bool" or k == "arg_bool":
         if not isinstance(v, bool):
             raise ValueError(f"{key}: expected true or false, not {v!r}")
         if key == "lazy_load" and v and cfg.get("vision"):
@@ -102,6 +124,10 @@ def check(key: str, v, cfg: dict):
     if k == "enum":
         if v not in kind[1]:
             raise ValueError(f"{key}: expected one of {', '.join(kind[1])}, not {v!r}")
+        return v
+    if k == "arg_enum":
+        if v not in kind[2]:
+            raise ValueError(f"{key}: expected one of {', '.join(kind[2])}, not {v!r}")
         return v
     if k == "names":
         if isinstance(v, str):
@@ -118,11 +144,13 @@ def check(key: str, v, cfg: dict):
     rule = kind[1]                                     # a sampling key: the server's own rules
     if rule == "num>=0":
         return float(_number(key, v))
+    if rule == "num>0":
+        return float(_number(key, v, lo_open=True))
     if rule == "0<x<=1":
         return float(_number(key, v, hi=1, lo_open=True))
     if rule == "0<=x<=1":
         return float(_number(key, v, hi=1))
-    return _number(key, v, whole=True, lo=1, hi=64)
+    return _number(key, v, whole=True, lo=0)
 
 
 def apply(cfg: dict, changes: dict) -> tuple[dict, list[str]]:
@@ -148,7 +176,7 @@ def apply(cfg: dict, changes: dict) -> tuple[dict, list[str]]:
                 new["sampling"] = s
             else:
                 new.pop("sampling", None)
-        elif isinstance(kind, tuple) and kind[0] == "arg":
+        elif isinstance(kind, tuple) and kind[0] in ("arg", "arg_enum"):
             a = list(new.get("args") or [])
             flag = kind[1]
             if flag in a[:-1]:
@@ -159,6 +187,13 @@ def apply(cfg: dict, changes: dict) -> tuple[dict, list[str]]:
                     a[i + 1] = str(v)
             elif v is not None:
                 a += [flag, str(v)]
+            new["args"] = a
+        elif isinstance(kind, tuple) and kind[0] == "arg_bool":
+            a = [x for x in (new.get("args") or []) if x not in (kind[1], kind[2])]
+            if v is True:
+                a.append(kind[1])
+            elif v is False:
+                a.append(kind[2])
             new["args"] = a
         elif v is None:
             new.pop(key, None)

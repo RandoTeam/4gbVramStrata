@@ -49,6 +49,7 @@ protected:
     bool every_expert_fits() const;
     int widest() const override;
     int streams() const override { return 1; }
+    void reset_call() override;
     void layer_head(Layer& L, int il, int n) override;
     void layer_tail(Layer& L, int il, int n) override;
     int next_layer(int il) override;
@@ -58,11 +59,18 @@ protected:
     bool whole_pdl() const override { return true; }
     int head_key(int il, int n) const override;
     int tail_key(int il, int n) const override;
+    // step()'s rows in one head: the products, mixes, norms, controllers and router for all of them, and what reads or
+    // writes a sequence's convolution states, attention caches or position a row at a time, the row's own sequence's
+    // (run_slot()).  The tail's convolution of the experts' sum is a row's own state too.
+    bool batch_heads() const override { return true; }
+    bool tail_by_rows() const override { return true; }
     bool reads_by_layer() const override { return false; }
     // A call's residual streams and the core's bank from one layer run to the next: read() takes the calls through
-    // the runs a group at a time.  Not with the drafter, whose taps of three runs are a call's too.
-    int carry_rows() const override { return ds_file_ ? 0 : kBlocks + 2; }
+    // the runs a group at a time.  With the drafter, its taps of three runs and the final normed state too, which
+    // ds_commit() reads at the call's last layer run (ds_tap_'s four blocks).
+    int carry_rows() const override { return kBlocks + 2 + (ds_file_ ? kDsTaps : 0); }
     void carry_at(float* at) override;
+    float* carried(int i) override;
     void save_run(int il, int64_t pos, uint8_t* dst) override;
     void output_rows(int first, int rows, float* h) override;
     void finish_logits(float* logits, int rows) override;
@@ -121,6 +129,9 @@ private:
     /// Where a window's first snapshot of the state at `past` goes (snap_at_ at its place in state_), or null.
     float* snap_of(const float* past) const { return snap_bits_ ? snap_at_ + (past - state_) : nullptr; }
     InkStates streams_of(int blocks, size_t at) const;
+    /// The slot of layer il's application under way: row i's own sequence's among step()'s rows (rows_of_), else the
+    /// bound sequence's.
+    Slot run_slot(int il, int i) const;
     /// Launches on side_ from here run beside the stream's, after what the stream has so far.
     void fork();
     /// The stream waits for what side_ has.
@@ -128,26 +139,31 @@ private:
     void control(const float* cur, const float* msg, const Ctrl& c, float* out, int n);
     bool control3(const float* const* cur, float* const* msg, const Ctrl* c, float* const* out, int n);
     bool project(const Block& B, const float* const* x, int n, bool quantized = false, bool* extras = nullptr);
-    bool control_ffn(const float* msg, const Ctrl& c, const Block& B);
+    bool control_ffn(const float* msg, const Ctrl& c, const Block& B, int rows);
+    bool control_ffn_row(const float* msg, const Ctrl& c, const Block& B, int row);
     void guess_block(int32_t token) override;
     bool own_blocks() const override { return ds_file_ != nullptr; }
     // only where moe_card() and layer_tail() are recorded together (whole_rec_), and not with the doorbell, whose
     // experts' sum comes in after the card's
-    bool moe_sum_later(int n) const override { return n == 1 && whole_rec_ && !bell_; }
+    bool moe_sum_later(int n) const override { return n >= 1 && n <= kConvFew && whole_rec_ && !bell_; }
     bool bells() const override { return true; }
+    int swap_half() const override;
+#if defined(STRATA_GPU_METAL)
+    int default_swaps() const override { return 64; }
+#else
+    int default_swaps() const override { return 128; }
+#endif
 #if defined(STRATA_USE_HIP)
     // the shared expert is one memset (moe_shared()), and a graph launch a layer for it cost an RX 9070 XT's host
-    // more than the memset: with experts on the CPU (no doorbell on HIP) a token's layers are launched one by one
+    // more than the memset: with experts on the CPU and no doorbell a token's layers are launched one by one
     bool shared_recorded() const override { return false; }
 #endif
     // routed on the card in that recording: the host reads neither
     bool router_rows_to_host(int) const override { return !whole_rec_; }
-#if !defined(STRATA_GPU_METAL)
     // Both GGUFs' routers are F32 of BF16 values: as BF16 a token reads half of their bytes, the same scores
     // (gemv_bf16() is gemv_f32()'s sums, a prompt batch's gemm_f32() takes them widened).  Idea: merbanan's Strata
     // branch inkling2-turing.
     bool router_bf16() const override { return true; }
-#endif
     void copy_rows(const float* from, float* to, int n);
     void tail_rows(int il, int n);
     /// The application of layer il in pass `pass`, in the order a token runs them.
@@ -190,6 +206,15 @@ private:
                        : (size_t) n_kv_ * head_dim_ * sizeof(uint16_t);
     }
     int pass_ = 0;   ///< the core's pass the call under way is in
+    int attn_mixed_il_ = -1;   ///< layer whose attn ink_mix_norm was folded into the previous tail
+    int attn_mixed_pass_ = 0;
+    struct PendingConv {
+        const float* x = nullptr;
+        float* state = nullptr;
+        float* snap = nullptr;
+        int rows = 0;
+    } pending_aconv_{}, pending_fconv_{};
+    void flush_pending_convs();
     // The DSpark drafter (--draft-model, a file of architecture dflash): three dense layers over a block of the
     // anchor token and mask rows, reading keys and values made from four of the target's features of every position
     // it ran (the inputs of three layer runs and the final normed state), then a recurrent Markov head over the
@@ -228,7 +253,7 @@ private:
           *ds_base_ = nullptr, *ds_z_ = nullptr, *ds_fy_ = nullptr, *ds_part_ = nullptr, *ds_ctxh_ = nullptr,
           *ds_ctxf_ = nullptr, *ds_in_ = nullptr, *ds_sp_ = nullptr, *ds_state_ = nullptr, *ds_lat_ = nullptr,
           *ds_frc_ = nullptr, *ds_approx_ = nullptr, *ds_hscr_ = nullptr;
-    void *ds_yq_ = nullptr, *ds_hq_ = nullptr, *ds_latq_ = nullptr;
+    void *ds_yq_ = nullptr, *ds_hq_ = nullptr, *ds_latq_ = nullptr, *ds_gq_ = nullptr;
     void* side_ = nullptr;                             ///< fork()'s stream
     void *side_go_ = nullptr, *side_done_ = nullptr;   ///< its fork and its join
 
@@ -236,6 +261,8 @@ private:
     float* bl_[kBlocks] = {};   ///< the residual streams the blocks started from
     float *bank_ = nullptr, *bank_out_ = nullptr;
     float* home_[kBlocks + 2] = {};   ///< bl_, bank_ and bank_out_ in the scratch, where carry_at(nullptr) puts them
+    float* ds_home_ = nullptr;         ///< ds_tap_ in the scratch, likewise
+    static constexpr int kDsTaps = 4;  ///< ds_tap_'s blocks of rows_ rows: three layer runs' inputs, the final state
     void save_slots(int il, int pass, int64_t pos, uint8_t* dst);
     float* in_[3] = {};
     float* xin_[3] = {};

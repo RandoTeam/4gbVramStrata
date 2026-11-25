@@ -1308,6 +1308,7 @@ void Engine::metal_invalidate_graphs() {
     graphs_.clear();
     for (Layer& l : layers_) {
         l.heads.clear(); l.shared.clear(); l.tail.clear(); l.card_moe.clear(); l.rows_heads.clear();
+        l.rows_tails.clear();
         l.card = -1;
     }
     passes_.clear();
@@ -2035,8 +2036,9 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
     if (o.expert_gpu >= 0 && (!inkling || !o.layer_split.empty()))
         throw std::runtime_error("--expert-gpu is Inkling 2's, on one card beside it (no --layer-split); this is a '" +
                                  name + "' model");
-    if (!o.attn_requant.empty() && o.attn_requant != "q4_0" && o.attn_requant != "q5_0" && o.attn_requant != "iq4_nl")
-        throw std::runtime_error("--attn-requant takes q4_0, q5_0 or iq4_nl");
+    if (!o.attn_requant.empty() && o.attn_requant != "q4_0" && o.attn_requant != "q5_0" &&
+        o.attn_requant != "iq4_nl" && o.attn_requant != "q5_k" && o.attn_requant != "q6_k")
+        throw std::runtime_error("--attn-requant takes q4_0, q5_0, q5_k, q6_k or iq4_nl");
     const auto make = [&]() -> std::unique_ptr<Engine> {
         if (name == "glm5-next" || name == "glm5next") return std::make_unique<Glm5Next>();   // Unsloth: no hyphen
         if (qwen35) return std::make_unique<Qwen35>();
@@ -2172,6 +2174,8 @@ Dev Engine::upload_as(const TensorInfo* t, const std::string& name, int64_t n_in
         const size_t row = strata::quant::row_bytes((int) guess_type_, n_in), out = row * (size_t) n_out;
         const Dev d{dense_ ? dense_ + dense_at_ : nullptr, guess_type_, (int) n_in, (int) n_out};
         void (*quantize)(const float*, void*, int64_t) = guess_type_ == 6    ? strata::quant::quantize_q5_0_ref
+                                                         : guess_type_ == 13 ? strata::quant::quantize_q5_K_ref
+                                                         : guess_type_ == 14 ? strata::quant::quantize_q6_K_ref
                                                          : guess_type_ == 20 ? strata::quant::quantize_iq4_nl_ref
                                                                              : strata::quant::quantize_q4_0_ref;
         dense_at_ += pad(out) + kTail;
@@ -2382,7 +2386,7 @@ void Engine::fill_expert_cache() {
         if (arena < all) {
             if (mmq_ && !stage_) metal_stage_need += stage_bytes_ + 256 + kTail + 2 * chunk_bytes_;
             if (!swap_ && opt_.expert_swaps != 0)   // -1 is decided after the cache is filled: as many as it can be
-                metal_stage_need += (size_t) (opt_.expert_swaps < 0 ? 64 : opt_.expert_swaps) * slot_max_;
+                metal_stage_need += (size_t) (opt_.expert_swaps < 0 ? default_swaps() : opt_.expert_swaps) * slot_max_;
             if (metal_cache_limit_ == SIZE_MAX && !recorded_)
                 metal_stage_need += size_t(scratch_at_) * sizeof(float) + state_n_ * sizeof(float) + (size_t(512) << 20);
             else if (arena > (size_t(512) << 20))
@@ -2992,6 +2996,8 @@ void Engine::follow_loop() {
     }
 }
 
+int Engine::swap_half() const { return kSwapHalf; }
+
 // The cache follows what is written.  Called at the start of an eval, where nothing queued reads the cache, with
 // the number of tokens the eval writes (0 for a prompt batch).  The experts whose upload has arrived get their
 // slots.  Then, for written tokens, the experts used lately that the cache lacks start on their way, each to the
@@ -3071,7 +3077,7 @@ void Engine::follow(int written) {
         n_free += s.at.load() == Swap::kFree;
     }
     if (written <= 0) return;
-    const float keep = std::exp2(-(float) written / (float) kSwapHalf);
+    const float keep = std::exp2(-(float) written / (float) swap_half());
     for (float& r : recent_) r *= keep;
     const auto from_pool = [&](Swap& s) {   // the slot follow_loop() copies s from, held until s arrives
         s.from = -1;
@@ -3104,6 +3110,9 @@ void Engine::follow(int written) {
     // forced, 16 a window took the mirror's spares faster than arrivals gave them back, and calls fell back to the
     // host; 1 a window kept the cache from following the answer.
     if (card_far_) n_free = std::max(0, std::min(n_free, kFarTrades));
+    // Trades take a mirror spare each for the expert that goes out (build_mirror() keeps about kSwapTrades): more
+    // uploads at a time (Inkling 2's default_swaps()) only fill a read's empty slots sooner, trades stay as many.
+    n_free = std::min(n_free, kSwapTrades);
     if (n_free == 0) {
         if (asked) {
             { std::lock_guard<std::mutex> l(swap_m_); }
@@ -3232,8 +3241,8 @@ void Engine::load(const Options& o) {
         throw std::runtime_error("a prompt batch is 1 to 4096 tokens");
     if (opt_.stage_mib < 0) throw std::runtime_error("the staging buffer must be at least 1 MiB (0: the default)");
     if (opt_.stage_ahead < 0) throw std::runtime_error("the batch size to stage ahead from cannot be negative");
-    if (opt_.expert_swaps < -1 || opt_.expert_swaps > 64)
-        throw std::runtime_error("0 to 64 experts can be on their way into the cache at a time (-1: the default)");
+    if (opt_.expert_swaps < -1 || opt_.expert_swaps > 256)
+        throw std::runtime_error("0 to 256 experts can be on their way into the cache at a time (-1: the default)");
     if (opt_.window < 0 || opt_.window > 8)
         throw std::runtime_error("a window is 1 to 8 tokens, or 0 for the model's own");
     if (opt_.lock_experts && opt_.ram_experts_mib >= 0)
@@ -3549,7 +3558,7 @@ void Engine::load(const Options& o) {
     // and 5,120 MiB 87 and 98, UD-Q4_K_M there 31 and 38, Gemma 4 UD-Q6_K_XL with 5,120 MiB under 11 GiB at 6.9 GB
     // 100 and 137, at 2.9 GB 42 and 78.  In unified memory a swap is a copy within RAM: on the M5 Ultra held to 6-7
     // GiB, 64 of them wrote 3-5% faster.
-    if (opt_.expert_swaps < 0) opt_.expert_swaps = 64;
+    if (opt_.expert_swaps < 0) opt_.expert_swaps = default_swaps();
     if (opt_.ram_experts_mib >= 0) {
         // each size of slot takes the share of the budget its experts outside VRAM have of all of those
         pool_size_of_.assign(layers_.size(), 0);
@@ -3965,7 +3974,13 @@ void Engine::alloc() {
 #endif
         d_ids_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
         d_wts_ = (float*) dmalloc(rr * sizeof(float), "scratch");
+#if !defined(STRATA_GPU_METAL)
+        d_grp_ = dmalloc(kernels::kMmvqIdsGroupBytes, "scratch");
+#endif
         h_ids_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
+        // the weights of step()'s rows and a window's, back from the card where a token alone routes there (doorbell)
+        if (bells() && (opt_.batch > 0 || opt_.window > 1))
+            h_wts_ = (float*) hmalloc(rr * sizeof(float), "pinned memory");
         d_slots_ = (void**) dmalloc((size_t) n_layer_ * n_expert_ * sizeof(void*), "scratch");
 #if !defined(STRATA_GPU_METAL)
         d_far_ = (void**) dmalloc((size_t) n_layer_ * n_expert_ * sizeof(void*), "scratch");
@@ -4704,6 +4719,9 @@ void Engine::pool_ahead(int j, int n, size_t part, int k) {
 // with 6 the card took 84% of the experts in place of 81%, but more uploads were late and the answer slower; with
 // 8 a third of them went unused.
 void Engine::vram_ahead(int j, int n, size_t part) {
+    // up_ copies in order: guesses put behind uploads it has not finished land after their layer has run, and a
+    // call's own miss (moe()) waits behind them with the card.
+    if (up_busy()) return;
     const Layer& L = layers_[(size_t) j];
     const size_t ne = (size_t) n_expert_;
     constexpr int k = kAheadGuesses;
@@ -4751,10 +4769,13 @@ void Engine::vram_ahead(int j, int n, size_t part) {
         ck(cudaEventRecord((cudaEvent_t) g.arrived[i], cs(up_)), "upload ahead");   // usable on its own
     }
     ck(cudaEventRecord((cudaEvent_t) g.up, cs(up_)), "upload ahead");
+    up_last_ = g.up;
     g.here = 0;
     g.il = j;
     stats_.ahead_sent += g.n;
 }
+
+bool Engine::up_busy() const { return up_last_ && cudaEventQuery((cudaEvent_t) up_last_) == cudaErrorNotReady; }
 
 // Expert e of layer il in a group vram_ahead() uploaded, once it has arrived, or null.  `read` gets the group's bit:
 // moe() marks the group's last reader after its launches.
@@ -5192,6 +5213,12 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         const auto route_row = [&](int t) {
             int* ids = ids_of[t];
             float* w = w_of[t];
+            if (step_ids_) {   // step()'s rows or a window's: the card's picks and weights (step_ids_)
+                const size_t from = (size_t) (at + t) * n_used_;
+                std::copy(step_ids_ + from, step_ids_ + from + n_used_, ids);
+                std::copy(h_wts_ + from, h_wts_ + from + n_used_, w);
+                return;
+            }
             const float* scores = h_rl_ + (size_t) (at + t) * n_expert_;
             float* tmp = route_tmp_.data() + (size_t) (spread ? t : 0) * 2 * n_expert_;
             if (opt_.cache_bias > 0.f) route_cached(L, il, scores, tok_ ? tok_[at + t] : -1, ids, w, tmp);
@@ -5279,8 +5306,9 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         // the card waits for one upload less than the CPU takes for it.  At 6 GB (vram_ahead()) 85% of the experts
         // went to the card in place of 81%, 182-189 tokens/s in place of 175-187; two or three a call left the card
         // waiting for their uploads, and were slower than none.
+        // Not while up_ still copies the guesses for this layer or earlier ones: the card would wait for all of them.
         int own = -1;   // that expert, which launch() uploads; -1: none
-        if (aheads && n_host > 0 && at == 0) {
+        if (aheads && n_host > 0 && at == 0 && !up_busy()) {
             int best = 0, most = 0;
             for (int i = 0; i < n_host; ++i) {
                 if (host[i].gate != mirror(il, host_e[i])) continue;
@@ -5335,6 +5363,7 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
                                    L.gu2() + L.d_bytes, cudaMemcpyHostToDevice, cs(up_)),
                    "upload ahead");
                 ck(cudaEventRecord((cudaEvent_t) g.up, cs(up_)), "upload ahead");
+                up_last_ = g.up;
             }
             // The upload's uses come last in cached: the experts before them go at once, and only the launches with
             // its uses wait for it.  When every launch waited for it, the card was still busy after the CPU's experts
@@ -5399,8 +5428,16 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             if (opt_.metal_optimize && n_host > 0)
                 ck(gpu::metal::submit(static_cast<gpu::Stream>(st_)), "submitting cached experts");
 #endif
-            // the next layer's guesses, up while the CPU computes this layer's experts
-            if (ahead_j >= 0 && at == 0) vram_ahead(ahead_j, n, ahead_part);
+            // the next layer's guesses, up while the CPU computes this layer's experts.  vram_ahead() takes the
+            // group uploaded longest ago, once its `read` has passed, and that can be a group this call reads: one
+            // with this layer's guesses from an earlier token, when fewer uploads than groups went up since (a bus
+            // that is often busy).  `read` is marked again after the launches above first, so the upload waits for
+            // them and not for an older call's.
+            if (ahead_j >= 0 && at == 0) {
+                for (int h = 0; h < kAheadGroups; ++h)
+                    if (read >> h & 1u) ck(cudaEventRecord((cudaEvent_t) ahead_[h].read, cs(st_)), "upload ahead");
+                vram_ahead(ahead_j, n, ahead_part);
+            }
         };
 
         // The next layer's router wait is what makes h_cpu_ free to write again.
@@ -5559,11 +5596,18 @@ bool Engine::moe_card(Layer& L, int il, int n) {
     }
 #endif
     const size_t xq_row = kernels::native_q8_1_bytes(n_embd_), ff = (size_t) n_ff_exp_;
+#if !defined(STRATA_GPU_METAL)
+    void* const grp = (n > 1 && rr <= 64 && d_grp_) ? d_grp_ : nullptr;
+    if (grp) kernels::native_mmvq_ids_group(d_ids_, rr, grp, st_);
+#else
+    void* const grp = nullptr;
+#endif
     // a mixed layer's gate and up are each a matrix of n_ff rows of its own type, up's into the second half
-    const kernels::MmvqIds gate_up{table, d_ids_, 0, xq_, xq_row, n_used_, g_, 2 * ff, lane_slots_};
+    const kernels::MmvqIds gate_up{table, d_ids_, 0, xq_, xq_row, n_used_, g_, 2 * ff, lane_slots_, grp, grp != nullptr};
     kernels::native_mmvq_ids((int) L.gu_type, gate_up, rr, n_embd_, L.mixed() ? n_ff_exp_ : 2 * n_ff_exp_, st_);
     if (L.mixed()) {
-        const kernels::MmvqIds up{table, d_ids_, L.gu_bytes, xq_, xq_row, n_used_, g_ + ff, 2 * ff, lane_slots_};
+        const kernels::MmvqIds up{table, d_ids_, L.gu_bytes, xq_, xq_row, n_used_, g_ + ff, 2 * ff, lane_slots_, grp,
+                                  grp != nullptr};
         kernels::native_mmvq_ids((int) L.u_type, up, rr, n_embd_, n_ff_exp_, st_);
     }
     const ExpertScales es = expert_scales(L, d_ids_);
@@ -5576,7 +5620,7 @@ bool Engine::moe_card(Layer& L, int il, int n) {
     if (!L.h_s_down.empty() && !moe_left_scale_) expert_weights(d_wts_, fp(L.s_down), d_ids_, rr, st_);
     if (!(situ_beta_ > 0)) kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_ * rr, 1, st_);   // the rows back to back, as one vector
     const kernels::MmvqIds down{table, d_ids_, L.gu2(), q8_, kernels::native_q8_1_bytes(n_ff_exp_), 1, d_,
-                                (size_t) n_embd_, lane_slots_};
+                                (size_t) n_embd_, lane_slots_, grp, grp != nullptr};
     kernels::native_mmvq_ids((int) L.d_type, down, rr, n_ff_exp_, n_embd_, st_);
     if (moe_sum_later(n)) moe_left_ = true;
     else moe_sum(d_, d_wts_, fo_, n_embd_, n_used_, n, st_);
@@ -5597,6 +5641,24 @@ bool Engine::bell_on(int n) const {
 #endif
 }
 
+// card_moe(1)'s test without its side effects: the doorbell, the card's slot table, no --expert-gpu.  Not with
+// --cache-bias, whose host route() biases the picks.
+bool Engine::picks_like_alone() const {
+    bool on = h_wts_ && bell_on(1) && d_slots_ && n_used_ <= card_rows() && !opt_.dump && opt_.cache_bias <= 0.f;
+#if !defined(STRATA_GPU_METAL)
+    on = on && !ecard_;
+#endif
+    return on;
+}
+
+// A layer that card_moe() found it cannot route (L.card == 0) is routed on the host alone too.  One it has not tried
+// yet (L.card == -1) counts as the card's only where its types have the card's pick kernels, as moe_card() would find.
+bool Engine::picks_like_alone(const Layer& L) const {
+    return L.card == 1 || (L.card == -1 && kernels::native_mmvq_ids_supported((int) L.gu_type) &&
+                           kernels::native_mmvq_ids_supported((int) L.u_type) &&
+                           kernels::native_mmvq_ids_supported((int) L.d_type));
+}
+
 // The doorbell's host side, after a call's launches: each ring is a layer's experts that the card lacks, computed by
 // the workers as moe() computes its CPU experts (each row's input in h_x_, their sum into h_cpu_) and answered, until
 // the card is past the call's last launch.  Here, not on threads of its own: the call's launches are all handed over
@@ -5604,34 +5666,47 @@ bool Engine::bell_on(int n) const {
 void Engine::bell_serve() {
 #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
     ck(cudaEventRecord((cudaEvent_t) ev_bell_, cs(st_)), "the doorbell");
-    std::atomic_ref<uint32_t> ring(h_bell_->ring), ack(h_bell_->ack), abort(h_bell_->abort);
-    uint32_t spins = 0;
-    for (;;) {
+    std::atomic_ref<uint32_t> ring(h_bell_->ring), ack(h_bell_->ack);
+    Clock::time_point moved = Clock::now();
+    for (unsigned spins = 0;; ++spins) {
         const uint32_t r = ring.load(std::memory_order_acquire);
         if (r != bell_seen_) {
             bell_seen_ = r;
             try {
                 bell_job();
             } catch (...) {
-                abort.store(1, std::memory_order_release);   // the card's waits end; what it adds is spoiled, and the call throws
-                cudaStreamSynchronize(cs(st_));
-                abort.store(0, std::memory_order_release);
-                bell_seen_ = ring.load(std::memory_order_acquire);
+                bell_unwind();   // the card's waits end; what it adds is spoiled, and the call throws
                 throw;
             }
             ack.store(r, std::memory_order_release);
+            moved = Clock::now();
             spins = 0;
             continue;
         }
-        if ((++spins & 63u) != 0) {
+        if ((spins & 63u) != 0) {
             spin_pause();
             continue;
         }
         const cudaError_t q = cudaEventQuery((cudaEvent_t) ev_bell_);
         if (q == cudaSuccess) return;
         if (q != cudaErrorNotReady) ck(q, "the doorbell");
+        if (spins % 4096 == 0 && Clock::now() - moved > std::chrono::seconds(60)) {
+            bell_unwind();
+            throw std::runtime_error("the doorbell: no ring and no end from the card in 60 s");
+        }
         spin_pause();
     }
+#endif
+}
+
+// The card's waits on the bell end at once (abort): what it adds is spoiled.  Then the bell as the card left it.
+void Engine::bell_unwind() {
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    std::atomic_ref<uint32_t> ring(h_bell_->ring), abort(h_bell_->abort);
+    abort.store(1, std::memory_order_release);
+    cudaStreamSynchronize(cs(st_));
+    abort.store(0, std::memory_order_release);
+    bell_seen_ = ring.load(std::memory_order_acquire);
 #endif
 }
 
@@ -5864,7 +5939,7 @@ void Engine::build_mirror() {
     size_t total = 0;
     for (size_t c = 0; c < (size_t) n_trade_; ++c) {
         if (!stride[c]) continue;
-        spares[c] = 1 + (size_t) (64.0 * (cached_all ? (double) cached[c] / (double) cached_all : 1.0));
+        spares[c] = 1 + (size_t) ((double) kSwapTrades * (cached_all ? (double) cached[c] / (double) cached_all : 1.0));
         total += (want[c].size() + spares[c]) * stride[c];
     }
     constexpr size_t kHeadroom = size_t(4) << 30;   // as the RAM budget's (load())
@@ -6546,10 +6621,9 @@ void Engine::moe_rows(Layer& L, int il, int n) {
             h_slot_at_[g] = L.slot[(size_t) group_[(size_t) g]] - slot0;
             by_at = by_at && h_slot_at_[g] % 16 == 0;
         }
-        if (by_at)
-            ck(cudaMemcpyAsync(d_slot_at_, h_slot_at_, (size_t) n_cached * sizeof(int64_t), cudaMemcpyHostToDevice,
-                               cs(st_)),
-               "expert offsets");
+        // by a kernel that reads them from pinned memory, as the tables: a copy would wait behind the experts the
+        // copy engine is taking to the card, and the cached experts' launches behind it
+        if (by_at) copy2(h_slot_at_, d_slot_at_, 2 * n_cached, nullptr, nullptr, 0, st_);
     }
     // the cached experts lie class after class in group_: a launch for each class with rows, over all of its experts
     // (Metal's Mmq has no mul_at(): by_at is never set there)
@@ -6799,6 +6873,9 @@ void Engine::run(const int32_t* tokens, int n) {
 
     // h_r_ and h_cpu_ may still be the source of the previous call's copies
     ck(cudaStreamSynchronize(cs(st_)), "eval");
+    moe_left_ = false;
+    moe_left_scale_ = nullptr;
+    reset_call();
     // Greedy answers have to be a function of the request alone: which experts take the GPU path and which the
     // CPU one decides a layer's sums to the last bit (the two paths add in different orders), so the cache's
     // state at the first layer may not depend on whether an upload happened to have finished.  Every expert on
@@ -6822,6 +6899,7 @@ void Engine::run(const int32_t* tokens, int n) {
         embed_rows(tokens, pos_, n, h_r_);
     if (n < kStageRows) copy2(h_r_, r_, n * (int) r_row, nullptr, nullptr, 0, st_);
     else ck(cudaMemcpyAsync(r_, h_r_, (size_t) n * r_row * sizeof(float), cudaMemcpyHostToDevice, cs(st_)), "embed");
+    carry_in(pos_ - pass_at_, n);
 
     // A token alone, or a window of guessed ones, hands the card the same launches every time, some thirty a
     // layer up to the router, and they cost this thread more than the card.  They are recorded once, a graph a
@@ -6851,13 +6929,21 @@ void Engine::run(const int32_t* tokens, int n) {
     // call's tokens together are [0, window) by their number, and a half of a window comes after those, by the
     // window's tokens and which half it is.  Which tokens leave their state is the window's, so its halves' too.
     const size_t wn = (size_t) opt_.window, recs = 3 * wn + (size_t) opt_.batch + 1;   // step()'s rows after
+    // A window's tokens together, where a token alone is routed on the card (the doorbell): moe() takes the card's
+    // picks for them, as step() does for its rows, so each token gets the weights and experts it gets alone.
+    const bool halves = n > 1 && windowed_ && !card_routes() && halves_;
+    const bool like_alone = n > 1 && windowed_ && !halves && picks_like_alone();
+    bool card_picks = false;   // the layer up() took last is routed on the card for moe()
     const auto up = [&](int il, int m, size_t rec) {
         Layer& L = layers_[(size_t) il];
         prefetch_layer(il, m);
         const size_t head = (size_t) head_key(il, m) * recs + rec;
         if (replay && L.fixed) replayed(L.heads, head, [&] { layer_head(L, il, m); });
         else layer_head(L, il, m);
+        card_picks = false;
         if (!L.moe || batched(L, m)) return;
+        // the picks straight into the pinned memory moe() reads: a launch less than d_ids_ and copy2()
+        card_picks = like_alone && picks_like_alone(L) && route_card(il, m, h_ids_, h_wts_);
         ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
         if (replay && shared_recorded()) replayed(L.shared, rec, [&] { moe_shared(L, il, m); });
         else moe_shared(L, il, m);
@@ -6883,7 +6969,7 @@ void Engine::run(const int32_t* tokens, int n) {
     //
     // A half's launches are the ones its tokens have in a call of their own, at their rows of the buffers
     // (shift_rows()), so each token comes out as it would alone.
-    if (n > 1 && windowed_ && !card_routes() && halves_) {
+    if (halves) {
         const int first[3] = {0, (n + 1) / 2, n};   // half k is the tokens [first[k], first[k + 1])
         const unsigned bits = snap_bits_;           // the window's tokens that leave the recurrent state
         int at = 0;
@@ -6957,10 +7043,15 @@ void Engine::run(const int32_t* tokens, int n) {
     // workers from inside the launches, which bell_serve() answers once they are all handed to the card.
     bell_ = bell_on(n);
     bell_counts_ |= bell_;
+    // a throw after a ring was launched and before bell_serve() answers it: the card's waits end (bell_unwind())
     struct BellOff {
-        bool& on;
-        ~BellOff() { on = false; }
-    } bell_off{bell_};
+        Engine& e;
+        const int unwinding = std::uncaught_exceptions();
+        ~BellOff() {
+            if (e.bell_ && std::uncaught_exceptions() > unwinding) e.bell_unwind();
+            e.bell_ = false;
+        }
+    } bell_off{*this};
     const bool card = n < kStageRows && card_moe(n);
     const auto on_card = [&](int il, int m, size_t rec) {
         Layer& L = layers_[(size_t) il];
@@ -6986,8 +7077,10 @@ void Engine::run(const int32_t* tokens, int n) {
         // still hands it the rest (a launch takes this thread about 0.1 us a kernel).
         const int first = whole_first_layers();
         int il = lo_;
+        // (from the layer il is at when it is made: run again unrecorded, a part starts where it started)
         const auto layers = [&](int count) {
-            return [&, count] {
+            return [&, count, from = il] {
+                il = from;
                 struct Whole {
                     bool& on;
                     bool pdl;
@@ -7001,6 +7094,7 @@ void Engine::run(const int32_t* tokens, int n) {
                     if (!L.moe) continue;
                     moe_shared(L, il, n);
                     moe_card(L, il, n);
+                    if (!recording_ && bell_) bell_serve();   // unrecorded
                     layer_tail(L, il, n);
                 }
             };
@@ -7035,9 +7129,13 @@ void Engine::run(const int32_t* tokens, int n) {
         rest_key.push_back(INT_MIN);
         void*& pass = passes_[key];
         void** rest = first > 0 ? &passes_[rest_key] : nullptr;
+        std::function<void()> rest_work;
         if ((!pass || (rest && !*rest)) && !graphs_failed_) {
-            pass = record(layers(rest ? first : INT_MAX));
-            if (rest) *rest = record(layers(INT_MAX));
+            if (!pass) pass = record(layers(rest ? first : INT_MAX));
+            if (pass && rest && !*rest) {
+                rest_work = layers(INT_MAX);
+                *rest = record(rest_work);
+            }
         }
         if (!pass) {
             // The card had no VRAM for the recording: the layers, launch by launch, from a fresh walk of them (the
@@ -7049,7 +7147,15 @@ void Engine::run(const int32_t* tokens, int n) {
             return;
         }
         ck(cudaGraphLaunch((cudaGraphExec_t) pass, cs(st_)), "layer graph");
-        if (rest && *rest) ck(cudaGraphLaunch((cudaGraphExec_t) *rest, cs(st_)), "layer graph");
+        if (rest && *rest) {
+            ck(cudaGraphLaunch((cudaGraphExec_t) *rest, cs(st_)), "layer graph");
+        } else if (rest) {
+            if (!rest_work) {
+                for (int done = 0; il < hi_ && done < first; il = next_layer(il), ++done) {}
+                rest_work = layers(INT_MAX);
+            }
+            rest_work();
+        }
         runs_done();
         if (bell_) bell_serve();
         return;
@@ -7061,6 +7167,11 @@ void Engine::run(const int32_t* tokens, int n) {
         if (batched(L, n)) {
             moe_rows(L, il, n);
         } else if (!on_card(il, n, (size_t) n - 1)) {
+            struct Picks {
+                const int32_t*& ids;
+                ~Picks() { ids = nullptr; }
+            } picks_off{step_ids_};
+            step_ids_ = card_picks ? h_ids_ : nullptr;
             if (moe(L, il, n)) moe_add(n);
         } else if (bell_) {
             // Layer by layer (the first tokens, before the whole pass is recorded): the ring is answered here, since
@@ -7122,6 +7233,9 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
     picks_ = picks;
 
     ck(cudaStreamSynchronize(cs(st_)), "step");
+    moe_left_ = false;
+    moe_left_scale_ = nullptr;
+    reset_call();
     if (n_swap_ > 0) follow(R);
     tok_ = rtok.data();
     windowed_ = false;
@@ -7141,6 +7255,7 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
         h_at_[2 * i + 1] = turn(at[(size_t) i]);
     }
     copy2(h_r_, r_, R * (int) r_row, nullptr, nullptr, 0, st_);
+    carry_in(0, R);
     copy2(h_at_, at_, R * 2 * (int) (sizeof(long long) / 4), nullptr, nullptr, 0, st_);
 
     const size_t wn = (size_t) opt_.window, recs = 3 * wn + (size_t) opt_.batch + 1, rec = (size_t) R - 1;
@@ -7151,7 +7266,24 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
         if (!made[key]) return work();          // the card had no VRAM for the graph: launch the kernels one by one
         ck(cudaGraphLaunch((cudaGraphExec_t) made[key], cs(st_)), "layer graph");
     };
+    // A step of one row rings the doorbell as run() rings it for a token (bell_on(): card_moe() routes such a row on
+    // the card for it): its misses go to this thread's workers from inside the launches, which bell_serve() answers
+    // once they are handed to the card.  Without the ring, moe_card() would read the mirror's table that card_moe()
+    // did not fill for it.
+    bell_ = bell_on(R);
+    bell_counts_ |= bell_;
+    // a throw after a ring was launched and before bell_serve() answers it: the card's waits end (bell_unwind())
+    struct BellOff {
+        Engine& e;
+        const int unwinding = std::uncaught_exceptions();
+        ~BellOff() {
+            if (e.bell_ && std::uncaught_exceptions() > unwinding) e.bell_unwind();
+            e.bell_ = false;
+        }
+    } bell_off{*this};
     const bool card = R < kStageRows && card_moe(R);
+    // a token alone is routed on the card (the doorbell, bell_on()), so the rows the host takes are too (below)
+    const bool like_alone = R > 1 && !guesses && picks_like_alone();
     // an architecture that takes the rows in one head: their sequences and positions while it does
     std::vector<Row> rows;
     if (batch_heads())
@@ -7199,7 +7331,7 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
     }
     if (whole) {
         const int64_t keep = pos_;
-        std::vector<int> wkey{R, picks ? 1 : 0};
+        std::vector<int> wkey{R, picks ? 1 : 0, bell_ ? 1 : 0};
         for (int i = 0; i < R; ++i) {
             pos_ = at[(size_t) i];
             wkey.push_back(rseq[(size_t) i]);
@@ -7208,25 +7340,31 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
             for (int il = lo_; il < hi_; ++il) wkey.push_back(head_key(il, 1));
         }
         pos_ = keep;
+        const auto whole_work = [&] {
+            // the layers' runs in next_layer()'s order (a looped core's layers run more than once a token)
+            for (int il = lo_; il < hi_; il = next_layer(il)) {
+                Layer& L = layers_[(size_t) il];
+                rows_of_ = rows.data();
+                n_rows_of_ = R;
+                layer_head(L, il, R);
+                if (!tail_by_rows() || !L.moe) rows_of_ = nullptr;
+                if (!L.moe) continue;
+                moe_shared(L, il, R);
+                moe_card(L, il, R);
+                if (bell_ && !recording_) bell_serve();
+                layer_tail(L, il, R);
+                rows_of_ = nullptr;
+            }
+            logits_rows(0, R);
+        };
         void*& pass = step_passes_[wkey];
-        if (!pass)
-            pass = record([&] {
-                for (int il = lo_; il < hi_; ++il) {
-                    Layer& L = layers_[(size_t) il];
-                    rows_of_ = rows.data();
-                    n_rows_of_ = R;
-                    layer_head(L, il, R);
-                    rows_of_ = nullptr;
-                    if (!L.moe) continue;
-                    moe_shared(L, il, R);
-                    moe_card(L, il, R);
-                    layer_tail(L, il, R);
-                }
-                logits_rows(0, R);
-            });
-        ck(cudaGraphLaunch((cudaGraphExec_t) pass, cs(st_)), "layer graph");
-        for (int il = lo_; il < hi_; ++il) stats_.gpu_experts += layers_[(size_t) il].moe ? R * n_used_ : 0;
+        if (!pass && !graphs_failed_) pass = record(whole_work);
+        if (pass) ck(cudaGraphLaunch((cudaGraphExec_t) pass, cs(st_)), "layer graph");
+        else whole_work();
+        for (int il = lo_; il < hi_; il = next_layer(il))
+            stats_.gpu_experts += layers_[(size_t) il].moe ? R * n_used_ : 0;
         out_done[0] = out_done[1] = true;
+        if (bell_) bell_serve();
     }
     // With experts on the CPU, the rows go through the layers in two halves, a sequence's rows in one, as a window's
     // tokens do (run()): this thread routes a half and computes its CPU experts, and meanwhile the thread that hands
@@ -7239,8 +7377,9 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
     }();
     int mid = R / 2;
     while (mid < R && mid > 0 && rseq[(size_t) mid] == rseq[(size_t) mid - 1]) ++mid;
-    const bool halved = halves_on && !card && batch_heads() && !all_cached() && R >= 4 && mid > 0 && mid < R &&
-                        !batched(layers_[(size_t) first_moe_layer()], R);
+    // (not where the tails take the rows: a half's tail is recorded by its place in the buffers, not by sequence)
+    const bool halved = halves_on && !card && batch_heads() && reads_by_layer() && !tail_by_rows() && !all_cached() &&
+                        R >= 4 && mid > 0 && mid < R && !batched(layers_[(size_t) first_moe_layer()], R);
     if (halved) {
         const int first[3] = {0, mid, R};
         int at0 = 0;
@@ -7266,8 +7405,9 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
             n_rows_of_ = m;
             if (replay && L.fixed) {
                 void*& made = L.rows_heads[hkey];
-                if (!made) made = record([&] { layer_head(L, il, m); });
-                ck(cudaGraphLaunch((cudaGraphExec_t) made, cs(st_)), "layer graph");
+                if (!made && !graphs_failed_) made = record([&] { layer_head(L, il, m); });
+                if (made) ck(cudaGraphLaunch((cudaGraphExec_t) made, cs(st_)), "layer graph");
+                else layer_head(L, il, m);
             } else {
                 layer_head(L, il, m);
             }
@@ -7338,7 +7478,7 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
         }
         back();
     }
-    for (int il = lo_; il < hi_ && !halved && !whole; ++il) {
+    for (int il = lo_; il < hi_ && !halved && !whole; il = next_layer(il)) {
         Layer& L = layers_[(size_t) il];
         if (batch_heads()) {
             const int64_t keep = pos_;
@@ -7377,25 +7517,55 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
         if (batched(L, R)) {
             moe_rows(L, il, R);
         } else {
+            // Rows the host takes, where a token alone is routed on the card (the doorbell's route_card()): they take
+            // the card's picks too (moe(), step_ids_).  The host's route() computes the gates' sigmoid with its own
+            // exp, which can differ from the card's in the last bit, and a row would not get the weights, or now
+            // and then the experts, it gets alone.
+            const bool card_picks = !card && like_alone && picks_like_alone(L) && route_card(il, R, d_ids_, d_wts_);
+            if (card_picks) copy2(d_ids_, h_ids_, R * n_used_, d_wts_, h_wts_, R * n_used_, st_);
             ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
             if (replay && shared_recorded()) replayed(L.shared, rec, [&] { moe_shared(L, il, R); });
             else moe_shared(L, il, R);
-            if (card && L.card == 1 && replay) {
-                replayed(L.card_moe, rec, [&] { moe_card(L, il, R); });
+            bool on_card = true;
+            if (card && L.card == 1 && replay) replayed(L.card_moe, rec, [&] { moe_card(L, il, R); });
+            else on_card = card && moe_card(L, il, R);
+            if (on_card) {
                 stats_.gpu_experts += R * n_used_;
-            } else if (card && moe_card(L, il, R)) {
-                stats_.gpu_experts += R * n_used_;
-            } else if (moe(L, il, R)) {
-                moe_add(R);
+                if (bell_) bell_serve();   // as run() layer by layer: what this thread does next may wait for the card
+            } else {
+                struct Picks {
+                    const int32_t*& ids;
+                    ~Picks() { ids = nullptr; }
+                } picks_off{step_ids_};
+                step_ids_ = card_picks ? h_ids_ : nullptr;
+                if (moe(L, il, R)) moe_add(R);
             }
         }
-        if (replay && L.fixed) replayed(L.tail, rec, [&] { layer_tail(L, il, R); });
-        else layer_tail(L, il, R);
+        if (tail_by_rows()) {   // the rows' own states: recorded by their sequences
+            std::vector<int> tkey{R, tail_key(il, R)};
+            for (int i = 0; i < R; ++i) tkey.push_back(rseq[(size_t) i]);
+            rows_of_ = rows.data();
+            n_rows_of_ = R;
+            if (replay && L.fixed) {
+                void*& made = L.rows_tails[tkey];
+                if (!made && !graphs_failed_) made = record([&] { layer_tail(L, il, R); });
+                if (made) ck(cudaGraphLaunch((cudaGraphExec_t) made, cs(st_)), "layer graph");
+                else layer_tail(L, il, R);
+            } else {
+                layer_tail(L, il, R);
+            }
+            rows_of_ = nullptr;
+        } else if (replay && L.fixed) {
+            replayed(L.tail, rec, [&] { layer_tail(L, il, R); });
+        } else {
+            layer_tail(L, il, R);
+        }
     }
 
     if (next_) {
         float* h = pass_rows(R);
         ck(cudaMemcpyAsync(h, r_, (size_t) R * r_row * sizeof(float), cudaMemcpyDeviceToHost, cs(st_)), "the next card");
+        carry_out(h, R);
         ck(cudaStreamSynchronize(cs(st_)), "the next card");
         next_->pass_ = h;
         next_->step(seqs, tokens, n);
@@ -7587,7 +7757,8 @@ float* Engine::pass_rows(int n) {
         hfree(h_pass_);
         h_pass_ = nullptr;
         h_pass_rows_ = std::max(n, rows_);
-        h_pass_ = (float*) hmalloc((size_t) h_pass_rows_ * streams() * n_embd_ * sizeof(float), "pinned memory");
+        h_pass_ = (float*) hmalloc((size_t) h_pass_rows_ * (streams() + carry_rows()) * n_embd_ * sizeof(float),
+                                   "pinned memory");
     }
     return h_pass_;
 }
@@ -7596,14 +7767,45 @@ float* Engine::pass_rows(int n) {
 void Engine::hand_on(int64_t pos, int n, float* h) {
     ck(cudaMemcpyAsync(h, r_, (size_t) n * streams() * n_embd_ * sizeof(float), cudaMemcpyDeviceToHost, cs(st_)),
        "the next card");
+    carry_out(h, n);
     ck(cudaStreamSynchronize(cs(st_)), "the next card");
     next_->pass_ = h;
     next_->pass_at_ = pos;
 }
 
+// Inkling 2's residual streams and the loop's bank, which its calls keep beside r_ (carry_rows()): after the n rows of
+// r_ at h, block after block, n rows each.
+void Engine::carry_out(float* h, int n) {
+    const size_t e = (size_t) n_embd_, at = (size_t) n * streams() * e;
+    for (int i = 0; i < carry_rows(); ++i)
+        ck(cudaMemcpyAsync(h + at + (size_t) i * n * e, carried(i), (size_t) n * e * sizeof(float),
+                           cudaMemcpyDeviceToHost, cs(st_)),
+           "the next card");
+    next_->pass_n_ = n;
+}
+
+// A later card's carried rows for its call of n tokens, from row `from` of the card before's hand-off; the hand-off's
+// memory is that card's again when this returns.
+void Engine::carry_in(int64_t from, int n) {
+    if (!pass_ || carry_rows() == 0) return;
+    const size_t e = (size_t) n_embd_;
+    const float* c = pass_ + (size_t) pass_n_ * streams() * e;
+    for (int i = 0; i < carry_rows(); ++i)
+        ck(cudaMemcpyAsync(carried(i), c + ((size_t) i * pass_n_ + (size_t) from) * e, (size_t) n * e * sizeof(float),
+                           cudaMemcpyHostToDevice, cs(st_)),
+           "the card before");
+    ck(cudaStreamSynchronize(cs(st_)), "the card before");
+}
+
 void Engine::eval(const int32_t* tokens, int n, bool want_logits) {
+    const bool picks = !next_ && std::exchange(eval_picks_, false) && want_logits && n == 1 && d_picks_;
     OnCard here(device_, split_);
-    run(tokens, n);
+    try {
+        run(tokens, n);
+    } catch (...) {
+        for (Engine* e = next_.get(); e; e = e->next_.get()) e->eval_picks_ = false;
+        throw;
+    }
     if (next_) {
         hand_on(pos_, n, pass_rows(n));
         next_->eval(tokens, n, want_logits);
@@ -7612,7 +7814,6 @@ void Engine::eval(const int32_t* tokens, int n, bool want_logits) {
         return;
     }
     // The model's output: the last token's for the logits, and every token's for the draft block.
-    const bool picks = std::exchange(eval_picks_, false) && want_logits && n == 1 && d_picks_;
     picks_ = picks;
     if (want_logits || draft_) {
         const bool replay = opt_.graphs && n == 1 && want_logits && !opt_.dump && !prompt_scratch_;
@@ -7816,6 +8017,8 @@ bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
     // An architecture whose calls keep rows of their own between layer runs takes them through the runs a group at a
     // time (read_groups()), where the staging buffer can grow for the read.
     const bool groups = carry_rows() > 0 && n_co == 0 && !next_ && !draft_ && stage_wide_ > stage_narrow_;
+    // a call's carried rows reach a later card through eval(), which the card before takes such calls through below
+    if (pass_ && carry_rows() > 0) throw std::logic_error("read: a later card's carried rows come through eval()");
     // co-reads go through the layers in packs whatever the experts: one by one their calls would wait as long
     if (n_co == 0 &&
         (n_calls == 1 || !mmq_ || all_cached() || all < opt_.stage_ahead || !(reads_by_layer() || groups))) {
@@ -8072,6 +8275,9 @@ bool Engine::read_groups(const Mark* marks, int n_marks, const std::function<boo
     for (; g > 1 && !(base = carry_take((size_t) g * per * sizeof(float), most)); g = (g + 1) / 2) {
     }
     g = std::max(g, 1);
+    moe_left_ = false;
+    moe_left_scale_ = nullptr;
+    reset_call();
     int visits = 0;
     for (int il = lo_; il < hi_; il = next_layer(il)) ++visits;
     const int groups = (n_calls + g - 1) / g, steps = groups * visits;
@@ -8087,6 +8293,9 @@ bool Engine::read_groups(const Mark* marks, int n_marks, const std::function<boo
         carry_at(nullptr);
         pos_ = pos0;
         shared_ahead_ = false;
+        moe_left_ = false;
+        moe_left_scale_ = nullptr;
+        reset_call();
     };
     try {
         for (int k = 0; k < groups; ++k) {
@@ -8195,7 +8404,11 @@ unsigned Engine::snap_tokens(int t) const {
 // written again when the position gets its real token.  So they leave the state as it was after tokens of the
 // window (snap_, snap_tokens()), and keep() puts back the one after the last token that was right.
 void Engine::window(const int32_t* tokens, int t) {
-    if (t < 1 || t > opt_.window) throw std::logic_error("a window takes 1 to max_window() tokens");
+    const bool picks = !next_ && std::exchange(eval_picks_, false) && d_picks_;
+    if (t < 1 || t > opt_.window) {
+        for (Engine* e = next_.get(); e; e = e->next_.get()) e->eval_picks_ = false;
+        throw std::logic_error("a window takes 1 to max_window() tokens");
+    }
     OnCard here(device_, split_);
     end_read();
     // the two ways are a choice only with experts on the CPU; a call that records launches says nothing of them
@@ -8208,7 +8421,10 @@ void Engine::window(const int32_t* tokens, int t) {
     // experts with the card's layer, and there is little of the CPU's left to overlap, while each half reads the
     // layer's weights again and guesses ahead for fewer tokens.  At 6 GB the tokens together wrote 181 tokens/s
     // where the timed choice wrote 172 (12 GB: 275 and 252), four runs each.
-    if (timed && !freeze_experts_) halves_ = ahead_slots_ == 0 && pick_way(t);
+    // The halves go through the layers one after the other in order, each at its own rows of r_ (run()), so not
+    // where the layers keep rows of their own or do not run in order (reads_by_layer()): Inkling 2's looped core
+    // ran once a token in halves, and its answers lost words.
+    if (timed && !freeze_experts_) halves_ = ahead_slots_ == 0 && reads_by_layer() && pick_way(t);
     const Clock::time_point t0 = Clock::now();
     windowed_ = true;
     snap_bits_ = snap_tokens(t);
@@ -8216,6 +8432,7 @@ void Engine::window(const int32_t* tokens, int t) {
     try {
         run(tokens, t);
     } catch (...) {
+        for (Engine* e = next_.get(); e; e = e->next_.get()) e->eval_picks_ = false;
         windowed_ = false;
         snap_bits_ = 0;
         recorded_ = recorded_ || recorded;
@@ -8232,12 +8449,19 @@ void Engine::window(const int32_t* tokens, int t) {
         next_->window(tokens, t);
         return;
     }
+    picks_ = picks;
     float* h = draft_ ? hn_ + n_embd_ : xn_;
     output_rows(0, t, h);
     lin(output_, h, wlogits_, t);
     finish_logits(wlogits_, t);
-    ck(cudaMemcpyAsync(h_wlogits_, wlogits_, (size_t) t * n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost, cs(st_)),
-       "logits");
+    if (picks) {
+        likeliest_rows(wlogits_, n_vocab_, t, d_picks_, st_);
+        ck(cudaMemcpyAsync(h_picks_, d_picks_, (size_t) t * sizeof(Likeliest), cudaMemcpyDeviceToHost, cs(st_)),
+           "logits");
+    } else {
+        ck(cudaMemcpyAsync(h_wlogits_, wlogits_, (size_t) t * n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost, cs(st_)),
+           "logits");
+    }
     ck(cudaStreamSynchronize(cs(st_)), "window");
     if (timed && !recorded_ && !freeze_experts_) took_way(t, ms_since(t0));
     recorded_ = recorded_ || recorded;

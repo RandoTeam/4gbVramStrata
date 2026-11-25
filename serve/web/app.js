@@ -151,6 +151,7 @@ $("model-select").onchange = async () => {
   sel.disabled = false;
   await loadHealth();
   await loadModels();
+  await loadConfig();
   if (message) { toast("error", "The model was not switched", message, 10000); return; }
   messages = [];
   saveChat();
@@ -519,6 +520,7 @@ function configValue(k, el) {
   if (k.kind === "number") return Number(s);
   return s;                                         // enum, or names (the server splits them at commas)
 }
+const ENGINE_CFG_KEYS = new Set(["tail_skip", "attn_requant", "loop_bf16", "vram_reserve_mib", "lazy_load"]);
 $("cfg-save").addEventListener("click", async () => {
   const set = {};
   cfgKeys.forEach((k, i) => {
@@ -531,12 +533,36 @@ $("cfg-save").addEventListener("click", async () => {
     const r = await fetch("config", {method: "POST", headers: headers(true), body: JSON.stringify({set})});
     const b = await r.json();
     if (!r.ok) throw new Error((b.error || {}).message || `HTTP ${r.status}`);
+    const needReload = (b.changed || []).some((k) => ENGINE_CFG_KEYS.has(k));
     $("cfg-msg").textContent = b.changed.length
-      ? `Saved (${b.changed.join(", ")}); the earlier file is ${b.file}.bak. Start the model again to use it.` : "Nothing changed.";
+      ? `Saved (${b.changed.join(", ")}); ${needReload ? 'click "Reload model" to apply engine flags.' : "applied immediately."}`
+      : "Nothing changed.";
     loadConfig();
   } catch (e) {
     $("cfg-msg").textContent = "";
     toast("error", "Not saved", String(e.message || e), 6000);
+  }
+});
+if ($("cfg-reload")) $("cfg-reload").addEventListener("click", async () => {
+  if (busy) { toast("warn", "Still writing", "Stop the answer first."); return; }
+  const name = ($("model-select") && $("model-select").dataset.current) || (health && health.model) || "";
+  if (!name) return;
+  $("cfg-reload").disabled = true;
+  $("cfg-msg").textContent = `Reloading ${name}...`;
+  try {
+    const r = await fetch("api/models/load", {method: "POST", headers: headers(true), body: JSON.stringify({model: name, reload: true})});
+    const b = await r.json();
+    if (!r.ok) throw new Error((b.error || {}).message || `HTTP ${r.status}`);
+    await loadHealth();
+    await loadModels();
+    await loadConfig();
+    $("cfg-msg").textContent = "Model reloaded with current settings.";
+    toast("success", `${name} reloaded`, "Engine flags and settings are active.");
+  } catch (e) {
+    $("cfg-msg").textContent = "";
+    toast("error", "Reload failed", String(e.message || e), 8000);
+  } finally {
+    $("cfg-reload").disabled = false;
   }
 });
 

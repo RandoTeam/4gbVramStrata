@@ -65,11 +65,11 @@ class Main(unittest.TestCase):
                 self.assertNotIn("--parallel", out)                               # not offered
 
     def test_a_card_that_holds_part_of_the_experts_gets_the_small_card_flags(self):
-        # an 8 GB card: Q5_0 attention, BF16 loop controllers, tail skip 4 (expert swaps stay enabled)
+        # an 8 GB card: Q5_K attention, BF16 loop controllers, tail skip 4 (expert swaps stay enabled)
         code, out, _ = self.main(family="inkling", model="UD-Q3_K_XL", ram=32.0, vram=8188 / 1024)
         self.assertEqual(code, 0, out)
         args = json.loads((self.t / "strata-inkling-ud-q3_k_xl.json").read_text())["args"]
-        self.assertEqual(args[args.index("--attn-requant") + 1], "q5_0")
+        self.assertEqual(args[args.index("--attn-requant") + 1], "q5_k")
         self.assertIn("--loop-bf16", args)
         self.assertEqual(args[args.index("--tail-skip") + 1], "4")
         self.assertNotIn("--expert-swaps", args)
@@ -89,7 +89,7 @@ class Main(unittest.TestCase):
         return cfg["args"], cfg.get("small_card"), out
 
     def assert_on(self, args):
-        self.assertEqual(args[args.index("--attn-requant") + 1], "q5_0")
+        self.assertEqual(args[args.index("--attn-requant") + 1], "q5_k")
         self.assertIn("--loop-bf16", args)
         self.assertEqual(args[args.index("--tail-skip") + 1], "4")
         self.assertEqual(args.count("--tail-skip"), 1)

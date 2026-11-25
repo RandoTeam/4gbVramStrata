@@ -29,22 +29,30 @@ CFG = {"exe": "engine/strata.exe", "args": ["--pack", "data/packs/q2_0", "--kv",
 
 class Apply(unittest.TestCase):
     def test_only_the_named_keys_change(self):
-        new, changed = runconfig.apply(CFG, {"sampling.top_p": 0.95, "reasoning_budget_tokens": 4096,
-                                             "vram_reserve_mib": 2048, "aliases": "qwen, local", "lazy_load": True})
-        self.assertEqual(changed, ["sampling.top_p", "reasoning_budget_tokens", "vram_reserve_mib", "aliases",
-                                   "lazy_load"])
-        self.assertEqual(new["sampling"], {"temperature": 0.7, "presence_penalty": 1.5, "top_p": 0.95})
-        self.assertEqual(new["args"][-2:], ["--vram-reserve-mib", "2048"])
+        new, changed = runconfig.apply(CFG, {"sampling.top_p": 0.95, "sampling.presence_penalty": 0,
+                                             "sampling.repetition_penalty": 1.05, "reasoning_budget_tokens": 4096,
+                                             "vram_reserve_mib": 2048, "tail_skip": 0, "attn_requant": "off",
+                                             "loop_bf16": False, "aliases": "qwen, local", "lazy_load": True})
+        self.assertEqual(changed, ["sampling.top_p", "sampling.presence_penalty", "sampling.repetition_penalty",
+                                   "reasoning_budget_tokens", "vram_reserve_mib", "tail_skip", "attn_requant",
+                                   "loop_bf16", "aliases", "lazy_load"])
+        self.assertEqual(new["sampling"], {"temperature": 0.7, "presence_penalty": 0.0, "top_p": 0.95,
+                                           "repetition_penalty": 1.05})
+        self.assertEqual(new["args"][-7:], ["--vram-reserve-mib", "2048", "--tail-skip", "0", "--attn-requant", "off",
+                                            "--no-loop-bf16"])
         self.assertEqual(new["aliases"], ["qwen", "local"])
         for k in ("exe", "model_name", "port", "host", "api_key", "mcp_servers", "cors_origins"):
             self.assertEqual(new[k], CFG[k], k)
         self.assertEqual(CFG["sampling"], {"temperature": 0.7, "presence_penalty": 1.5})   # the input is left alone
 
     def test_null_is_the_default_again(self):
-        cfg, _ = runconfig.apply(CFG, {"vram_reserve_mib": 2048, "fit_max_tokens": True})
-        new, changed = runconfig.apply(cfg, {"vram_reserve_mib": None, "fit_max_tokens": None,
-                                             "sampling.temperature": None, "idle_unload_s": None})
-        self.assertEqual(changed, ["vram_reserve_mib", "fit_max_tokens", "sampling.temperature"])
+        cfg, _ = runconfig.apply(CFG, {"vram_reserve_mib": 2048, "attn_requant": "q5_0", "loop_bf16": True,
+                                       "fit_max_tokens": True})
+        self.assertIn("--loop-bf16", cfg["args"])
+        new, changed = runconfig.apply(cfg, {"vram_reserve_mib": None, "attn_requant": None, "loop_bf16": None,
+                                             "fit_max_tokens": None, "sampling.temperature": None, "idle_unload_s": None})
+        self.assertEqual(changed, ["vram_reserve_mib", "attn_requant", "loop_bf16", "fit_max_tokens",
+                                   "sampling.temperature"])
         self.assertEqual(new["args"], CFG["args"])
         self.assertNotIn("fit_max_tokens", new)
         self.assertEqual(new["sampling"], {"presence_penalty": 1.5})
@@ -60,26 +68,42 @@ class Apply(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "truncate_middle"):
             runconfig.apply(CFG, {"truncate_middle": "yes"})
 
+    def test_top_k_0_is_off(self):
+        # a model card's top_k 0 (Inkling 2 Mini's recommended sampling) is kept: the engine then keeps 64
+        new, _ = runconfig.apply(CFG, {"sampling.top_k": 0})
+        self.assertEqual(new["sampling"]["top_k"], 0)
+        # and the server starts with it: the config's sampling block takes the same 0 a request does
+        from serve.server import sampling_defaults_from_config
+        got = sampling_defaults_from_config({"sampling": {"temperature": 1.0, "top_p": 1.0, "top_k": 0, "min_p": 0.0}})
+        self.assertEqual(got["top_k"], 0)
+        with self.assertRaises(SystemExit):
+            sampling_defaults_from_config({"sampling": {"top_k": -1}})
+
     def test_refused(self):
         for changes in ({"api_key": "x"}, {"host": "0.0.0.0"}, {"mcp_servers": {}}, {"before_load": "calc.exe"},
                         {"args": []}, {"exe": "evil.exe"}, {"trusted_origins": ["*"]}, {"allowed_hosts": ["*"]},
-                        {"sampling.temperature": -1}, {"sampling.top_p": 0}, {"sampling.top_k": 65},
-                        {"sampling.min_p": 2}, {"reasoning_budget_tokens": 1.5}, {"fit_max_tokens": "yes"},
-                        {"effort_position": "middle"}, {"vram_reserve_mib": -5}, {"idle_unload_s": True},
-                        {"aliases": [1]}, {}, None, ["x"]):
+                        {"sampling.temperature": -1}, {"sampling.top_p": 0}, {"sampling.top_k": -1},
+                        {"sampling.min_p": 2}, {"sampling.presence_penalty": -0.1},
+                        {"sampling.repetition_penalty": 0}, {"reasoning_budget_tokens": 1.5}, {"fit_max_tokens": "yes"},
+                        {"effort_position": "middle"}, {"vram_reserve_mib": -5}, {"tail_skip": -1},
+                        {"attn_requant": "q8_0"}, {"loop_bf16": "yes"},
+                        {"idle_unload_s": True}, {"aliases": [1]}, {}, None, ["x"]):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 runconfig.apply(CFG, changes)
         with self.assertRaises(ValueError):                              # one bad value: nothing is applied
-            runconfig.apply(CFG, {"fit_max_tokens": True, "sampling.top_k": 0})
+            runconfig.apply(CFG, {"fit_max_tokens": True, "sampling.top_k": -1})
         with self.assertRaises(ValueError):
             runconfig.apply({**CFG, "vision": {"gpu": True}}, {"lazy_load": True})
 
     def test_view(self):
-        v = runconfig.view({**CFG, "args": CFG["args"] + ["--vram-reserve-mib", "1500"]}, "x/strata-q2_0.json")
+        v = runconfig.view({**CFG, "args": CFG["args"] + ["--vram-reserve-mib", "1500", "--tail-skip", "6"]},
+                           "x/strata-q2_0.json")
         self.assertEqual(v["file"], "strata-q2_0.json")
         got = {k["key"]: k for k in v["keys"]}
         self.assertEqual(got["sampling.temperature"]["value"], 0.7)
+        self.assertEqual(got["sampling.presence_penalty"]["value"], 1.5)
         self.assertEqual(got["vram_reserve_mib"]["value"], 1500)
+        self.assertEqual(got["tail_skip"]["value"], 6)
         self.assertIsNone(got["fit_max_tokens"]["value"])
         self.assertIsNone(got["truncate_middle"]["value"])
         self.assertEqual(got["anthropic_thinking"]["choices"], ["model", "on_request"])
@@ -129,6 +153,7 @@ class Http(unittest.TestCase):
         self.assertEqual(v["changed"], ["sampling.temperature", "open_browser"])
         cfg = self.saved()
         self.assertEqual(cfg["sampling"]["temperature"], 1.0)
+        self.assertEqual(self.svc.sampling_defaults["temperature"], 1.0)
         self.assertIs(cfg["open_browser"], False)
         for k in ("mcp_servers", "cors_origins", "host", "args", "exe"):
             self.assertEqual(cfg[k], CFG[k], k)
@@ -143,7 +168,7 @@ class Http(unittest.TestCase):
         status, _ = self.call("POST", b'{"set": {"fit_max_tokens": true}}', {"Content-Type": "text/plain"})
         self.assertEqual(status, 415)
         for body in ({"set": {"api_key": ""}}, {"set": {"mcp_servers": {"x": {"command": "calc"}}}},
-                     {"set": {"sampling.top_k": 0}}, {"nothing": 1}, b"not json"):
+                     {"set": {"sampling.top_k": -1}}, {"nothing": 1}, b"not json"):
             status, b = self.call("POST", body, {"Origin": f"http://{self.host}"})
             self.assertEqual(status, 400, (body, b))
         self.assertEqual(self.path.read_bytes(), before)                 # nothing was written
@@ -166,7 +191,7 @@ class Http(unittest.TestCase):
     def test_the_page_has_the_view(self):
         web = ROOT / "serve" / "web"
         html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
-        for el in ("cfg-card", "cfg-form", "cfg-save", "cfg-msg"):
+        for el in ("cfg-card", "cfg-form", "cfg-save", "cfg-reload", "cfg-msg"):
             self.assertIn(f'id="{el}"', html)
         self.assertIn('fetch("config", {method: "POST", headers: headers(true)', js)
 

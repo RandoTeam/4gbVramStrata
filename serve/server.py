@@ -3610,7 +3610,7 @@ class Service:
 
     switch_wait_s = 120.0                                # how long a switch waits for a request that is running
 
-    def switch_model(self, name: str) -> dict:
+    def switch_model(self, name: str, reload: bool = False) -> dict:
         """POST /api/models/load (and #38's POST /v1/load): answer with the model `name` from now on, once the requests
         that run have finished (up to switch_wait_s; see _switch_to).  KeyError: no such model; ValueError: it cannot
         be used; ModelBusy: requests still ran after switch_wait_s."""
@@ -3618,13 +3618,14 @@ class Service:
         target = registry.find(models, name)
         if target is None:
             raise KeyError(name)
-        if target["current"]:
+        if target["current"] and not reload:
             self.load()
             return {**target, "status": "loaded"}
         if target["status"] == "unavailable":
             raise ValueError(f"{target['id']} cannot be loaded: {target['problem']}")
+        key = object() if (target["current"] and reload) else config_key(target["config"])
         try:
-            with self.gate.use(config_key(target["config"]), lambda: self._switch_to(target),
+            with self.gate.use(key, lambda: self._switch_to(target),
                                timeout=self.switch_wait_s):
                 pass
         except TimeoutError:
@@ -4030,6 +4031,87 @@ class Service:
         except Exception:
             return None
 
+    FATAL_GPU_MAX = 3            # fatal GPU errors of one engine within FATAL_GPU_WINDOW_S: after that it is not started again
+    FATAL_GPU_WINDOW_S = 600.0
+
+    def _note_fatal_gpu_exit(self, code) -> None:
+        why = getattr(self.engine, "last_err", None) or ""
+        if "fatal GPU error" not in why:
+            return
+        pid = getattr(getattr(self.engine, "proc", None), "pid", None)
+        seen = self.__dict__.setdefault("_fatal_gpu_pids", set())
+        times = self.__dict__.setdefault("_fatal_gpu_times", [])
+        now = time.time()
+        if pid not in seen:
+            seen.add(pid)
+            times.append(now)
+        times[:] = [t for t in times if now - t < self.FATAL_GPU_WINDOW_S]
+        print(f"[strata] the GPU reported a fatal error ({why[len('fatal GPU error:'):].strip()[:160]}); the engine ended "
+              f"(exit code {code}) and is started again; the request that was running failed and can be sent again "
+              f"({len(times)} of {self.FATAL_GPU_MAX} allowed in {self.FATAL_GPU_WINDOW_S / 60:g} minutes)", flush=True)
+        if len(times) >= self.FATAL_GPU_MAX:
+            raise EngineDied(f"the GPU reported a fatal error {len(times)} times in {self.FATAL_GPU_WINDOW_S / 60:g} minutes, so "
+                             "the engine is not started again (the last: " + why[:160] + "). Check the graphics driver, the "
+                             "card's temperature and power, and the log; a request after "
+                             f"{self.FATAL_GPU_WINDOW_S / 60:g} minutes tries again")
+
+    CRASH_LOOP_MAX = 3           # deaths of the engine (of any kind) within CRASH_LOOP_WINDOW_S: after that it is not started again for a while
+    CRASH_LOOP_WINDOW_S = 600.0
+    #: The engine's own words for the Q8_0 tensor-core fault (#6713: `__ldg` on shared memory in the hyper-connection kernels of engine 0.1.66): the known workaround.
+    LAYER0_WORDS = ("layer 0 never rang", "operation not supported on global/shared address space")
+
+    def _engine_last_words(self) -> str:
+        """The last error line the engine left: its own ERR line, else the end of its log since this start; '' when there is none."""
+        eng = self.engine
+        why = str(getattr(eng, "last_err", None) or "").strip()
+        if not why and hasattr(eng, "_crash_tail"):
+            try:
+                why = str(eng._crash_tail() or "").strip()
+            except Exception:                                   # noqa: BLE001 - a message about a crash never fails on reading the log
+                why = ""
+        lines = [x.strip() for x in why.splitlines() if x.strip()]
+        return lines[-1][:300] if lines else ""
+
+    def _crash_loop_text(self, count: int, why: str) -> str:
+        eng = self.engine
+        log = getattr(eng, "log_path", None)
+        window = f"{self.CRASH_LOOP_WINDOW_S / 60:g} minutes"
+        text = (f"The engine stopped {count} times in {window}, so it is not started again for now (restarting does not help when the same fault "
+                f"repeats). The last thing it said: {why or 'nothing (see the log)'}. ")
+        if log:
+            text += f"Its log: {log}. "
+        seen = why
+        try:                                                    # the fault's own line may be above the last one
+            with open(log, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 16384))
+                seen += " " + f.read().decode("utf-8", "replace")
+        except (OSError, TypeError, ValueError):
+            pass
+        if any(w in seen for w in self.LAYER0_WORDS):
+            text += ("This is the known fault of the Q8_0 tensor-core kernels (#6713, fixed in Strata 0.2.21): update to 0.2.21, or put "
+                     "STRATA_HC_Q8_TC=0 and STRATA_HC_Q8_BF16TC=0 (both) in the model's run config \"env\" and start the model again. ")
+        text += f"A request after {window} tries again; restarting the model from 4gbVramStrata does too."
+        return text
+
+    def _note_crash_loop(self, code) -> None:
+        """#6896 #6830 #6849: stop restarting an engine that dies three times within ten minutes."""
+        pid = getattr(getattr(self.engine, "proc", None), "pid", None)
+        seen = self.__dict__.setdefault("_crash_pids", set())
+        times = self.__dict__.setdefault("_crash_times", [])
+        now = time.time()
+        times[:] = [t for t in times if now - t < self.CRASH_LOOP_WINDOW_S]
+        if pid is None:                                         # no process ever existed (missing binary): fail at once with its own error
+            return
+        if pid not in seen:
+            seen.add(pid)
+            times.append(now)
+        if len(times) >= self.CRASH_LOOP_MAX:
+            why = self._engine_last_words()
+            print(f"[strata] the engine stopped {len(times)} times in {self.CRASH_LOOP_WINDOW_S / 60:g} minutes (exit code {code}); "
+                  f"not starting it again for now. The last thing it said: {why or 'nothing'}", flush=True)
+            raise EngineDied(self._crash_loop_text(len(times), why))
+
     def ensure_loaded(self):
         """Start the engine if it is not running (unloaded, or it died - issue #27), after the before_load hook and
         the free-VRAM check.  The caller holds self.fifo."""
@@ -4098,13 +4180,17 @@ class Service:
             print("[strata] loading the model again (it was unloaded) ...", flush=True)
         else:
             code = self.engine.exit_code() if hasattr(self.engine, "exit_code") else None
+            self._note_fatal_gpu_exit(code)
+            self._note_crash_loop(code)
             print(f"[strata] the engine had stopped (exit code {code}); starting it again "
                   "(a minute or two) ...", flush=True)
         try:
             self.engine.restart()
-        except Exception:
+        except Exception as e:
             if vision_started:
                 self.vision.unload()
+            if isinstance(e, OSError):
+                raise EngineDied(f"the engine could not be started: {e}") from e
             raise
         print("[strata] the engine is running again", flush=True)
         if self.warm_start:                              # the kept prompt start, when its session file is there
@@ -6342,7 +6428,7 @@ def make_handler(svc: Service):
             if path == "/config":
                 self._config_post()
                 return
-            if path in ("/api/models/load", "/api/models/unload"):
+            if path in ("/api/models/load", "/api/models/unload", "/models/load", "/models/unload"):
                 self._models_post(path)
                 return
             if path in ("/unload", "/load") and not self._control_body():
@@ -6635,7 +6721,7 @@ def make_handler(svc: Service):
                 self._json(400, {"error": {"message": 'send {"model": "<name>"}; GET /api/models lists the names'}})
                 return
             try:
-                self._json(200, {"status": "loaded", "model": svc.switch_model(name)})
+                self._json(200, {"status": "loaded", "model": svc.switch_model(name, reload=bool(req.get("reload")))})
             except KeyError:
                 self._json(404, {"error": {"message": f"no model named {name!r}",
                                            "models": [e["id"] for e in svc.models()]}})
@@ -6685,7 +6771,13 @@ def make_handler(svc: Service):
                     new, changed = runconfig.apply(cfg, req.get("set") if isinstance(req, dict) else None)
                     if changed:
                         bak = runconfig.save(svc.config_path, new)
-            except ValueError as e:
+                        svc.sampling_defaults = sampling_defaults_from_config(new)
+                        svc.apply_settings(model_settings(new, svc.overrides))
+                        if "switch_on_request" in changed:
+                            svc.switch_on_request = bool(new.get("switch_on_request"))
+                        if "api_monitor" in changed:
+                            svc.api_monitor = bool(new.get("api_monitor"))
+            except (ValueError, SystemExit) as e:
                 self._json(400, {"error": {"type": "invalid_request_error", "message": str(e)}})
                 return
             except OSError as e:
@@ -6693,7 +6785,7 @@ def make_handler(svc: Service):
                 return
             if changed:
                 print(f"[strata] the Settings view changed {', '.join(changed)} in {Path(svc.config_path).name} "
-                      f"(the earlier file: {bak.name}); used from the next start", flush=True)
+                      f"(the earlier file: {bak.name}); applied now (engine flags on reload)", flush=True)
             self._json(200, {**runconfig.view(new, svc.config_path), "changed": changed})
         def _foreign_origin(self) -> bool:
             """A web page of another origin sent this.  The Origin must be this server's own address (host and port),
@@ -7393,8 +7485,9 @@ def clean_shared_defaults(d) -> dict:
             if not number or not 0 < value <= 1:
                 raise ValueError("top_p: 0 < top_p <= 1")
         elif key == "top_k":
-            if not number or value != int(value) or not 1 <= value <= 64:
-                raise ValueError("top_k: an integer 1..64")
+            # as a request's top_k: 0 is off, and the engine keeps at most 64 candidates (Service.run)
+            if not number or value != int(value) or value < 0:
+                raise ValueError("top_k: a whole number, 0 for off (the engine keeps at most 64)")
             value = int(value)
         elif key in ("seed", "max_tokens"):
             if not number or value != int(value) or value <= 0:
@@ -7527,8 +7620,11 @@ def sampling_defaults_from_config(cfg: dict) -> dict:
                 raise SystemExit(f"[strata] config sampling.min_p={value!r}: expected 0 <= min_p <= 1")
             out[key] = float(value)
         elif key == "top_k":
-            if not number or value != int(value) or not 1 <= value <= 64:
-                raise SystemExit(f"[strata] config sampling.top_k={value!r}: the sampled path takes an integer 1..64")
+            # 0 is off, as in a request and in the model cards (Inkling 2 Mini's recommended sampling has top_k 0):
+            # the engine's sampled path then keeps its widest list, 64 candidates
+            if not number or value != int(value) or value < 0:
+                raise SystemExit(f"[strata] config sampling.top_k={value!r}: a whole number, 0 for off (the engine "
+                                 "keeps at most 64)")
             out[key] = int(value)
         elif key == "presence_penalty":
             if not number or value < 0:
@@ -7810,10 +7906,10 @@ FAMILY_MODEL_NAMES = {"qwen4exp": "qwen3.8-flash-next", "qwen35moe": "qwen3.6-35
 MODEL_CARD_SAMPLING = {
     # Qwen3.8-Flash-Next (and Gyro, the same base model)
     "qwen4exp": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
-                 "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}},
-    # Qwen3.6-35B-A3B: the general-task sets (the card's precise-coding set is temperature 0.6, presence_penalty 0)
-    "qwen35moe": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 1.5},
-                  "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}},
+                 "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20}},
+    # Qwen3.6-35B-A3B: presence_penalty 0 by default (penalty_present=1.5 degrades code generation)
+    "qwen35moe": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+                  "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20}},
 }
 
 

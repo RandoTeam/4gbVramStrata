@@ -61,8 +61,9 @@ class ModelCardSampling(unittest.TestCase):
     def test_tables(self):
         self.assertEqual(model_card_sampling("qwen4exp", True), {"temperature": 1.0, "top_p": 0.95, "top_k": 20})
         self.assertEqual(model_card_sampling("qwen4exp", False),
-                         {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5})
-        self.assertEqual(model_card_sampling("qwen35moe", True)["presence_penalty"], 1.5)
+                         {"temperature": 0.7, "top_p": 0.8, "top_k": 20})
+        self.assertNotIn("presence_penalty", model_card_sampling("qwen35moe", True))
+        self.assertNotIn("presence_penalty", model_card_sampling("qwen35moe", False))
         self.assertEqual(model_card_sampling(None, True), {})
         self.assertEqual(model_card_sampling("unknown", False), {})
 
@@ -77,7 +78,7 @@ class ModelCardSampling(unittest.TestCase):
         k = self.keys(reasoning_effort="none")
         self.assertIn("temperature=0.7", k)
         self.assertIn("top_p=0.8", k)
-        self.assertIn("penalty_present=1.5", k)
+        self.assertNotIn("penalty_present", k)
 
     def test_request_wins_and_zero_is_greedy(self):
         k = self.keys(temperature=0)

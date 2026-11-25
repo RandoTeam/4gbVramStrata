@@ -1869,6 +1869,7 @@ class InklingOutputParser(OutputParser):
         # must not think), so the reply starts inside its text block
         self.mode = "content" if opened else "between"
         self.header = ""         # the block's header: a call's tool name
+        self.scall = None        # ToolCall announced at header, finished in _call()
 
     def _callable(self, name: str | None) -> bool:
         return bool(name) and name in self.schemas
@@ -1887,6 +1888,7 @@ class InklingOutputParser(OutputParser):
     def _call(self, body: str) -> list[Event]:
         """A call block's body, {"name": NAME, "args": {...}}: the call, or the block as text."""
         raw = INK_MSG + self.header + "<|content_invoke_tool_json|>" + body
+        started, self.scall = self.scall, None    # the call announced at its header, for this block only
         try:
             obj = json.loads(body)
         except ValueError:
@@ -1901,7 +1903,10 @@ class InklingOutputParser(OutputParser):
         call = ToolCall(name, args)
         out = []
         if self.stream_tools:
-            out.append(Event("tool_start", call=call))
+            if started is not None:               # announced at its header: the final event keeps that id
+                call.id = started.id
+            else:
+                out.append(Event("tool_start", call=call))
             out.append(Event("tool_args", json.dumps(args, ensure_ascii=False), call=call))
         out.append(Event("tool_call", call=call))
         return out
@@ -1931,16 +1936,28 @@ class InklingOutputParser(OutputParser):
                 continue
             if self.mode == "header":
                 found = [(s.find(tag), tag) for tag in INK_KINDS if s.find(tag) >= 0]
+                # #283: a header is a tool's name, with no space and no block end in it.  A model that writes its
+                # answer right after <|message_model|> (the thinking budget's wrap-up opens the next block and leaves
+                # its kind to the model) is writing a text block: read it as one, so no tag reaches the reply.
+                cut = min((i for i in (next((i for i, c in enumerate(s) if c.isspace()), -1), s.find(INK_END),
+                                       s.find(INK_STOP)) if i >= 0), default=-1)
+                if cut >= 0 and (not found or cut < min(found)[0]):
+                    self.mode, self.header = "content", ""
+                    continue
                 if not found:
-                    if final or len(s) > INK_HEADER_MAX:       # no block follows: the text as it was written
-                        out.append(Event("content", INK_MSG + s))
-                        self.ink, self.mode = "", "between"
-                        if final:
-                            return out
+                    if final or len(s) > INK_HEADER_MAX:       # no block follows: the text of a text block
+                        self.mode, self.header = "content", ""
                         continue
                     return out
                 at, tag = min(found)
                 self.header, self.ink, self.mode = s[:at], s[at + len(tag):], INK_KINDS[tag]
+                if self.mode == "call" and self.stream_tools:
+                    # the call is announced once its header names it, as the other forms do when the name is
+                    # complete; its arguments follow whole when the block ends (_call)
+                    name = self.aliases.get(self.header.strip(), self.header.strip())
+                    if name and self._callable(name):
+                        self.scall = ToolCall(name, {})
+                        out.append(Event("tool_start", call=self.scall))
                 continue
             # inside a block: its text up to <|end_message|> (or the next message's start, where the end was left out)
             ends = [(i, len(t)) for i, t in ((s.find(INK_END), INK_END), (s.find(INK_MSG), "")) if i >= 0]
