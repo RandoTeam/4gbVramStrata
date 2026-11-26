@@ -684,10 +684,10 @@ class Assembler:
         return self.event("response.failed", response=self.snapshot())
 
 
-def collect(events) -> dict:
+def collect(events) -> dict | None:
     """The non-streaming answer: the final response object."""
     last = None
     for e in events:
-        if e is not None:
-            last = e
-    return last["response"]
+        if isinstance(e, dict) and "response" in e:
+            last = e["response"]
+    return last

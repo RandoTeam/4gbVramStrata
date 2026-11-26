@@ -67,6 +67,36 @@ class ChatTemplate:
                     if i == len(messages) - 1 or os.environ.get("STRATA_KEEP_EMPTY_TURNS") == "1" or not (isinstance(m, dict) and m.get("role") == "assistant"
                                                       and not _text_of(m.get("content")).strip()
                                                       and not _has_image(m.get("content")) and not m.get("tool_calls"))]
+        if "<|message_tool|>" in self.source:
+            # #7051: Inkling's header is `<|message_tool|>NAME<|content_text|>`; enrich missing tool names from the
+            # preceding assistant's calls by id or (when responses strips _call_id) by call order position.
+            enriched = []
+            i = 0
+            while i < len(messages):
+                m = messages[i]
+                if not isinstance(m, dict) or m.get("role") != "tool":
+                    enriched.append(m)
+                    i += 1
+                    continue
+                prev = (enriched[-1] if enriched and isinstance(enriched[-1], dict)
+                        and enriched[-1].get("role") == "assistant" else {})
+                calls = prev.get("tool_calls") or []
+                by_id = {c.get("id"): (c.get("function") or {}).get("name")
+                         for c in calls if isinstance(c, dict) and c.get("id")}
+                j = i
+                while j < len(messages) and isinstance(messages[j], dict) and messages[j].get("role") == "tool":
+                    tm = messages[j]
+                    if not tm.get("name"):
+                        cid = tm.get("tool_call_id")
+                        tname = by_id.get(cid) if cid else None
+                        if not tname and (j - i) < len(calls) and isinstance(calls[j - i], dict):
+                            tname = (calls[j - i].get("function") or {}).get("name")
+                        if isinstance(tname, str) and tname:
+                            tm = {**tm, "name": tname}
+                    enriched.append(tm)
+                    j += 1
+                i = j
+            messages = enriched
         return self.template.render(messages=messages, tools=tools, add_generation_prompt=add_generation_prompt,
                                     **kwargs)
 
@@ -560,6 +590,8 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
             out["reasoning_content"] = m["reasoning_content"]
         if role == "tool" and m.get("tool_call_id"):    # which call it answers: a template may name the tool by it
             out["tool_call_id"] = m["tool_call_id"]
+        if role == "tool" and isinstance(m.get("name"), str) and m["name"]:
+            out["name"] = m["name"]
         if m.get("tool_calls"):
             calls = []
             for c in _object_list(m["tool_calls"], "tool_calls"):
@@ -876,6 +908,16 @@ def json_tool_call(body: str, schemas: dict) -> ToolCall | None:
     return ToolCall(name=obj["name"], arguments=args) if isinstance(args, dict) else None
 
 
+def _declared_type(schema) -> str | None:
+    """Declared type for a parameter schema, treating non-empty all-string enums as string."""
+    if not isinstance(schema, dict):
+        return None
+    enum = schema.get("enum")
+    if isinstance(enum, list) and enum and all(isinstance(v, str) for v in enum):
+        return "string"
+    return schema.get("type")
+
+
 def param_value(value: str, declared: str | None) -> object:
     """A parameter's text as the type its schema declares: a string as written, anything else JSON-decoded, or the
     text when it is not JSON.  A boolean may come as Python's True / False, which Qwen3.6 writes now and then."""
@@ -912,7 +954,7 @@ def parse_tool_call(body: str, schema: dict | None = None) -> ToolCall:
             value = value[1:]
         if value.endswith("\n"):
             value = value[:-1]
-        args[pname] = param_value(value, (props.get(pname) or {}).get("type"))
+        args[pname] = param_value(value, _declared_type(props.get(pname)))
     return ToolCall(name=name, arguments=args)
 
 
@@ -949,7 +991,7 @@ def parse_glm_tool_call(body: str, schema: dict | None = None) -> ToolCall:
         value = tail.partition(ARG_VALUE)[2]
         end = value.rfind(ARG_VALUE_END)        # the last one: a value may quote the tag
         value = value[:end] if end >= 0 else value
-        args[key.strip()] = param_value(value, (props.get(key.strip()) or {}).get("type"))
+        args[key.strip()] = param_value(value, _declared_type(props.get(key.strip())))
     return ToolCall(name=name.strip(), arguments=args)
 
 
@@ -1406,7 +1448,7 @@ class OutputParser:
                 name = rest[a + 10:b]
                 self.scall = ToolCall(name=name, arguments={})
                 props = ((self.schemas.get(name) or {}).get("parameters") or {}).get("properties") or {}
-                self.sdeclared = {k: (v or {}).get("type") for k, v in props.items()}
+                self.sdeclared = {k: _declared_type(v) for k, v in props.items()}
                 out.append(Event("tool_start", call=self.scall))
                 args("{")
                 self.sp += b + 1

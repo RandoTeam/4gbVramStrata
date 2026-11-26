@@ -682,6 +682,16 @@ bool NativeDense::gguf_carries_q8_hc(const std::vector<std::string>& shards) {
 
 bool NativeDense::apply_hc_q8_default(const std::vector<std::string>& shards) {
     if (std::getenv("STRATA_HC_Q8") != nullptr || !gguf_carries_q8_hc(shards)) return false;
+#if !defined(STRATA_USE_HIP)
+    {
+        int dev = 0;
+        cudaDeviceProp p{};
+        if (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
+            p.major == 8 && p.minor == 6) {
+            return false;
+        }
+    }
+#endif
 #if defined(_WIN32)
     _putenv_s("STRATA_HC_Q8", "1");
 #else

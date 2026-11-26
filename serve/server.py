@@ -171,6 +171,9 @@ ANSWER_RESERVE_MIN = 512      # #984: the tokens kept for the answer when a thin
 # and no call, is continued once with the thinking closed (the same way the budget's wrap-up closes it)
 REASONING_CLOSE = "\n</think>\n\n"
 REASONING_WRAP_UP = "\n\nI have thought about this long enough; time to give my answer.\n</think>\n\n"
+# #7084: Inkling's thinking budget stays armed after a wrap-up so a reopened thinking turn stays bounded.
+INKLING_REWRAP_BUDGET = 512
+INKLING_ANSWER_OPENER = "<|message_model|><|content_text|>"
 
 
 def closed_with(text: str, think_end: str) -> str:
@@ -3419,6 +3422,8 @@ class Service:
             self.parser_cls = InklingOutputParser
             self.text_open_ids = tokenizer.encode(INK_TEXT_OPEN, parse_special=True)
             self._force_text = inkling_forced_call
+            if self.model_arch is None:
+                self.model_arch = "inkling2_loop"
         openers = TURN_OPENERS_OF_PRE.get(pre) or TURN_OPENERS[self.call_format]
         # templates that read a tool as OpenAI sends it, {"type": "function", "function": {...}}: Gemma's and DeepSeek's
         # look inside it, and Laguna's prints it whole (vLLM and llama.cpp give it the request's tools as they are)
@@ -3894,6 +3899,8 @@ class Service:
                 self.set_aliases(value)
             else:
                 setattr(self, key, value)
+        if self.model_arch is None and getattr(self, "call_format", None) == "inkling":
+            self.model_arch = "inkling2_loop"
 
     def read_shared(self, config_path) -> None:
         """The Chat settings shared with other apps (POST /settings), kept next to the model's run config as
@@ -5189,7 +5196,7 @@ class Service:
                         rate.clear()                    # the previous request's samples must not leak into this one
                     before = getattr(self.engine, "last", None)
                     last_print = time.time()
-                    prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
+                    prompt, thought, wraps = ids, 0, 0            # thought: the reasoning tokens so far (the budget's count)
                     for ev in opening:
                         yield "event", ev
                     while True:
@@ -5374,14 +5381,23 @@ class Service:
                         # A forced call (tool_choice) is opened the same way: after the wrap-up, or where the
                         # thinking ended, after the blank line the template puts before a call.
                         if wrap:
-                            budget = st["thinking_budget"] = None
+                            wraps += 1
+                            reached = thought
                             if self.call_format == "inkling":
-                                # #273: Inkling 2's thinking is a block of its own.  End it as the model does and open
-                                # the next one, whose kind (text, or a call's tool name) the model writes; a forced
-                                # call's opening starts with that INK_MSG itself.
+                                # #273 / #7084: Inkling 2's thinking is a block of its own.  End it as the model does
+                                # and open the next one; keep a 512-token rewrap budget armed in case the model opens
+                                # a second thinking turn, and on the second wrap-up open the text block directly.
+                                opener = force or (INKLING_ANSWER_OPENER if wraps >= 2 else INK_MSG)
+                                if INKLING_REWRAP_BUDGET > 0 and budget and wraps < 2:
+                                    budget = min(budget, INKLING_REWRAP_BUDGET)
+                                    st["thinking_budget"] = budget
+                                    thought = 0
+                                else:
+                                    budget = st["thinking_budget"] = None
                                 text = (REASONING_WRAP_UP.partition("\n" + THINK_END)[0] + INK_END
-                                        + (force or INK_MSG))
+                                        + opener)
                             else:
+                                budget = st["thinking_budget"] = None
                                 text = closed_with(REASONING_WRAP_UP, parser.think_end) + (force or "")
                         elif self.call_format == "inkling":     # a block of its own: no blank line before it
                             text = force
@@ -5392,7 +5408,7 @@ class Service:
                         if max_new - n - len(extra) < 1:
                             break                       # no room left to answer: "length", as without a budget
                         if wrap:
-                            print(f"[strata] thinking budget reached ({thought} tokens): wrapping up the thinking",
+                            print(f"[strata] thinking budget reached ({reached} tokens): wrapping up the thinking",
                                   flush=True)
                         for t in extra:
                             n += 1
@@ -6983,11 +6999,19 @@ def make_handler(svc: Service):
             def events():
                 yield from asm.start()
                 done = None
+                quiet = time.monotonic()
                 for kind, x in svc.run(ids, thinking, tools, max_new, req, cancel):
                     if kind == "ping":
+                        quiet = time.monotonic()
                         yield None
                     elif kind == "event":
-                        yield from asm.feed(x)
+                        out = asm.feed(x)
+                        if out:
+                            quiet = time.monotonic()
+                            yield from out
+                        elif time.monotonic() - quiet >= KEEPALIVE_S:
+                            quiet = time.monotonic()
+                            yield None
                     elif kind == "done":
                         done = x
                         if x.get("timings"):
@@ -7910,6 +7934,9 @@ MODEL_CARD_SAMPLING = {
     # Qwen3.6-35B-A3B: presence_penalty 0 by default (penalty_present=1.5 degrades code generation)
     "qwen35moe": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
                   "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20}},
+    # Inkling-2-Mini (#7092): generation_config.json specifies do_sample=true, temperature=1.0
+    "inkling2": {"thinking": {"temperature": 1.0}, "instruct": {"temperature": 1.0}},
+    "inkling2_loop": {"thinking": {"temperature": 1.0}, "instruct": {"temperature": 1.0}},
 }
 
 
