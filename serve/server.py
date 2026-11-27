@@ -62,7 +62,7 @@ sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.sh) as well as a 
 from serve.frontend import (INK_END, INK_MSG, INK_TEXT_OPEN, THINK_END, ChatTemplate, Event, InklingOutputParser,  # noqa: E402
                             OutputParser, anthropic_to_messages, forced_call, gemma_model_turn, images_of,
                             inkling_forced_call, literal_tags, mark_think_literals, openai_to_messages,
-                            tool_choice_of, unmark_think_literals)
+                            tool_choice_of, unmark_think_literals, use_family)
 from serve.mcp import McpCancelled, hub_from_config  # noqa: E402
 from serve import runconfig  # noqa: E402
 from serve import models as registry  # noqa: E402
@@ -838,7 +838,7 @@ class StrataEngine:
     def disk_sessions(self) -> bool:
         """SAVE / RESTORE: the Strata project's engine has them.  strata-fourgbvram says so in its INFO line (sessions=1);
         one from before that, and strata-glm, answer them with a refusal (issue 114)."""
-        if Path(str(self.spawn[0])).stem.lower() not in ("strata-poly", "strata-glm"):
+        if Path(str(self.spawn[0])).stem.lower() not in ("strata-fourgbvram", "strata-poly", "strata-glm"):
             return True
         return bool((self.info or {}).get("sessions"))
 
@@ -3283,6 +3283,36 @@ def budget_tokens(value) -> int | None:
     return value if value > 0 else None
 
 
+_INKLING_Q2_RE = re.compile(r"(?:^|[^a-z0-9])q2(?:[_\-.]|$)", re.IGNORECASE)
+
+
+def inkling_default_effort(model_name: str | None = None, model_path: str | None = None):
+    """Default reasoning_effort for Inkling 2 Mini when neither client nor config sets one:
+    "low" (0.2) for Q2 quantizations (e.g. UD-Q2_K_XL) and 0.4 for Q3/Q4 and other sizes."""
+    for text in (model_name, Path(str(model_path)).name if model_path else ""):
+        if text and _INKLING_Q2_RE.search(str(text)):
+            return "low"
+    return 0.4
+
+
+def inkling_template_kwargs(kwargs: dict, default=0.4) -> dict:
+    """Inkling 2's template has one switch, reasoning_effort (a name or a number from 0 to 0.99), written in a system
+    message ahead of the conversation; an effort it does not know would stop the render.  Thinking off is "none".
+    When omitted, defaults to `default` (0.4 for Q3/Q4 and others, "low" / 0.2 for Q2); "medium" maps to 0.4."""
+    effort = kwargs.get("reasoning_effort")
+    known = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+    if kwargs.get("enable_thinking") is False:
+        level = "none"
+    elif effort == "medium":
+        level = 0.4
+    elif effort in known or (isinstance(effort, (int, float)) and not isinstance(effort, bool)):
+        level = effort
+    else:
+        level = default
+    rest = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
+    return {**rest, "reasoning_effort": level}
+
+
 class Service:
     def __init__(self, engine: Engine, tokenizer, template: ChatTemplate, model_name: str = "qwen3.8-flash-next",
                  vision: Vision | None = None, sampling_defaults: dict | None = None,
@@ -3424,6 +3454,7 @@ class Service:
             self._force_text = inkling_forced_call
             if self.model_arch is None:
                 self.model_arch = "inkling2_loop"
+        use_family("inkling" if self.call_format == "inkling" else None)
         openers = TURN_OPENERS_OF_PRE.get(pre) or TURN_OPENERS[self.call_format]
         # templates that read a tool as OpenAI sends it, {"type": "function", "function": {...}}: Gemma's and DeepSeek's
         # look inside it, and Laguna's prints it whole (vLLM and llama.cpp give it the request's tools as they are)
@@ -3907,7 +3938,9 @@ class Service:
         strata-<model>.shared-settings.json: from the last time this model ran."""
         self.shared_path = str(Path(config_path).with_suffix("")) + ".shared-settings.json"
         try:
-            self.shared = clean_shared_defaults(json.loads(Path(self.shared_path).read_text(encoding="utf-8")))
+            self.shared = clean_shared_defaults(
+                json.loads(Path(self.shared_path).read_text(encoding="utf-8")),
+                inkling=self.call_format == "inkling")
             if self.shared:
                 print("[strata] other apps use the Chat settings: " +
                       ", ".join(f"{k}={v}" for k, v in self.shared.items()), flush=True)
@@ -4344,7 +4377,7 @@ class Service:
 
     def set_shared(self, defaults) -> dict:
         """The Chat settings every client gets for what it leaves out; {} / None = clients use their own again."""
-        self.shared = clean_shared_defaults(defaults)
+        self.shared = clean_shared_defaults(defaults, inkling=self.call_format == "inkling")
         if self.shared_path:
             try:
                 if self.shared:
@@ -4355,28 +4388,33 @@ class Service:
                 print(f"[strata] could not save the shared settings: {e}", flush=True)
         return self.shared
 
-    def effort_default(self) -> str | None:
+    def effort_default(self):
         """The thinking level of a request that names none: the Chat settings shared with apps first, then the config's
         "reasoning_effort" (#1641).  Every API reads it here (the Responses API did not: 0.1.44.1)."""
-        return self.shared.get("reasoning_effort") or self.config_effort
+        effort = self.shared.get("reasoning_effort")
+        return effort if effort is not None else self.config_effort
+
+    def inkling_default_effort(self):
+        """Default Inkling 2 Mini reasoning_effort when neither request nor config sets one."""
+        return inkling_default_effort(self.model, getattr(self.engine, "model_path", None))
 
     def with_shared(self, req: dict, api: str) -> dict:
         """The request with the shared thinking level and max tokens filled in where it has none of its own."""
         s = self.shared
         effort = self.effort_default()
-        if not s and not effort:
+        if not s and effort is None:
             return req
         req = dict(req)
         if "max_tokens" in s and not req.get("max_tokens") and not req.get("max_completion_tokens"):
             req["max_tokens"] = s["max_tokens"]
-        if effort:
+        if effort is not None:
             if api == "openai":
                 ctk = req.get("chat_template_kwargs") if isinstance(req.get("chat_template_kwargs"), dict) else {}
                 if req.get("reasoning_effort") in (None, "") and not req.get("reasoning") and \
                         "enable_thinking" not in ctk and "reasoning_effort" not in ctk:
                     req["reasoning_effort"] = effort
             elif not req.get("thinking") and not req.get("output_config"):
-                if effort == "none":
+                if effort == "none" or effort == 0:
                     req["thinking"] = {"type": "disabled"}
                 else:                       # "thinking" too: under "on_request" an effort alone does not think
                     req["thinking"], req["output_config"] = {"type": "adaptive"}, {"effort": effort}
@@ -4616,12 +4654,8 @@ class Service:
         if self.openai_tools and tools:   # their templates read a tool as OpenAI sends it (_read_tokenizer())
             tools = [{"type": "function", "function": t} for t in tools]
         if self.call_format == "inkling":
-            # Inkling 2's template has one switch, reasoning_effort (a name or a number from 0 to 0.99), written in
-            # a system message ahead of the conversation; an effort it does not know would stop the render
-            known = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-            level = "none" if off else effort if effort in known or isinstance(effort, (int, float)) else "high"
-            rest = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
-            prompt = self.template.render(messages, tools=tools, reasoning_effort=level, **rest)
+            prompt = self.template.render(messages, tools=tools,
+                                          **inkling_template_kwargs(kwargs, default=self.inkling_default_effort()))
             # at effort 0 the model still opens a thinking block now and then: a reply that must not think starts
             # in its text block (the parser is told: _read_tokenizer()'s text_open_ids)
             return prompt + INK_TEXT_OPEN if off else prompt
@@ -4909,8 +4943,11 @@ class Service:
             marked, marked_tools, changed = mark_think_literals(msgs, tools, self.literals)
             effort = kwargs.get("reasoning_effort")
             off = kwargs.get("enable_thinking") is False        # render_prompt's rule for #458's effort_end
-            kw = ({k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
-                  if self.effort_end and (off or effort not in (None, "", "xhigh", "high")) else dict(kwargs))
+            if self.call_format == "inkling":
+                kw = inkling_template_kwargs(kwargs, default=self.inkling_default_effort())
+            else:
+                kw = ({k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
+                      if self.effort_end and (off or effort not in (None, "", "xhigh", "high")) else dict(kwargs))
             kw["add_generation_prompt"] = False
             text = self.template.render(marked, tools=marked_tools, **kw)
             cut = text.find(self.PREFIX_END)
@@ -7488,7 +7525,7 @@ SHARED_KEYS = ("reasoning_effort", "reasoning_budget_tokens", "temperature", "to
                "experimental_speed_projection")
 
 
-def clean_shared_defaults(d) -> dict:
+def clean_shared_defaults(d, inkling: bool = False) -> dict:
     """The Chat settings other apps get (POST /settings): only known keys, each checked; ValueError names a bad one."""
     if d is None:
         return {}
@@ -7500,7 +7537,13 @@ def clean_shared_defaults(d) -> dict:
             continue
         number = isinstance(value, (int, float)) and not isinstance(value, bool)
         if key == "reasoning_effort":
-            if value not in ("none", "low", "medium", "high"):
+            if inkling:
+                if number:
+                    if not (value == value and 0 <= value <= 0.99):
+                        raise ValueError("reasoning_effort: none, minimal, low, medium, high, xhigh, max or 0..0.99")
+                elif value not in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+                    raise ValueError("reasoning_effort: none, minimal, low, medium, high, xhigh, max or 0..0.99")
+            elif value not in ("none", "low", "medium", "high"):
                 raise ValueError("reasoning_effort: none, low, medium or high")
         elif key == "temperature":
             if not number or not 0 <= value <= 2:
@@ -7702,7 +7745,9 @@ def model_settings(cfg: dict, overrides: dict | None = None) -> dict:
 
     effort = None
     if cfg.get("reasoning_effort") is not None:        # #1641: the thinking level of requests that name none
-        effort = clean_shared_defaults({"reasoning_effort": cfg["reasoning_effort"]}).get("reasoning_effort")
+        is_ink = ("inkling" in str(cfg.get("model_name") or "").lower()
+                  or any("inkling" in str(x).lower() for x in (cfg.get("args") or ())))
+        effort = clean_shared_defaults({"reasoning_effort": cfg["reasoning_effort"]}, inkling=is_ink).get("reasoning_effort")
     mode = str(cfg.get("anthropic_thinking") or "model")   # #278: "on_request" = only when the request asks
     if mode not in ("model", "on_request"):
         raise ValueError(f"anthropic_thinking must be \"model\" or \"on_request\", not {mode!r}")
@@ -8081,7 +8126,7 @@ def main() -> int:
         raise SystemExit(f"[strata] config \"prevent_sleep\" must be true or false, not {cfg['prevent_sleep']!r}")
     from serve.keepawake import KeepAwake
     svc.keep_awake = KeepAwake.create(cfg.get("prevent_sleep") is True)      # #1727: opt-in, Windows only
-    if svc.config_effort:                               # #1641: the thinking level of requests that name none
+    if svc.config_effort is not None:                   # #1641: the thinking level of requests that name none
         print(f"[strata] thinking level: {svc.config_effort} (reasoning_effort in the config; a request, or the "
               "Chat settings shared with other apps, can set its own)", flush=True)
     if svc.aliases:

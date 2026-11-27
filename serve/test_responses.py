@@ -691,11 +691,10 @@ class CodexCompactionOverHttp(Server):
         self.assertIn("multi_agent_v1.spawn_agent", prompt[:prompt.index("<|im_end|>")])
         self.assertEqual(self.parser_tools[-1], None)    # the parser gets the request's tools: none
         self.assertEqual(r["tools"], [])
-        # this fork keeps <tool_call> as plain text when no tools are declared (commit 641547890)
-        outputs = [(o["type"], o["content"][0]["text"]) for o in r["output"]]
-        self.assertEqual([t for t, _ in outputs], ["message"])
-        self.assertIn("<function=multi_agent_v1.spawn_agent>", outputs[0][1])
-        self.assertIn("<function=apply_patch>", outputs[0][1])
+        # the calls come back as for any request without tools: no namespace, no custom tool
+        outputs = [(o["type"], o["name"], o.get("namespace")) for o in r["output"]]
+        self.assertEqual(outputs, [("function_call", "multi_agent_v1.spawn_agent", None),
+                                   ("function_call", "apply_patch", None)])
         # the same request without Codex's metadata (upstream's behaviour): the same answer, but its prompt starts
         # differently, so the engine reads it from the start
         plain, code, r2 = self.compaction({})
@@ -703,7 +702,7 @@ class CodexCompactionOverHttp(Server):
         self.assertFalse(plain.startswith(self.first_prompt))
         self.assertNotIn("multi_agent_v1.spawn_agent", plain[:plain.index("<|im_end|>")])
         self.assertEqual(self.parser_tools[-1], None)
-        self.assertEqual([(o["type"], o["content"][0]["text"]) for o in r2["output"]], outputs)
+        self.assertEqual([(o["type"], o["name"], o.get("namespace")) for o in r2["output"]], outputs)
 
     def test_a_compaction_too_long_with_the_kept_tools_is_rendered_as_sent(self):
         long = "before\n" * 300                         # a long tool output: the turn fits, its compaction barely

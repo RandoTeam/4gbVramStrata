@@ -10,10 +10,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <numeric>
 #include <utility>
+
+#ifdef __linux__
+#include <cstdio>
+#include <pthread.h>
+#include <sched.h>
+#endif
 
 namespace strata::fourgbvram {
 namespace {
@@ -157,6 +164,69 @@ Workers::~Workers() {
     posted_.fetch_add(1);
     posted_.notify_all();
     for (auto& t : th_) t.join();
+}
+
+void Workers::pin_to_topology() {
+    const char* env = std::getenv("STRATA_CPU_AFFINITY");
+    if (env != nullptr && env[0] == '0' && env[1] == '\0') return;
+#ifdef __linux__
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) return;
+    const int allowed_count = CPU_COUNT(&allowed);
+    if (threads() < 2 || allowed_count <= 1) return;
+
+    struct PhysCore {
+        int l3;
+        int pkg;
+        int core;
+        int cpu;
+    };
+    auto read_int = [](const char* path, int fallback) {
+        std::FILE* f = std::fopen(path, "r");
+        if (!f) return fallback;
+        int v = fallback;
+        if (std::fscanf(f, "%d", &v) != 1) v = fallback;
+        std::fclose(f);
+        return v;
+    };
+    std::vector<PhysCore> phys;
+    for (int c = 0; c < CPU_SETSIZE; ++c) {
+        if (!CPU_ISSET(c, &allowed)) continue;
+        char path[128];
+        std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/topology/physical_package_id", c);
+        const int pkg = read_int(path, -1);
+        std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/topology/core_id", c);
+        const int core = read_int(path, -1);
+        if (pkg < 0 || core < 0) continue;
+        std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cache/index3/id", c);
+        const int l3 = read_int(path, 0);
+        bool seen = false;
+        for (PhysCore& p : phys) {
+            if (p.pkg == pkg && p.core == core) {
+                if (c < p.cpu) p.cpu = c;
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) phys.push_back({l3, pkg, core, c});
+    }
+    if (threads() <= (int) phys.size() && (int) phys.size() < allowed_count) {
+        std::sort(phys.begin(), phys.end(), [](const PhysCore& a, const PhysCore& b) {
+            if (a.l3 != b.l3) return a.l3 < b.l3;
+            if (a.pkg != b.pkg) return a.pkg < b.pkg;
+            return a.core < b.core;
+        });
+        // Pin worker threads only (i >= 1). Do not restrict pthread_self() so child threads spawned later by
+        // Engine::load() (aside_, follower_, mapper_, stagers_) do not inherit a 1-core mask.
+        for (int i = 1; i < threads(); ++i) {
+            cpu_set_t cs;
+            CPU_ZERO(&cs);
+            CPU_SET(phys[(size_t) i].cpu, &cs);
+            (void) pthread_setaffinity_np(th_[(size_t) (i - 1)].native_handle(), sizeof(cs), &cs);
+        }
+    }
+#endif
 }
 
 // Whether it ran a task.  next is read before it is counted up, so it stops near n however often a worker comes
@@ -378,89 +448,102 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     uint8_t* hqp = hq.data();
     const ActFn hq_from = td.act;
     static thread_local std::vector<std::atomic<int>> left_of;
+    static thread_local std::vector<std::atomic<uint8_t>> ready_of;
     if (left_of.size() < (size_t) n_run) left_of = std::vector<std::atomic<int>>((size_t) n_run);
-    for (int u = 0; u < n_run; ++u) left_of[(size_t) u].store(gu_tasks, std::memory_order_relaxed);
+    if (ready_of.size() < (size_t) n_run) ready_of = std::vector<std::atomic<uint8_t>>((size_t) n_run);
+    for (int u = 0; u < n_run; ++u) {
+        left_of[(size_t) u].store(gu_tasks, std::memory_order_relaxed);
+        ready_of[(size_t) u].store(0, std::memory_order_relaxed);
+    }
     std::atomic<int>* leftp = left_of.data();
+    std::atomic<uint8_t>* readyp = ready_of.data();
+    const int gu_total = n_run * gu_tasks;
+    const int d_tasks = (n_embd + kRowsPerDownTask - 1) / kRowsPerDownTask;
     const int first = meanwhile ? 1 : 0;   // task 0, so it is taken at once
-    workers.run(first + n_run * gu_tasks, [&](int t) {
+    workers.run(first + gu_total + d_tasks, [&](int t) {
         if (t < first) return (*meanwhile)();
         t -= first;
-        const int u = orderp[t / gu_tasks], i0 = runp[u], i1 = runp[u + 1];
-        if (late && late[byp[i0]]) (*wait)(byp[i0]);
-        const CpuExpert& e = experts[byp[i0]];
-        const int r0 = (t % gu_tasks) * per, r1 = std::min(n_ff, r0 + per);
-        const int nr_tot = r1 - r0;
-        bool handled_nvfp4 = false;
-        if (nr_tot > 0 && gu_type == (int) Q::Type::NVFP4 && u_type == (int) Q::Type::NVFP4) {
-            static thread_local std::vector<float> gbuf, ubuf;
-            gbuf.resize((size_t) kUses * (size_t) nr_tot);
-            ubuf.resize((size_t) kUses * (size_t) nr_tot);
-            handled_nvfp4 = true;
-            for (int i = i0; i < i1;) {
-                const int m = std::min(kUses, i1 - i);
-                const void* as[kUses];
-                for (int k = 0; k < m; ++k) as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
-                if (!Q::nvfp4_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
-                                      r0, r1)) {
-                    handled_nvfp4 = false;
-                    break;
-                }
-                for (int k = 0; k < m; ++k, ++i) {
-                    const int j = byp[i];
-                    float* dst = hp + (size_t) j * n_ff + r0;
-                    const float* gp = gbuf.data() + (size_t) k * (size_t) nr_tot;
-                    const float* up = ubuf.data() + (size_t) k * (size_t) nr_tot;
-                    for (int dr = 0; dr < nr_tot; ++dr)
-                        dst[dr] = activate(gp[dr] * e.gate_scale, up[dr] * e.up_scale, limit, gelu, situ_beta, situ_lb);
-                }
-            }
-        }
-        // Four weight rows at a time (Rows::x4, a format's four-row kernel), the last few one by one.  The expert's
-        // uses kUses at a time: where the format has a kernel for several activation rows (Rows::dots), a weight row
-        // is decoded once for all of them.  Each product is the bits of its own.
-        if (!handled_nvfp4) {
-            for (int r = r0; r < r1;) {
-                const int nr = r + 4 <= r1 ? 4 : 1;
-                const uint8_t* gate = e.gate + (size_t) r * gu_row;
-                const uint8_t* up = e.up + (size_t) r * u_row;
+        if (t < gu_total) {
+            const int u = orderp[t / gu_tasks], i0 = runp[u], i1 = runp[u + 1];
+            if (late && late[byp[i0]]) (*wait)(byp[i0]);
+            const CpuExpert& e = experts[byp[i0]];
+            const int r0 = (t % gu_tasks) * per, r1 = std::min(n_ff, r0 + per);
+            const int nr_tot = r1 - r0;
+            bool handled_nvfp4 = false;
+            if (nr_tot > 0 && gu_type == (int) Q::Type::NVFP4 && u_type == (int) Q::Type::NVFP4) {
+                static thread_local std::vector<float> gbuf, ubuf;
+                gbuf.resize((size_t) kUses * (size_t) nr_tot);
+                ubuf.resize((size_t) kUses * (size_t) nr_tot);
+                handled_nvfp4 = true;
                 for (int i = i0; i < i1;) {
                     const int m = std::min(kUses, i1 - i);
-                    float gs[4][kUses], us[4][kUses];
-                    const void *as[kUses], *aus[kUses];
-                    for (int k = 0; k < m; ++k) {
-                        as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
-                        aus[k] = actup + (size_t) experts[byp[i + k]].row * au_step;
+                    const void* as[kUses];
+                    for (int k = 0; k < m; ++k) as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
+                    if (!Q::nvfp4_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
+                                          r0, r1)) {
+                        handled_nvfp4 = false;
+                        break;
                     }
-                    products(tg, n_embd, nr, m, gs, gate, gu_row, as);
-                    products(tu, n_embd, nr, m, us, up, u_row, aus);
                     for (int k = 0; k < m; ++k, ++i) {
                         const int j = byp[i];
-                        for (int q = 0; q < nr; ++q)
-                            hp[(size_t) j * n_ff + r + q] =
-                                activate(gs[q][k] * e.gate_scale, us[q][k] * e.up_scale, limit, gelu, situ_beta, situ_lb);
+                        float* dst = hp + (size_t) j * n_ff + r0;
+                        const float* gp = gbuf.data() + (size_t) k * (size_t) nr_tot;
+                        const float* up = ubuf.data() + (size_t) k * (size_t) nr_tot;
+                        for (int dr = 0; dr < nr_tot; ++dr)
+                            dst[dr] = activate(gp[dr] * e.gate_scale, up[dr] * e.up_scale, limit, gelu, situ_beta, situ_lb);
                     }
                 }
-                r += nr;
             }
+            // Four weight rows at a time (Rows::x4, a format's four-row kernel), the last few one by one.  The expert's
+            // uses kUses at a time: where the format has a kernel for several activation rows (Rows::dots), a weight row
+            // is decoded once for all of them.  Each product is the bits of its own.
+            if (!handled_nvfp4) {
+                for (int r = r0; r < r1;) {
+                    const int nr = r + 4 <= r1 ? 4 : 1;
+                    const uint8_t* gate = e.gate + (size_t) r * gu_row;
+                    const uint8_t* up = e.up + (size_t) r * u_row;
+                    for (int i = i0; i < i1;) {
+                        const int m = std::min(kUses, i1 - i);
+                        float gs[4][kUses], us[4][kUses];
+                        const void *as[kUses], *aus[kUses];
+                        for (int k = 0; k < m; ++k) {
+                            as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
+                            aus[k] = actup + (size_t) experts[byp[i + k]].row * au_step;
+                        }
+                        products(tg, n_embd, nr, m, gs, gate, gu_row, as);
+                        products(tu, n_embd, nr, m, us, up, u_row, aus);
+                        for (int k = 0; k < m; ++k, ++i) {
+                            const int j = byp[i];
+                            for (int q = 0; q < nr; ++q)
+                                hp[(size_t) j * n_ff + r + q] =
+                                    activate(gs[q][k] * e.gate_scale, us[q][k] * e.up_scale, limit, gelu, situ_beta, situ_lb);
+                        }
+                    }
+                    r += nr;
+                }
+            }
+            // the last of the run's tasks sees every other one's rows (release by each, acquire by the last)
+            if (leftp[u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                for (int i = i0; i < i1; ++i) {
+                    const int j = byp[i];
+                    hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
+                }
+                readyp[u].store(1, std::memory_order_release);
+            }
+            return;
         }
-        // the last of the run's tasks sees every other one's rows (release by each, acquire by the last)
-        if (leftp[u].fetch_sub(1, std::memory_order_acq_rel) == 1)
-            for (int i = i0; i < i1; ++i) {
-                const int j = byp[i];
-                hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
-            }
-    });
 
-    const int d_tasks = (n_embd + kRowsPerDownTask - 1) / kRowsPerDownTask;
-    workers.run(d_tasks, [&](int t) {
+        const int dt = t - gu_total;
         static thread_local std::vector<float> block, dtmp;   // L1-resident slice [use][r - r0]
-        const int r0 = t * kRowsPerDownTask, r1 = std::min(n_embd, r0 + kRowsPerDownTask);
+        const int r0 = dt * kRowsPerDownTask, r1 = std::min(n_embd, r0 + kRowsPerDownTask);
         const int nr = r1 - r0;
         if (nr <= 0) return;
         block.resize((size_t) n * (size_t) nr);
         dtmp.resize((size_t) kUses * (size_t) nr);
         float* blk = block.data();
-        for (int u = 0; u < n_run; ++u) {
+        for (int ou = 0; ou < n_run; ++ou) {
+            const int u = orderp[ou];
+            while (!readyp[u].load(std::memory_order_acquire)) spin_pause();
             const int u0 = runp[u], u1 = runp[u + 1];
             const uint8_t* down_base = experts[byp[u0]].down;
             for (int i = u0; i < u1;) {
@@ -495,14 +578,19 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
             }
         }
         // a token's sum in the order its experts were given: the order it has in a call of its own
-        for (int r = r0; r < r1; ++r) {
-            const int dr = r - r0;
-            int j = 0;
-            for (int row = 0; row < rows; ++row) {
-                float acc = 0.f;
-                for (; j < n && experts[j].row == row; ++j) acc += experts[j].weight * blk[(size_t) j * (size_t) nr + dr];
-                out[(size_t) row * n_embd + r] = acc;
+        int j0 = 0;
+        for (int row = 0; row < rows; ++row) {
+            int j1 = j0;
+            while (j1 < n && experts[j1].row == row) ++j1;
+            float acc[kRowsPerDownTask] = {};
+            for (int j = j0; j < j1; ++j) {
+                const float w = experts[j].weight;
+                const float* src = blk + (size_t) j * (size_t) nr;
+                for (int dr = 0; dr < nr; ++dr) acc[dr] += w * src[dr];
             }
+            float* dst = out + (size_t) row * n_embd + r0;
+            for (int dr = 0; dr < nr; ++dr) dst[dr] = acc[dr];
+            j0 = j1;
         }
     });
 }

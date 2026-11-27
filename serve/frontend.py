@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -169,6 +170,24 @@ IMAGE_PARTS = ("image_url", "input_image", "image")
 EFFORT = {"none": None, "off": None, "minimal": None, "disabled": None, "false": None,
           "low": "low", "medium": "medium", "high": "xhigh", "xhigh": "xhigh", "max": "xhigh", "maximum": "xhigh"}
 
+_EFFORT_QWEN = dict(EFFORT)
+_EFFORT_INKLING = {"none": None, "off": None, "disabled": None, "false": None,
+                   "minimal": "minimal", "low": "low", "medium": 0.4, "high": "high",
+                   "xhigh": "xhigh", "max": "max", "maximum": "max"}
+_FAMILY: str | None = None
+
+
+def use_family(family: str | None) -> None:
+    """The reasoning-effort words of the model family this server runs (module state, like ENV_TO_USER): the Qwen
+    table, or Inkling 2's (minimal, low, medium -> 0.4, high, xhigh, max, or 0..0.99)."""
+    global _FAMILY
+    _FAMILY = family
+    EFFORT.clear()
+    if family == "inkling":
+        EFFORT.update(_EFFORT_INKLING)
+        return
+    EFFORT.update(_EFFORT_QWEN)
+
 
 def effort_kwargs(value) -> dict:
     """A reasoning effort as given by a client -> the template's kwargs.  Unknown values are a 400, not a crash."""
@@ -176,6 +195,23 @@ def effort_kwargs(value) -> dict:
         return {}
     if value is False:
         return {"enable_thinking": False}
+    if _FAMILY == "inkling":
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            n = float(value)
+            if not math.isfinite(n) or not 0.0 <= n <= 0.99:
+                raise ValueError(f"unknown reasoning effort {value!r}: use none, minimal, low, medium, high, xhigh, max or 0..0.99")
+            return {"enable_thinking": False} if n == 0.0 else {"reasoning_effort": value}
+        key = str(value).strip().lower()
+        if key in EFFORT:
+            level = EFFORT[key]
+            return {"enable_thinking": False} if level is None else {"reasoning_effort": level}
+        try:
+            n = float(key)
+        except ValueError:
+            n = float("nan")
+        if math.isfinite(n) and 0.0 <= n <= 0.99:
+            return {"enable_thinking": False} if n == 0.0 else {"reasoning_effort": n}
+        raise ValueError(f"unknown reasoning effort {value!r}: use none, minimal, low, medium, high, xhigh, max or 0..0.99")
     key = str(value).strip().lower()
     if key not in EFFORT:
         raise ValueError(f"unknown reasoning effort {value!r}: use none, low, medium or high")
@@ -999,6 +1035,10 @@ def parse_glm_tool_call(body: str, schema: dict | None = None) -> ToolCall:
 # <|"|> tokens, a number, true, false, null, a {key:value} mapping or a [value] list (its chat template's
 # format_argument; llama.cpp's common/parsers/gemma4.cpp reads the same).
 GEMMA_CALL, GEMMA_CALL_END, GEMMA_QUOTE = "<|tool_call>", "<tool_call|>", '<|"|>'
+GEMMA_THOUGHT_PREFIX = "<|channel>thought"
+# Control tokens that never belong in Gemma answer content when emitted outside a valid channel or tool call.
+GEMMA_NOISE = ("<|channel>", "<channel|>", GEMMA_CALL_END, "<|turn>", "<turn|>",
+               "<|tool_response>", "<tool_response|>", "<|think|>", "<|tool>", "<tool|>")
 
 
 def gemma_call_name(text: str) -> str | None:
@@ -1230,8 +1270,9 @@ class OutputParser:
                                            "dsml": (DSML_INVOKE, DSML_INVOKE_END),
                                            "lfm2": (LFM2_CALL, LFM2_CALL_END)}.get(call_format,
                                                                                    (CALL_START, CALL_END))
-        # tags around the calls that are neither a call nor content (DeepSeek V4's block of calls)
-        self.noise = DSML_BLOCK if call_format == "dsml" else ()
+        # tags around the calls that are neither a call nor content (DeepSeek V4's block of calls; Gemma's stray control tokens)
+        self.call_format = call_format
+        self.noise = DSML_BLOCK if call_format == "dsml" else GEMMA_NOISE if call_format == "gemma" else ()
         # Gemma opens its reasoning itself, as a channel, and ends it with a token of its own; the others' reasoning
         # is opened by the prompt and ends with </think>.  `opened`: this prompt ended on Gemma's opening (its
         # template writes it after a tool's answer), so the reply starts inside the reasoning.  GLM's calls come
@@ -1642,18 +1683,37 @@ class OutputParser:
                     if self.buf.startswith(self.think_open):
                         self.buf, self.state, self.opening = self.buf[len(self.think_open):], "reasoning", False
                         continue
+                    if self.call_format == "gemma" and self.buf.startswith(GEMMA_THOUGHT_PREFIX):
+                        rest = self.buf[len(GEMMA_THOUGHT_PREFIX):]
+                        if not rest:
+                            return out
+                        if rest.startswith("<"):
+                            if rest.startswith(self.think_end):
+                                self.buf, self.opening, self.lead = rest[len(self.think_end):], False, True
+                                continue
+                            if self.think_end.startswith(rest):
+                                return out
+                            # malformed thought opener followed straight by another control token (e.g. <|channel>thought<tool_call|>)
+                            self.buf, self.opening, self.lead = rest, False, True
+                            continue
+                        self.buf, self.state, self.opening = rest, "reasoning", False
+                        continue
                     if self.think_open.startswith(self.buf):
                         return out
                     self.opening = False
-                for tag in self.noise:
-                    self.buf = self.buf.replace(tag, "")
+                if self.noise:
+                    cut = self.buf.find(self.call_start)
+                    head = self.buf[:cut] if cut >= 0 else self.buf
+                    for tag in self.noise:
+                        head = head.replace(tag, "")
+                    self.buf = head + self.buf[cut:] if cut >= 0 else head
                 if self.lead:                                   # newlines right after </think> or a call
                     stripped = self.buf.lstrip("\n")
                     if not stripped:
                         self.buf = ""
                         return out
                     self.buf, self.lead = stripped, False
-                i = self.buf.find(self.call_start) if self.schemas else -1
+                i = self.buf.find(self.call_start)
                 b, decided = self._bare_opener() if self.recover and self.schemas else (-1, False)
                 if b >= 0 and (i < 0 or b < i):
                     # recover: <function=NAME> alone at the start of a line - the call without its <tool_call>.
@@ -1672,7 +1732,7 @@ class OutputParser:
                 if i < 0:
                     # Hold a partial tag AND the newlines before it: if a tool call follows, they are dropped,
                     # so emitting them early would make streamed and whole outputs differ.
-                    j = len(self.buf) - self._hold(self.buf, ((self.call_start,) if self.schemas else ()) + self.noise)
+                    j = len(self.buf) - self._hold(self.buf, (self.call_start,) + self.noise)
                     if self.recover and self.schemas:            # a line that may be becoming a bare <function=
                         k = self.buf.rfind("\n") + 1
                         tail = self.buf[k:]
@@ -1835,6 +1895,11 @@ class OutputParser:
             return out
         if self.state == "reasoning" and self.buf == self.think_end:   # the output ends on a held end: its end
             self.buf, self.state = "", "content"
+        if self.state == "content" and self.call_format == "gemma":
+            if self.opening and self.buf == GEMMA_THOUGHT_PREFIX:
+                self.buf = ""
+            for tag in self.noise:
+                self.buf = self.buf.replace(tag, "")
         if self.buf:
             # an unfinished call inside the reasoning (#804) is reasoning text, never a call
             kind = {"reasoning": "reasoning", "rcall": "reasoning", "content": "content"}.get(self.state, "content")

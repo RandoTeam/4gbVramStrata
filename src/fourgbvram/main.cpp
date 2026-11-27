@@ -1377,6 +1377,13 @@ int serve(Session& ss) {
             std::fflush(stdout);
             continue;
         }
+        const strata::fourgbvram::Stats& now = engine.stats();
+        // the cache's share of the experts looked up while answering: a prompt batch's go through VRAM either way
+        const long long hits = now.gpu_experts - before.gpu_experts;
+        const long long misses = now.cpu_experts - before.cpu_experts;
+        const long long swapped = now.swapped_experts - before.swapped_experts;
+        const double cpu_ms = r.produced > 0 ? (now.cpu_ms - before.cpu_ms) / (double) r.produced : 0.0;
+        const double wait_ms = r.produced > 0 ? (now.route_wait_ms - before.route_wait_ms) / (double) r.produced : 0.0;
         // STRATA_REQUEST_LINES=1: one stdout line per finished request, like Strata's own engine (the same summary, to
         // the log on stderr so echo_requests picks it up): prompts, cached, fresh tokens read, and both rates.  Any
         // drafts go in the tail (the server reads them from that; DONE below is what it uses for its figures).
@@ -1385,15 +1392,13 @@ int serve(Session& ss) {
         std::fprintf(stderr, "strata serve: prompt %lld tokens = %lld reused + %lld read in %.0f ms (%.1f tok/s), %lld generated in %.0f ms (%.1f tok/s)",
                      n, (long long) r.resume, (long long) r.read, r.prompt_ms, pp, (long long) r.produced, r.decode_ms, tg);
         if (r.guessed > 0)   // MTP drafts: the ones guessed right of the total guesses made
-            std::fprintf(stderr, ", drafts accepted %lld of %lld\n", (long long) r.guessed_right, (long long) r.guessed);
-        else
-            std::fprintf(stderr, "\n");
+            std::fprintf(stderr, ", drafts accepted %lld of %lld", (long long) r.guessed_right, (long long) r.guessed);
+        if (hits + misses > 0)
+            std::fprintf(stderr, "; experts from VRAM %.1f%% (%lld/%lld), CPU experts %.1f ms/tok, router wait %.1f ms/tok, %lld swapped",
+                         100.0 * (double) hits / (double) (hits + misses), hits, hits + misses, cpu_ms, wait_ms, swapped);
+        std::fprintf(stderr, "\n");
         // DONE <generated> <prompt> <prompt ms> <decode ms> <finish> <drafts accepted> <drafts offered> <reused>
         //      <experts from VRAM> <experts> <RAM blobs> <file blobs> <file MB> <prompt tokens read> <offloaded>
-        const strata::fourgbvram::Stats& now = engine.stats();
-        // the cache's share of the experts looked up while answering: a prompt batch's go through VRAM either way
-        const long long hits = now.gpu_experts - before.gpu_experts;
-        const long long misses = now.cpu_experts - before.cpu_experts;
         std::printf("DONE %lld %lld %.1f %.1f %s %lld %lld %lld %lld %lld 0 0 0.0 %lld 0\n", (long long) r.produced, n,
                     r.prompt_ms, r.decode_ms, r.finish, (long long) r.guessed_right, (long long) r.guessed,
                     (long long) r.resume, hits, hits + misses, (long long) r.read);

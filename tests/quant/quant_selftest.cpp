@@ -26,6 +26,58 @@ static int g_fail = 0;
         }                                              \
     } while (0)
 
+static void fill_test_blocks(const sq::TypeInfo* ti, std::vector<uint8_t>& w, std::mt19937& rng) {
+    for (auto& b : w) b = (uint8_t) rng();
+    std::uniform_real_distribution<float> sc(1e-4f, 3e-2f);
+    for (size_t o = 0; o + ti->bytes <= w.size(); o += ti->bytes) {
+        if (ti->type == sq::Type::IQ1_M || ti->type == sq::Type::NVFP4) continue;
+        if (ti->type == sq::Type::MXFP4) {
+            w[o] = 122;   // e8m0 finite scale
+            continue;
+        }
+        const uint16_t h = sq::fp32_to_fp16(sc(rng));
+        if (ti->type == sq::Type::Q3_K || ti->type == sq::Type::Q6_K) {
+            std::memcpy(&w[o + ti->bytes - 2], &h, 2);
+            continue;
+        }
+        std::memcpy(&w[o], &h, 2);
+        if (ti->type == sq::Type::Q4_1 || ti->type == sq::Type::Q5_1 || ti->type == sq::Type::Q2_K ||
+            ti->type == sq::Type::Q4_K || ti->type == sq::Type::Q5_K) {
+            const uint16_t m = sq::fp32_to_fp16(sc(rng));
+            std::memcpy(&w[o + 2], &m, 2);
+        }
+    }
+}
+
+static void fill_test_act(const sq::TypeInfo* ti, const sq::ActKernel* ak, int n, int kind, std::vector<uint8_t>& a,
+                          std::mt19937& rng) {
+    const sq::TypeInfo* ai = sq::type_info(ti->act);
+    if (kind < 4) {
+        std::normal_distribution<float> nd(0.f, 1.f);
+        std::vector<float> x((size_t) n);
+        for (float& v : x) v = nd(rng) * (kind == 1 ? 1e-4f : 1.f);
+        if (kind == 2) x[(size_t) n / 3] = 50.f;
+        if (kind == 3)
+            for (int j = 0; j < n; j += 7) x[(size_t) j] = -40.f;
+        ak->fn(x.data(), a.data(), n);
+    } else {
+        for (auto& b : a) b = (uint8_t) rng();
+        const float d = 0.01f;
+        for (size_t o = 0; o + ai->bytes <= a.size(); o += ai->bytes) {
+            if (ti->act == sq::Type::Q8_K) {
+                std::memcpy(&a[o], &d, 4);
+            } else {
+                const uint16_t hd = sq::fp32_to_fp16(d);
+                std::memcpy(&a[o], &hd, 2);
+                if (ti->act == sq::Type::Q8_1) std::memcpy(&a[o + 2], &hd, 2);
+            }
+        }
+    }
+    const size_t qs = ti->act == sq::Type::Q8_0 ? 2 : 4;   // Q8_0: fp16 d; Q8_1: fp16 d, s; Q8_K: float d
+    for (size_t o = 0; o + ai->bytes <= a.size(); o += ai->bytes)
+        for (int j = 5; j < ai->blck; j += 32) a[o + qs + (size_t) j] = (uint8_t) 0x80;
+}
+
 // Every own kernel this CPU runs against the ggml port of its contract (the last runnable kernel without `on`), to the bit: rows of
 // random blocks with sane scales at the front (the formats with an own kernel: IQ3_S) at 256, 2304 (Inkling 2 Mini's gate|up rows) and
 // 4096 values, times five kinds of activation: normal, tiny, one large value, every 7th large and negative (codes of +-127), and raw random
@@ -54,37 +106,11 @@ static long long own_kernels_bits() {
                 const int rows = n == 256 ? 2000 : n == 2304 ? 4000 : 500;
                 const size_t rb = sq::row_bytes(t, n), ab = sq::row_bytes((int) ti->act, n);
                 std::vector<uint8_t> w((size_t) rows * rb);
-                for (auto& b : w) b = (uint8_t) rng();
-                std::uniform_real_distribution<float> sc(1e-4f, 3e-2f);
-                for (size_t o = 0; o + ti->bytes <= w.size(); o += ti->bytes) {   // the block's fp16 scale at its front
-                    const uint16_t h = sq::fp32_to_fp16(sc(rng));
-                    std::memcpy(&w[o], &h, 2);
-                }
-                std::normal_distribution<float> nd(0.f, 1.f);
+                fill_test_blocks(ti, w, rng);
                 long long differ = 0, here = 0;
                 for (int kind = 0; kind < 5; ++kind) {
                     std::vector<uint8_t> a(ab);
-                    if (kind < 4) {
-                        std::vector<float> x((size_t) n);
-                        for (float& v : x) v = nd(rng) * (kind == 1 ? 1e-4f : 1.f);
-                        if (kind == 2) x[(size_t) n / 3] = 50.f;
-                        if (kind == 3)
-                            for (int j = 0; j < n; j += 7) x[(size_t) j] = -40.f;
-                        ak->fn(x.data(), a.data(), n);
-                    } else {   // raw codes: every block's bytes random, then its float scale (Q8_K: at the front)
-                        for (auto& b : a) b = (uint8_t) rng();
-                        const sq::TypeInfo* ai = sq::type_info(ti->act);
-                        for (size_t o = 0; o + ai->bytes <= a.size(); o += ai->bytes) {
-                            const float d = 0.01f;
-                            std::memcpy(&a[o], &d, 4);
-                        }
-                    }
-                    {   // a -128 code at a set place of every block (code 5 of each 32), so every row meets it under random signs
-                        const sq::TypeInfo* ai = sq::type_info(ti->act);
-                        const size_t qs = ti->act == sq::Type::Q8_0 ? 2 : 4;   // Q8_0: fp16 d; Q8_1: fp16 d, s; Q8_K: float d
-                        for (size_t o = 0; o + ai->bytes <= a.size(); o += ai->bytes)
-                            for (int j = 5; j < ai->blck; j += 32) a[o + qs + (size_t) j] = (uint8_t) 0x80;
-                    }
+                    fill_test_act(ti, ak, n, kind, a, rng);
                     for (int r = 0; r < rows; ++r, ++here) {
                         float p = 0, q = 0;
                         k->fn(n, &p, w.data() + (size_t) r * rb, a.data());
@@ -95,6 +121,77 @@ static long long own_kernels_bits() {
                 CHECK(differ == 0, "%s n=%d: %lld of %lld dots differ from %s's bits", k->name, n, differ, here, ref->name);
                 std::printf("quant_selftest: %-24s n=%-4d %lld of %lld dots differ from %s\n", k->name, n, differ, here, ref->name);
                 all += here;
+            }
+        }
+    }
+    return all;
+}
+
+// Secondary runnable Avx2 kernels (e.g. IQ4_NL, IQ2_XS reference ports behind our _opt kernels) and every
+// dot_rows_kernel (m = 2, 3, 4, 7) must match dot_kernel(ti->type, ar) to the bit.
+static long long alt_and_rows_kernels_bits() {
+    std::mt19937 rng(5678);
+    long long all = 0;
+    const sq::Arith ar = sq::default_arith();
+    for (int t = 0; t < 150; ++t) {
+        const sq::TypeInfo* ti = sq::type_info(t);
+        if (ti == nullptr || !ti->has_dot) continue;
+        const sq::ActKernel* ak = sq::act_kernel(ti->act, ar);
+        const sq::TypeInfo* ai = sq::type_info(ti->act);
+        if (ak == nullptr || ai == nullptr) continue;
+        const sq::DotKernel* primary = sq::dot_kernel(ti->type, ar);
+        if (primary == nullptr) continue;
+        const int unit = ti->blck > ai->blck ? ti->blck : ai->blck;
+
+        const sq::DotKernel* ks[16];
+        const int nk = sq::dot_kernels(ti->type, ar, ks, 16);
+        std::vector<const sq::DotKernel*> alts;
+        for (int i = 0; i < nk; ++i)
+            if (ks[i] != primary && sq::isa_ok(ks[i]->isa) && ks[i]->isa == sq::Isa::Avx2) alts.push_back(ks[i]);
+
+        const sq::DotRowsFn dots = sq::dot_rows_kernel(ti->type, ar);
+        if (alts.empty() && dots == nullptr) continue;
+
+        for (const int n : {256, 288, 2304, 4096}) {
+            if (n % unit != 0) continue;
+            const int rows = n <= 512 ? 256 : 128;
+            const size_t rb = sq::row_bytes(t, n), ab = sq::row_bytes((int) ti->act, n);
+            std::vector<uint8_t> w((size_t) rows * rb);
+            fill_test_blocks(ti, w, rng);
+            std::vector<uint8_t> acts((size_t) 7 * ab);
+            for (int m = 0; m < 7; ++m) {
+                std::vector<uint8_t> a(ab);
+                fill_test_act(ti, ak, n, m % 5, a, rng);
+                std::memcpy(acts.data() + (size_t) m * ab, a.data(), ab);
+            }
+            for (const sq::DotKernel* alt : alts) {
+                long long differ = 0;
+                for (int r = 0; r < rows; ++r) {
+                    float p = 0, q = 0;
+                    primary->fn(n, &p, w.data() + (size_t) r * rb, acts.data());
+                    alt->fn(n, &q, w.data() + (size_t) r * rb, acts.data());
+                    differ += std::memcmp(&p, &q, sizeof p) != 0;
+                    ++all;
+                }
+                CHECK(differ == 0, "%s (%s) n=%d: %lld of %d dots differ from %s", primary->name, ti->name, n, differ, rows, alt->name);
+            }
+            if (dots != nullptr) {
+                const void* aptrs[7];
+                for (int k = 0; k < 7; ++k) aptrs[k] = acts.data() + (size_t) k * ab;
+                for (const int m : {2, 3, 4, 7}) {
+                    long long differ = 0;
+                    for (int r = 0; r < rows; ++r) {
+                        float got[7] = {};
+                        dots(n, m, got, w.data() + (size_t) r * rb, aptrs);
+                        for (int k = 0; k < m; ++k) {
+                            float ref = 0;
+                            primary->fn(n, &ref, w.data() + (size_t) r * rb, aptrs[k]);
+                            differ += std::memcmp(&got[k], &ref, sizeof ref) != 0;
+                            ++all;
+                        }
+                    }
+                    CHECK(differ == 0, "dot_rows(%s) m=%d n=%d: %lld of %d dots differ from %s", ti->name, m, n, differ, rows * m, primary->name);
+                }
             }
         }
     }
@@ -148,7 +245,7 @@ int main() {
     for (sq::Type t : {sq::Type::Q8_0, sq::Type::Q8_1, sq::Type::Q8_K}) { CHECK(sq::checked_act_kernel(t, sq::Arith::Generic) != nullptr, "no checked Generic activation kernel"); CHECK(sq::checked_act_kernel(t, sq::default_arith()) != nullptr, "no checked activation kernel of the default contract"); }
 
     // the own kernels: the ggml port's bits; and STRATA_CPU_IQ3S=0 gives the port back
-    const long long own = own_kernels_bits();
+    const long long own = own_kernels_bits() + alt_and_rows_kernels_bits();
     {
         const sq::DotKernel* k = sq::dot_kernel(sq::Type::IQ3_S, sq::default_arith());
         const sq::DotKernel* kc = sq::checked_dot_kernel(sq::Type::IQ3_S, sq::default_arith());

@@ -27,6 +27,7 @@ class KeepAwake:
     def __init__(self, call=None):
         self._call = call
         self._count = 0
+        self._want_on = False
         self._cond = threading.Condition()
         self._closed = False
         self._thread = None
@@ -52,11 +53,16 @@ class KeepAwake:
         held = False
         while True:
             with self._cond:
-                while not self._closed and (self._count > 0) == held:
+                while not self._closed and (self._count > 0) == held and not (not held and self._want_on):
                     self._cond.wait()
                 if self._closed:
                     break
-                want = self._count > 0
+                if not held and self._want_on:
+                    want = True
+                    self._want_on = False
+                else:
+                    want = self._count > 0
+                    self._want_on = False
             try:
                 self._call(ES_CONTINUOUS | ES_SYSTEM_REQUIRED if want else ES_CONTINUOUS)
                 held = want
@@ -77,6 +83,8 @@ class KeepAwake:
             if self._closed:
                 return
             self._count += 1
+            if self._count == 1:
+                self._want_on = True
             self._start()
             self._cond.notify_all()
 

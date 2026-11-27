@@ -28,6 +28,7 @@ public:
     Workers& operator=(const Workers&) = delete;
 
     void run(int n, const std::function<void(int)>& fn);
+    void pin_to_topology();
     int threads() const { return (int) th_.size() + 1; }
 
 private:

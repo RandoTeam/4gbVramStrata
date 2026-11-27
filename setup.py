@@ -5559,7 +5559,7 @@ def args_dropped(old: dict, cfg: dict) -> list[str]:
     return list(dict.fromkeys(f for f in flags(old) if f not in new))
 
 
-def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) -> None:
+def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None, after_carry=None) -> None:
     """#629: setup's run config, written over an earlier one for the same model without losing what the user added
     to it: the keys setup does not write are carried over (carry_over), and the earlier file is kept as
     strata-<model>.json.bak when it changes.  `source`: an earlier install's config to carry the keys over from when
@@ -5574,6 +5574,8 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
         if not isinstance(old, dict):
             old = None
     kept = carry_over(old, cfg) if old is not None else []
+    if after_carry is not None:
+        after_carry(cfg)
     if "images" in cfg and cfg["images"] is None:      # --images no (or not downloaded): no image section
         cfg.pop("images")
     bak = None
@@ -6671,6 +6673,14 @@ def fourgbvram_saved_conv(paths) -> int | str | None:
     return None
 
 
+_INKLING_Q2_RE = re.compile(r"(?:^|[^a-z0-9])q2(?:[_\-.]|$)", re.IGNORECASE)
+
+
+def inkling_default_effort(model: str) -> str | float:
+    """Default reasoning_effort written into new Inkling 2 Mini configs: "low" (0.2) for Q2, 0.4 for Q3/Q4/others."""
+    return "low" if _INKLING_Q2_RE.search(str(model or "")) else 0.4
+
+
 def fourgbvram_small_card(a, fam, paths) -> str | None:
     """A family's "small_card_args": "on" (the default) or "off" (the high-accuracy mode: none of them), as chosen
     for this model whatever the card: --inkling-small-card says it, else the earlier run config of this model (the
@@ -7472,7 +7482,12 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
             (ok if a.parallel is not None else say)(line if a.parallel is not None else "  " + line)
     fourgbvram_kv_whole(cfg)
     warm_start_into(cfg, a)
-    write_setup_config(cfg_path, cfg, earlier)
+
+    def inkling_effort_default(done: dict) -> None:
+        if family == "inkling" and "reasoning_effort" not in done:
+            done["reasoning_effort"] = inkling_default_effort(model)
+
+    write_setup_config(cfg_path, cfg, earlier, after_carry=inkling_effort_default)
     script = write_run_script(tag, cfg_path, port, cfg.get("open_browser") is not False)
     ok(f"start script: {script.name}")
 

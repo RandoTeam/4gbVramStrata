@@ -113,6 +113,43 @@ constexpr bool kHostKvFallback = false;
 constexpr bool kHostKvFallback = true;
 #endif
 
+cudaError_t gpu_mem_info(size_t* free_b, size_t* total_b) {
+    const cudaError_t err = cudaMemGetInfo(free_b, total_b);
+    if (err != cudaSuccess) return err;
+#if defined(_WIN32) && !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
+    // Under Windows WDDM, cudaMemGetInfo subtracts an OS shared-memory reserve (~350-450 MiB on a 4 GB card),
+    // and fill_expert_cache() then subtracts reserve_mib_ again. Query NVML physical free VRAM when available.
+    int dev = 0;
+    char pci[32] = {};
+    if (cudaGetDevice(&dev) == cudaSuccess &&
+        cudaDeviceGetPCIBusId(pci, (int) sizeof(pci), dev) == cudaSuccess) {
+        using InitFn = int (*)();
+        using ByBusFn = int (*)(const char*, void**);
+        using MemFn = int (*)(void*, void*);
+        struct NvmlMem {
+            unsigned long long total, free, used;
+        };
+        static const MemFn nvml_mem = []() -> MemFn {
+            HMODULE h = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (!h) return nullptr;
+            const auto init = (InitFn) (void*) GetProcAddress(h, "nvmlInit_v2");
+            if (!init || init() != 0) return nullptr;
+            return (MemFn) (void*) GetProcAddress(h, "nvmlDeviceGetMemoryInfo");
+        }();
+        static const ByBusFn nvml_bus = []() -> ByBusFn {
+            HMODULE h = GetModuleHandleW(L"nvml.dll");
+            return h ? (ByBusFn) (void*) GetProcAddress(h, "nvmlDeviceGetHandleByPciBusId_v2") : nullptr;
+        }();
+        void* hdev = nullptr;
+        NvmlMem mem{};
+        if (nvml_mem && nvml_bus && nvml_bus(pci, &hdev) == 0 && nvml_mem(hdev, &mem) == 0 && mem.free > 0) {
+            *free_b = std::min(*total_b, std::max(*free_b, (size_t) mem.free));
+        }
+    }
+#endif
+    return cudaSuccess;
+}
+
 int tile_class(int rows) {
     int c = 0;
     while (c < kClasses - 1 && rows > kTile[c]) ++c;
@@ -148,16 +185,65 @@ int usable_cpus(bool* quota_set = nullptr) {
     return (int) std::max(n, 1LL);
 }
 
-// The CPU threads when --threads names none: 70% of the usable CPUs, so that the PC's other programs keep the
-// rest.  With a thread for every CPU the CPU was 90 to 94% busy while an answer was written, on 16 cores of a
-// Xeon beside a card held to 8 GB; 22 threads of 32 left it 66% busy, wrote as fast, and 19 to 23% faster
-// beside another program's load on 8 CPUs, since a layer waits for its slowest thread and a thread that has to
-// share its CPU is the slowest.  A container with a CPU quota keeps them all: that is a server with no desktop
-// to leave CPU to, and GLM 5.3 Flash's CPU experts there take 15 ms a token with 18 threads where 12.8 with 24.
+int physical_cpus() {
+#ifdef __linux__
+    cpu_set_t set;
+    if (sched_getaffinity(0, sizeof(set), &set) != 0) return 0;
+    std::vector<std::pair<int, int>> seen;
+    for (int c = 0; c < CPU_SETSIZE; ++c) {
+        if (!CPU_ISSET(c, &set)) continue;
+        int core = -1, pkg = 0;
+        const std::string cpath = "/sys/devices/system/cpu/cpu" + std::to_string(c) + "/topology/core_id";
+        if (FILE* f = std::fopen(cpath.c_str(), "r")) {
+            if (std::fscanf(f, "%d", &core) != 1) core = -1;
+            std::fclose(f);
+        }
+        if (core < 0) return 0;
+        const std::string ppath = "/sys/devices/system/cpu/cpu" + std::to_string(c) + "/topology/physical_package_id";
+        if (FILE* f = std::fopen(ppath.c_str(), "r")) {
+            if (std::fscanf(f, "%d", &pkg) != 1) pkg = 0;
+            std::fclose(f);
+        }
+        const std::pair<int, int> key{pkg, core};
+        if (std::find(seen.begin(), seen.end(), key) == seen.end()) seen.push_back(key);
+    }
+    return (int) seen.size();
+#elif defined(_WIN32)
+    DWORD len = 0;
+    if (GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len) ||
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER || len == 0)
+        return 0;
+    std::vector<uint8_t> buf(len);
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore,
+                                          reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &len))
+        return 0;
+    DWORD_PTR proc_mask = 0, sys_mask = 0;
+    const bool have_mask = GetProcessAffinityMask(GetCurrentProcess(), &proc_mask, &sys_mask) != 0;
+    int count = 0;
+    for (DWORD off = 0; off < len;) {
+        const auto* info = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
+        if (info->Size == 0) break;
+        if (!have_mask || info->Processor.GroupCount == 0 ||
+            (info->Processor.GroupMask[0].Mask & (KAFFINITY) proc_mask) != 0)
+            ++count;
+        off += info->Size;
+    }
+    return count;
+#else
+    return 0;
+#endif
+}
+
+// The CPU threads when --threads names none: one worker per physical core on SMT CPUs up to 16 cores (so Ryzen
+// 6C/12T takes 6 threads and Intel 8C/16T takes 8, avoiding SMT stragglers on every layer's barrier), else 70% of
+// the usable CPUs (all usable CPUs inside a cgroup CPU quota).
 int default_threads() {
     bool quota = false;
     const int n = usable_cpus(&quota);
-    return quota ? n : std::max(1, (n * 7 + 5) / 10);
+    if (quota) return n;
+    const int phys = physical_cpus();
+    if (phys >= 1 && phys < n && phys <= 16) return phys;
+    return std::max(1, (n * 7 + 5) / 10);
 }
 
 // On a machine with several NUMA nodes the file cache's pages are on the node whose CPU read them first, and the
@@ -660,7 +746,7 @@ std::vector<int> layer_starts(const std::string& split, const Shards& file, int 
     for (int d = 0; d < cards; ++d) {
         size_t free_b = 0, total_b = 0;
         ck(cudaSetDevice(d), "cudaSetDevice");
-        ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
         room[(size_t) d] = std::max((double) free_b - kBeside - (d == cards - 1 ? head : 0.0), double(1ull << 28));
         all_room += room[(size_t) d];
     }
@@ -1144,7 +1230,7 @@ void Engine::vmm_map(Mapped& m, size_t bytes, size_t piece, const char* what) {
             bool try_device = true;
             if (is_kv) {
                 size_t free_b = 0, total_b = 0;
-                if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess) {
+                if (gpu_mem_info(&free_b, &total_b) == cudaSuccess) {
                     const size_t reserve = size_t(std::max(reserve_mib_, 256)) << 20;
                     if (free_b <= n + reserve) try_device = false;
                 }
@@ -1229,7 +1315,7 @@ void Engine::vmm_unmap(Mapped& m, size_t bytes) {
         must(cuMemUnmap(m.base + at, m.pieces[i - 1].second), "unmapping the kept VRAM");
     }
     size_t free_b = 0, total_b = 0;
-    (void) cudaMemGetInfo(&free_b, &total_b);
+    (void) gpu_mem_info(&free_b, &total_b);
     const CUdeviceptr was = m.base;
     must(cuMemAddressFree(m.base, m.reserved), "freeing the addresses");
     CUdeviceptr p = 0;
@@ -1255,7 +1341,7 @@ void Engine::vmm_unmap(Mapped& m, size_t bytes) {
     const size_t back = (had - m.mapped) / 8 * 7, want = free_b + back;
     for (int i = 0; i < 100 && free_b < want; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        (void) cudaMemGetInfo(&free_b, &total_b);
+        (void) gpu_mem_info(&free_b, &total_b);
     }
 #else
     (void) had;
@@ -1642,7 +1728,7 @@ void Engine::cover(int64_t end) {
         // Where that fallback does not exist - HIP, see kHostKvFallback - the cache is shrunk before the maps instead,
         // which is what this branch always did; without this the maps would throw "no VRAM for the attention cache".
         size_t free_b = 0, total_b = 0;
-        ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
         const size_t quarter = (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
         size_t cut = held + more > budget_ ? held + more - budget_ : 0;
         if (free_b < more + quarter) cut = std::max(cut, more + quarter - free_b);
@@ -2242,7 +2328,7 @@ Dev Engine::upload_as(const TensorInfo* t, const std::string& name, int64_t n_in
 int64_t Engine::vram_free_mib() const {
     OnCard here(device_, split_);
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     const int64_t mib = (int64_t) (free_b >> 20);
     return next_ ? std::min(mib, next_->vram_free_mib()) : mib;
 }
@@ -2262,7 +2348,7 @@ int64_t Engine::vram_free_mib() const {
 void Engine::fill_expert_cache() {
     if (!opt_.gpu_experts || n_moe_ == 0) return;
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     const size_t ram = ram_available(), files = gg_->bytes() + (dg_ ? dg_->bytes() : 0);
     ram_tight_ = ram > 0 && total_b > (6ULL << 30) && files + (5ULL << 30) > ram;
     // 256 MiB at least, whatever was asked: the launches recorded later take theirs out of the reserve (mind_vram())
@@ -2646,7 +2732,7 @@ bool Engine::mind_card_vram() {
         return have >= slack + (16u << 20) && grow_cache(have - slack) > 0;
     }
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     const int64_t free = (int64_t) (free_b >> 20);   // this card's
     if (!vmm_) {   // a cache in one allocation is filled again
         if (free >= reserve_mib_ / 4) return false;
@@ -2682,7 +2768,7 @@ void Engine::take_prompt() {
     const size_t mine = prompt_lent_ ? up_to(prompt_bytes_, grain) : 0;
     const size_t want = mine + (work_lent_ ? up_to(work_bytes_, grain) : 0);
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     if (pool_on_) free_b = vpool_bytes();
     const size_t quarter = pool_on_ ? 0 : (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
     work_over_ = 0;
@@ -2732,7 +2818,7 @@ void Engine::widen_stage() {
     ck(cudaStreamSynchronize(cs(st_)), "the expert staging buffer");
     const size_t want = up_to(stage_wide_ + 256 + kTail, pool_on_ ? pg_ : grain_) - stage_map_.mapped;
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     if (pool_on_) free_b = vpool_bytes();   // what the card has is the pool's
     const size_t quarter = pool_on_ ? 0 : (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
     stage_cut_ = 0;
@@ -3454,7 +3540,7 @@ void Engine::load(const Options& o) {
     // the split was made.  A larger reserve asked for (--vram-reserve-mib) only leaves the card without experts.
     if (split_ && !exp_) {
         size_t free_b = 0, total_b = 0;
-        ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+        ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
         const int need = default_reserve_mib(total_b, ram_tight_);
         if (free_b <= (size_t(need) << 20))
             throw std::runtime_error("layers " + std::to_string(lo_) + " to " + std::to_string(hi_ - 1) + " leave " +
@@ -3647,6 +3733,7 @@ void Engine::load(const Options& o) {
             node_ = stay_near(spans, files, threads, node_share_);
         }
         workers_ = std::make_shared<Workers>(threads);
+        workers_->pin_to_topology();
     }
     if (!aside_) aside_ = std::make_unique<Aside>();
     // save_state()'s pinned memory, and read()'s for the checkpoints inside a read, with the load: made at the
@@ -4168,6 +4255,54 @@ void Engine::state_out(const uint8_t* from, uint8_t* to) {
         for (int i = 0; i < pieces; ++i) piece(i);
 }
 
+// Pinned buffers for the states of a read's checkpoints, where the layers' copies go in the stream: h_state_ for
+// the first, h_marks_ for the others.  A copy into pageable memory returns only once the card has done the work
+// queued before it, so the host stopped issuing launches at each layer of each checkpoint after the first and the
+// card waited for them.  The buffers are made between requests (trim()), as many as a read has had checkpoints
+// after the first: cudaMallocHost() of Inkling 2 Mini's 330 MiB state took 210 ms, and on a thread of its own it
+// held the read's CUDA calls up as long.  They stay pinned, so one is made only while the RAM free holds the ones
+// still to make, the checkpoints' own (pageable) states the next read fills, and two states more; a checkpoint
+// without one goes straight to its state, as before.
+void Engine::mark_buffers() {
+    const size_t bytes = card_state_bytes();
+    if (h_mark_bytes_ < bytes) {   // the states grew: the buffers made for the smaller ones go
+        for (uint8_t* p : h_marks_) hfree(p);
+        h_marks_.clear();
+        h_mark_bytes_ = bytes;
+    }
+    if (h_marks_.size() >= marks_wanted_) return;
+    OnCard here(device_, split_);
+    while (h_marks_.size() < marks_wanted_ && ram_available() >= (2 * (marks_wanted_ - h_marks_.size()) + 2) * bytes) {
+        void* p = nullptr;
+        if (cudaMallocHost(&p, bytes) != cudaSuccess) {
+            cudaGetLastError();
+            break;
+        }
+        host_allocs_.push_back(p);
+        h_marks_.push_back((uint8_t*) p);
+    }
+}
+
+// Null for a mark without a state or a buffer (it goes straight to its state).
+std::vector<uint8_t*> Engine::stage_marks(const Mark* marks, int n_marks) {
+    std::vector<uint8_t*> staged((size_t) n_marks, nullptr);
+    const size_t bytes = card_state_bytes();
+    bool first = h_state_bytes_ >= bytes;
+    size_t k = 0, with_state = 0;
+    for (int m = 0; m < n_marks; ++m) {
+        if (!marks[m].state) continue;
+        ++with_state;
+        if (std::exchange(first, false)) {
+            staged[(size_t) m] = h_state_;
+            continue;
+        }
+        if (h_mark_bytes_ >= bytes && k < h_marks_.size()) staged[(size_t) m] = h_marks_[k++];
+    }
+    // the first goes through h_state_ once save_state() has made it the state's size
+    marks_wanted_ = std::max(marks_wanted_, with_state > 0 ? with_state - 1 : 0);
+    return staged;
+}
+
 // What the state has that is no layer's: the model's output for the last token, which the draft block pairs the
 // next one with.  It lies behind the layers' state.
 void Engine::save_last(uint8_t* dst) {
@@ -4331,6 +4466,7 @@ size_t Engine::covering(int pct) const {
 
 void Engine::trim() {
     relock();   // first: under Linux the pages dropped below must not be locked
+    mark_buffers();   // between requests: the next read's checkpoints all go through pinned memory
     struct Held {
         float recent;
         int64_t used;
@@ -8138,15 +8274,9 @@ bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
     // a turn for each layer, and one for the model's output, which the draft block keeps a row of
     const int turns = hi_ - lo_ + (draft_ ? 1 : 0);
     // A checkpoint's layers are copied in the stream, behind the call before it and ahead of the next one's turn
-    // at the layer, so the card goes on.  The first goes to pinned memory, at the card's speed, and to its state
-    // after the read; the others straight to their states, which are pageable: 2 MB of Qwen3.6's took the card
-    // 1.3 ms a layer.
-    std::vector<uint8_t*> staged((size_t) n_marks, nullptr);
-    for (int m = 0; m < n_marks; ++m)
-        if (marks[m].state && h_state_bytes_ >= card_state_bytes()) {
-            staged[(size_t) m] = h_state_;
-            break;
-        }
+    // at the layer, so the card goes on.  They go to pinned memory, at the card's speed, and to their states after
+    // the read (stage_marks()).
+    const std::vector<uint8_t*> staged = stage_marks(marks, n_marks);
     shared_ahead_ = all >= opt_.stage_ahead;   // (co-reads of fewer tokens: one pack, its own experts)
     try {
         for (int k = 0; k < turns; ++k) {
@@ -8264,7 +8394,7 @@ bool Engine::read_groups(const Mark* marks, int n_marks, const std::function<boo
     float* const r0 = r_;
     const int64_t pos0 = pos_;
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     if (pool_on_) free_b = vpool_bytes();
     const size_t quarter = pool_on_ ? 0 : (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
     const size_t room = (free_b > quarter ? free_b - quarter : 0) +
@@ -8281,12 +8411,7 @@ bool Engine::read_groups(const Mark* marks, int n_marks, const std::function<boo
     int visits = 0;
     for (int il = lo_; il < hi_; il = next_layer(il)) ++visits;
     const int groups = (n_calls + g - 1) / g, steps = groups * visits;
-    std::vector<uint8_t*> staged((size_t) n_marks, nullptr);   // the first mark's state goes through h_state_
-    for (int m = 0; m < n_marks; ++m)
-        if (marks[m].state && h_state_bytes_ >= card_state_bytes()) {
-            staged[(size_t) m] = h_state_;
-            break;
-        }
+    const std::vector<uint8_t*> staged = stage_marks(marks, n_marks);   // pinned buffers of the marks' states
     shared_ahead_ = n >= opt_.stage_ahead;
     const auto restore = [&] {
         r_ = r0;
@@ -8360,7 +8485,7 @@ float* Engine::carry_take(size_t bytes, size_t most) {
     ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
     const size_t want = up_to(bytes, pool_on_ ? pg_ : grain_) - carry_map_.mapped;
     size_t free_b = 0, total_b = 0;
-    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     if (pool_on_) free_b = vpool_bytes();
     const size_t quarter = pool_on_ ? 0 : (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
     if (exp_ && free_b < want + quarter) {

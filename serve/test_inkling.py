@@ -14,9 +14,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))
 
 import strata_tokenizer as ST  # noqa: E402
+from serve import frontend  # noqa: E402
 from serve.frontend import (FUNC_START, INK_TEXT_OPEN, ChatTemplate, InklingOutputParser,  # noqa: E402
                             inkling_forced_call)
-from serve.server import ByteTokenizer, MockEngine, Service  # noqa: E402
+from serve.server import ByteTokenizer, MockEngine, Service, clean_shared_defaults  # noqa: E402
 
 END, STOP = "<|end_message|>", "<|content_model_end_sampling|>"
 THINK = "<|message_model|><|content_thinking|>the capital of Italy" + END
@@ -142,6 +143,7 @@ TEMPLATE = ('{{- "<|message_system|>effort=" ~ reasoning_effort ~ "<|end_message
 
 class ServiceForInkling(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(frontend.use_family, None)
         self.tok = InklingTokens()
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "chat_template.jinja"
@@ -156,12 +158,22 @@ class ServiceForInkling(unittest.TestCase):
         self.assertIn(264, self.svc.stop_ids)
 
     def test_the_effort_the_template_is_given(self):
-        for kwargs, effort in (({}, "high"), ({"reasoning_effort": "low"}, "low"), ({"reasoning_effort": 0.5}, "0.5"),
-                               ({"reasoning_effort": "ludicrous"}, "high"), ({"enable_thinking": False}, "none")):
+        for kwargs, effort in (({}, "0.4"), ({"reasoning_effort": "low"}, "low"),
+                               ({"reasoning_effort": "medium"}, "0.4"), ({"reasoning_effort": 0.5}, "0.5"),
+                               ({"reasoning_effort": "ludicrous"}, "0.4"), ({"enable_thinking": False}, "none")):
             with self.subTest(**kwargs):
                 text = self.svc.render_prompt(self.chat, None, kwargs)
                 self.assertTrue(text.startswith(f"<|message_system|>effort={effort}<|end_message|>"), text)
                 self.assertEqual(text.endswith(INK_TEXT_OPEN), kwargs.get("enable_thinking") is False)
+        self.svc.model = "inkling-ud-q2_k_xl"
+        q2_text = self.svc.render_prompt(self.chat, None, {})
+        self.assertTrue(q2_text.startswith("<|message_system|>effort=low<|end_message|>"), q2_text)
+        self.assertEqual(clean_shared_defaults({"reasoning_effort": "minimal"}, inkling=True),
+                         {"reasoning_effort": "minimal"})
+        self.assertEqual(clean_shared_defaults({"reasoning_effort": 0.15}, inkling=True),
+                         {"reasoning_effort": 0.15})
+        with self.assertRaises(ValueError):
+            clean_shared_defaults({"reasoning_effort": 1.5}, inkling=True)
 
     def test_a_reply_goes_on_in_the_text_block_a_prompt_opened(self):
         for kwargs, reply, reasoning in (({}, THINK + TEXT + STOP, "the capital of Italy"),
