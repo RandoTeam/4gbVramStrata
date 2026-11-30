@@ -453,6 +453,11 @@ void Qwen35::assign_scratch() {
                                         "turns it off)"
                                       : "through the tensor-core decode kernel");
     }
+    const char* fdb = std::getenv("STRATA_FDEC_BLOCK");
+    if (fdb && std::atoi(fdb) != 0 && !fdec_block_ && fdec_) {
+        fdec_block_ = true;
+        std::fprintf(stderr, "strata-fourgbvram: STRATA_FDEC_BLOCK: decode block passes through fdec (opt-in)\n");
+    }
 #if defined(STRATA_USE_HIP)
     // STRATA_HIP_VALUE_SPLIT=1: split the long-context weighted-value reduction in HIP's attend().
     if (hip_value_split::requested(std::getenv("STRATA_HIP_VALUE_SPLIT")) && !hip_value_split_logged_) {
@@ -1276,9 +1281,16 @@ void Qwen35::attn_block_pass(Block& B, int il, int64_t pos, int n) {
                    st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
     attn_store(B, pos, n);
     const bool q8 = codes_read();
-    attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_, n_kv_,
-           1.f / std::sqrt((float) head_dim_), st_, 0, 0, true, at, at ? room(n) : 0, 0,
-           q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{});
+    const float scale = 1.f / std::sqrt((float) head_dim_);
+    const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
+    if (!(fdec_block_ && fdec_ && pos >= fdec_from_ &&
+          (q8 ? fdec_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, at,
+                        at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_, true)
+              : fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale,
+                         score_, score_floats, st_, true))))
+        attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_,
+               n_kv_, scale, st_, 0, 0, true, at, at ? room(n) : 0, 0,
+               q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{});
     mul_sigmoid(att_, qg_ + head_dim_, head_dim_, n * n_head_, 2 * head_dim_, false, st_);
     lin(B.wo, att_, ao_, n);
 }

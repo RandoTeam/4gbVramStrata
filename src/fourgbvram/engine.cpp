@@ -1231,8 +1231,12 @@ void Engine::vmm_map(Mapped& m, size_t bytes, size_t piece, const char* what) {
             if (is_kv) {
                 size_t free_b = 0, total_b = 0;
                 if (gpu_mem_info(&free_b, &total_b) == cudaSuccess) {
-                    const size_t reserve = size_t(std::max(reserve_mib_, 256)) << 20;
-                    if (free_b <= n + reserve) try_device = false;
+                    if (kv_device_reserve_ > 0) {
+                        if (free_b < n + kv_device_reserve_) try_device = false;
+                    } else {
+                        const size_t reserve = size_t(std::max(reserve_mib_, 256)) << 20;
+                        if (free_b <= n + reserve) try_device = false;
+                    }
                 }
             }
             if (try_device) res = cuMemCreate(&h, n, &prop, 0);
@@ -1717,6 +1721,11 @@ void Engine::cover(int64_t end) {
         if (want > k.mapped) more += want - k.mapped;   // trim_card_kv() leaves a piece it cuts through
         held += k.mapped;
     }
+    struct ResetKvReserve {
+        size_t& r;
+        ~ResetKvReserve() { r = 0; }
+    } reset_kv_reserve{kv_device_reserve_};
+    const bool hybrid_kv = exp_ && vmm_ && kHostKvFallback && opt_.kv_policy == KvPolicy::kHybrid;
     if (exp_ && pool_on_) {
         // What the rows need beyond what the pool holds comes out of the expert cache, which gives its pieces to the
         // pool (shrink_cache()); nothing is asked of the card.  With the cache gone and the pool still short, the
@@ -1733,11 +1742,24 @@ void Engine::cover(int64_t end) {
         size_t cut = held + more > budget_ ? held + more - budget_ : 0;
         if (free_b < more + quarter) cut = std::max(cut, more + quarter - free_b);
         if (cut) shrink_cache(cut);
+    } else if (hybrid_kv) {
+        size_t free_b = 0, total_b = 0;
+        ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
+        const size_t kv_reserve = std::max<size_t>((size_t(std::max(reserve_mib_, 0)) << 20) / 4, size_t(64) << 20);
+        const size_t floor_b = kv_expert_floor_bytes(arena_initial_, opt_.kv_min_experts_mib);
+        std::vector<size_t> piece_sizes;
+        piece_sizes.reserve(arena_.pieces.size());
+        for (const auto& p : arena_.pieces) piece_sizes.push_back(p.second);
+        const size_t max_cut = max_piece_cut_bytes(piece_sizes, arena_.mapped, floor_b);
+        const KvShrinkPlan plan = plan_kv_growth(opt_.kv_policy, free_b, more, kv_reserve, max_cut);
+        if (plan.cut_bytes > 0) shrink_cache(plan.cut_bytes);
+        kv_device_reserve_ = kv_reserve;
     }
     // in pieces of kv_grow() rows, so that trim_card_kv() can give back what a long read mapped in one go
     for (Kv& k : kv_)
         vmm_map(k, size(k), (size_t) ((kv_grow() + k.per - 1) / k.per) * k.bytes, "the attention cache");
     kv_rows_ = rows;
+    if (hybrid_kv) held_is_budget();
 }
 
 int64_t Engine::kv_rows_for(int64_t end) const {
@@ -2598,6 +2620,7 @@ void Engine::fill_expert_cache() {
         full_bytes_ = arena;
         full_cached_ = cached_;
     }
+    if (arena_initial_ == 0) arena_initial_ = arena_.mapped;
 }
 
 void Engine::ensure_stage() {
@@ -3567,6 +3590,13 @@ void Engine::load(const Options& o) {
             }
         }
     }
+    if (opt_.kv_policy == KvPolicy::kHybrid) {
+        const size_t floor_mib = kv_expert_floor_bytes(arena_initial_, opt_.kv_min_experts_mib) >> 20;
+        std::fprintf(stderr,
+                     "strata-fourgbvram: --kv-policy hybrid: KV prefers VRAM while expert cache >= %zu MiB%s; "
+                     "overflow falls back to RAM\n",
+                     floor_mib, opt_.kv_min_experts_mib < 0 ? " (auto)" : "");
+    }
     const int threads = opt_.threads > 0 ? opt_.threads : default_threads();
     mind_memory();
     // the routed experts in the mapped files, and of them the ones the CPU reads through the mapping: those the
@@ -4433,6 +4463,27 @@ size_t Engine::cached_file_bytes() const {
             expert_runs(L, n_expert_, [&](int e) { return L.slot[(size_t) e] != nullptr; },
                         [&](const uint8_t*, size_t b) { n += b; });
     return n + (next_ ? next_->cached_file_bytes() : 0);
+}
+
+Engine::KvStats Engine::kv_placement() const {
+    KvStats s;
+    auto add = [&](const std::vector<Kv>& kvs) {
+        for (const Kv& k : kvs) {
+            for (size_t i = 0; i < k.pieces.size(); ++i) {
+                const size_t sz = k.pieces[i].second;
+                if (i < k.host.size() && k.host[i] != 0) s.host_bytes += sz;
+                else s.vram_bytes += sz;
+            }
+        }
+    };
+    add(kv_);
+    for (const Seq& q : seqs_) add(q.kv);
+    if (next_) {
+        const KvStats nxt = next_->kv_placement();
+        s.vram_bytes += nxt.vram_bytes;
+        s.host_bytes += nxt.host_bytes;
+    }
+    return s;
 }
 
 // The bytes of the experts outside VRAM that take pct% of their uses in the profile (prior_), the most used first;

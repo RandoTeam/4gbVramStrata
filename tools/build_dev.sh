@@ -42,10 +42,7 @@ if [ -z "$NVCC" ] || [ ! -x "$NVCC" ]; then
   exit 1
 fi
 
-BUILD_DIR=${STRATA_BUILD_DIR:-}
-if [ -z "$BUILD_DIR" ]; then
-  if [ -d build-131k ] && [ ! -d build-dev ]; then BUILD_DIR=build-131k; else BUILD_DIR=build-dev; fi
-fi
+BUILD_DIR=${STRATA_BUILD_DIR:-build-dev}
 
 echo "==================================================="
 echo "Building strata-fourgbvram (dev) with CUDA on Linux"

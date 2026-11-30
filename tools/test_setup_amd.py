@@ -963,5 +963,26 @@ class TdrPointer(unittest.TestCase):
             self.assertIn(env, (Path(setup.__file__).resolve().parent / "src/prefill/prefill.cpp").read_text(encoding="utf-8"))
 
 
+class BatArgAndHipFlagQuoting(unittest.TestCase):
+    def test_every_rocm_path_in_cmake_hip_flags_is_quoted(self):
+        found = []
+        for rel in ("setup.py", "tools/image/qimage.py"):
+            text = (Path(setup.__file__).resolve().parent / rel).read_text(encoding="utf-8")
+            for ln in text.splitlines():
+                if "-DCMAKE_HIP_FLAGS=" in ln and "--rocm-path" in ln:
+                    found.append(ln)
+        self.assertEqual(len(found), 5, found)
+        for flags in found:
+            self.assertNotRegex(flags, r'(?<!")\{(root|rocm|bitcode)\}', flags)
+
+    def test_bat_arg_escapes_inner_quotes(self):
+        self.assertEqual(setup.bat_arg("-DSTRATA_ENABLE_HIP=ON"), "-DSTRATA_ENABLE_HIP=ON")
+        arg = '-DCMAKE_HIP_FLAGS=--rocm-path="D:/My Folder/rocm" --rocm-device-lib-path="D:/My Folder/bitcode"'
+        self.assertEqual(
+            setup.bat_arg(arg),
+            '"-DCMAKE_HIP_FLAGS=--rocm-path=\\"D:/My Folder/rocm\\" --rocm-device-lib-path=\\"D:/My Folder/bitcode\\""',
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@
 #pragma once
 
 #include "cpu_experts.hpp"
+#include "kv_policy.hpp"
 #include "strata/fourgbvram/kernels.hpp"
 
 #include <atomic>
@@ -107,6 +108,8 @@ struct Options {
     bool kv_grow = true;          ///< the attention caches get VRAM as the sequence grows, where the card can map it
                                   ///< so; false: for the whole context at load, as the expert cache gets the rest
     int kv_resident = 0;          ///< attention-cache cells kept resident in VRAM (--kv-resident N); 0 = all of them (default)
+    KvPolicy kv_policy = KvPolicy::kHost;   ///< KV placement on VRAM-tight CUDA VMM (host = 4 GB default, hybrid = opt-in)
+    int kv_min_experts_mib = -1;  ///< min expert cache kept when kv_policy == kHybrid (-1 = auto, 0 = none, >0 = MiB)
     bool freeze_experts = false;  ///< the experts' split held still for the whole run, as STRATA_FREEZE_EXPERTS=1
 #if defined(STRATA_GPU_METAL)
     KvFmt kv_format = KvFmt::kAuto;   ///< Q8 for compatible Qwen35MoE geometry, otherwise fp16
@@ -407,6 +410,12 @@ public:
     void save_rows(int64_t first, int64_t n, uint8_t* dst);
     /// Rows [first, first + n) out of what save_rows wrote for [from, from + count).
     void load_rows(const uint8_t* src, int64_t from, int64_t count, int64_t first, int64_t n);
+
+    struct KvStats {
+        size_t vram_bytes = 0;
+        size_t host_bytes = 0;
+    };
+    KvStats kv_placement() const;
 
     const Stats& stats() const;
     /// Between requests, and once after the load: of the experts the card has, the pages of the half used most
@@ -1097,6 +1106,8 @@ protected:
     int minds_ = 0;              ///< mind_vram()'s calls
     int full_cached_ = 0;        ///< the cache as load() filled it: its experts and their bytes
     size_t full_bytes_ = 0;
+    size_t arena_initial_ = 0;   ///< mapped expert-cache bytes right after fill_expert_cache()
+    size_t kv_device_reserve_ = 0;  ///< scoped reserve for vmm_map(KV) while cover() runs in kHybrid mode
     float* scratch_ = nullptr;
     size_t scratch_at_ = 0;
     int buf_rows_ = 1;           ///< the tokens the scratch's layout is for: rows_, or fewer (use_scratch())

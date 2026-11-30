@@ -1396,6 +1396,11 @@ int serve(Session& ss) {
         if (hits + misses > 0)
             std::fprintf(stderr, "; experts from VRAM %.1f%% (%lld/%lld), CPU experts %.1f ms/tok, router wait %.1f ms/tok, %lld swapped",
                          100.0 * (double) hits / (double) (hits + misses), hits, hits + misses, cpu_ms, wait_ms, swapped);
+        const auto kvp = engine.kv_placement();
+        if (kvp.vram_bytes + kvp.host_bytes > 0)
+            std::fprintf(stderr, "; KV %.0f MiB VRAM / %.0f MiB RAM",
+                         double(kvp.vram_bytes) / double(1ull << 20),
+                         double(kvp.host_bytes) / double(1ull << 20));
         std::fprintf(stderr, "\n");
         // DONE <generated> <prompt> <prompt ms> <decode ms> <finish> <drafts accepted> <drafts offered> <reused>
         //      <experts from VRAM> <experts> <RAM blobs> <file blobs> <file MB> <prompt tokens read> <offloaded>
@@ -1666,6 +1671,14 @@ void usage() {
                  "                         the conversation grows, the expert cache having the rest until then)\n"
                  "  --kv-resident N        attention-cache cells kept resident in VRAM, streaming the rest from host\n"
                  "                         RAM (default: 0 = all of them in VRAM; with --kv-whole, fully resident)\n"
+                 "  --kv-policy MODE       KV placement when VRAM is tight (CUDA VMM): host (default: keep expert cache\n"
+                 "                         whole and spill KV overflow to pinned RAM) or hybrid (opt-in: prefer keeping KV\n"
+                 "                         in VRAM while shrinking cold experts down to floor; overflow falls back to RAM;\n"
+                 "                         also STRATA_KV_POLICY)\n"
+                 "  --kv-vram-min-experts-mib N\n"
+                 "                         with --kv-policy hybrid: minimum expert cache MiB kept in VRAM while KV grows\n"
+                 "                         (default: auto = min(25%% of initial cache, 256 MiB); 0 = no floor;\n"
+                 "                         also STRATA_KV_VRAM_MIN_EXPERTS_MIB)\n"
                  "  --kv fmt               the K and V attention caches' format, opt-in: fp16 (default,\n"
                  "                         unchanged); q8_0 (ggml Q8_0 blocks: half the KV VRAM, slightly\n"
                  "                         different answers; qwen35moe's, kolibri1's, Flint's and Inkling 2's,\n"
@@ -1813,6 +1826,19 @@ int main(int argc, char** argv) {
     }
 #endif
     Options o;
+    if (const char* e = std::getenv("STRATA_KV_POLICY"); e && *e) {
+        if (!strata::fourgbvram::parse_kv_policy(e, o.kv_policy))
+            std::fprintf(stderr, "strata-fourgbvram: unknown STRATA_KV_POLICY=%s (use host or hybrid); keeping host\n",
+                         e);
+    }
+    if (const char* e = std::getenv("STRATA_KV_VRAM_MIN_EXPERTS_MIB"); e && *e) {
+        char* end = nullptr;
+        const long v = std::strtol(e, &end, 10);
+        if (end == e || *end != '\0')
+            std::fprintf(stderr, "strata-fourgbvram: ignoring invalid STRATA_KV_VRAM_MIN_EXPERTS_MIB=%s\n", e);
+        else
+            o.kv_min_experts_mib = v < 0 ? -1 : (v > 2147483647L ? 2147483647 : (int) v);
+    }
     CacheFlags cache;
     Sampling s;
     bool want_serve = false;
@@ -1855,6 +1881,22 @@ int main(int argc, char** argv) {
         else if (a == "--no-graphs") o.graphs = false;
         else if (a == "--kv-whole") o.kv_grow = false;
         else if (a == "--kv-resident") o.kv_resident = std::atoi(val());
+        else if (a == "--kv-policy") {
+            const char* p = val();
+            if (!strata::fourgbvram::parse_kv_policy(p, o.kv_policy)) {
+                std::fprintf(stderr, "strata-fourgbvram: --kv-policy %s: unknown policy (use host or hybrid)\n", p);
+                return 2;
+            }
+        } else if (a == "--kv-vram-min-experts-mib") {
+            const char* v = val();
+            char* end = nullptr;
+            const long mib = std::strtol(v, &end, 10);
+            if (!*v || end == v || *end != '\0') {
+                std::fprintf(stderr, "strata-fourgbvram: --kv-vram-min-experts-mib %s: expected an integer\n", v);
+                return 2;
+            }
+            o.kv_min_experts_mib = mib < 0 ? -1 : (mib > 2147483647L ? 2147483647 : (int) mib);
+        }
         else if (a == "--kv") {
             const std::string fmt = val();
             if (fmt == "fp16") o.kv_format = KvFmt::kFp16;

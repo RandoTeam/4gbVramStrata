@@ -3948,7 +3948,7 @@ def build_engine_hip(gpu, llama, vision="none", portable=False) -> Path:
                  "-DSTRATA_PREFILL_MMQ=ON", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_MMQ_KQUANTS=ON", "-DCMAKE_HIP_ARCHITECTURES=" + ";".join(archs),
                  f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}", f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={root}",
                  "-DCMAKE_PREFIX_PATH=" + ";".join([str(root), *libs]),
-                 f"-DCMAKE_HIP_FLAGS=--rocm-path={root} --rocm-device-lib-path={bitcode}",
+                 f'-DCMAKE_HIP_FLAGS=--rocm-path="{root}" --rocm-device-lib-path="{bitcode}"',
                  f"-DSTRATA_PORTABLE={'ON' if portable else 'OFF'}",
                  f"-DSTRATA_GGML_DIR={llama}", *isa_floor_defs(floor, ROOT / "build-hip", meta)], None, "")
     if stale_binary(ROOT / "build-hip" / EXE):            # #2054: no stamp for a binary of another version
@@ -4009,7 +4009,7 @@ def build_engine_hip_win(gpu, llama, portable=False) -> Path:
                  f"-DCMAKE_CXX_COMPILER={rocm}/lib/llvm/bin/clang++.exe",
                  f"-DCMAKE_HIP_COMPILER={rocm}/lib/llvm/bin/clang++.exe",
                  f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={rocm}", f"-DCMAKE_PREFIX_PATH={rocm}",
-                 f"-DCMAKE_HIP_FLAGS=--rocm-path={rocm} --rocm-device-lib-path={bitcode}",
+                 f'-DCMAKE_HIP_FLAGS=--rocm-path="{rocm}" --rocm-device-lib-path="{bitcode}"',
                  f"-DSTRATA_GGML_DIR={llama}"], vcvars, "build-strata-hip-win.bat")
     if stale_binary(bdir / EXE):                       # #2054: no stamp for a binary of another source
         fail(f"the engine build finished without a new engine ({EXE} is version "
@@ -4859,6 +4859,14 @@ def cached_compiler(bdir, defs):
     return out
 
 
+def bat_arg(x) -> str:
+    """One argument of a command line in the generated build .bat.  An argument with a space is quoted; a quote inside it
+    becomes \\" so the program's argument parser keeps it (#7138: CMAKE_HIP_FLAGS quotes the ROCm paths, which hold the
+    install folder, so a folder named with a space reaches clang++ as one path)."""
+    s = str(x)
+    return '"' + s.replace('"', '\\"') + '"' if (" " in s or '"' in s) else s
+
+
 def cmake_build(src, bdir, target, defs, vcvars, bat_name):
     """`target`: one CMake target, or a list of them (one `--target` each: the Windows HIP engine builds `strata` and
     `strata-device` together, as tools/hip/build_windows.bat does)."""
@@ -4877,7 +4885,7 @@ def cmake_build(src, bdir, target, defs, vcvars, bat_name):
             fail("the Visual Studio C++ build tools were not found",
                  "install them (Visual Studio 2019 or 2022, workload 'Desktop development with C++') and run setup again")
         bat = ROOT / bat_name
-        q = lambda c: " ".join(f'"{x}"' if " " in str(x) else str(x) for x in c)  # noqa: E731
+        q = lambda c: " ".join(bat_arg(x) for x in c)  # noqa: E731
         bat.write_text(f'@echo off\r\ncall "{vcvars}"{vcvars_toolset(vcvars)} >nul\r\n'
                        f'{q(conf)} || exit /b 1\r\n{q(build)} && exit /b 0\r\n'
                        f'echo   (the build stopped - trying it once more)\r\n{q(build)} || exit /b 1\r\n',
@@ -6639,8 +6647,21 @@ def fourgbvram_verdict(d, ram, vram_gb, hip, windows=False) -> str:
 
 # --kv for a model of strata-fourgbvram (docs/Q8_KV.md): the formats its architecture's attention caches have beside
 # fp16, the default.  The other engine's own are STRATA_KV.
-FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot"),
+FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot", "inkling"),
                  "int8": ("gemma4",), "int8k": ("gemma4",), "fp8": ("inkling",)}
+FP8_KV_MIN_ARCH = 80   # --kv fp8 needs an NVIDIA card from Ampere on (src/fourgbvram/inkling2.cpp); not on AMD
+
+
+def fourgbvram_kv_card(kv, gpu, hip) -> bool:
+    """Whether this card can hold the attention caches as `kv`: all but fp8 can anywhere strata-fourgbvram runs them."""
+    if kv != "fp8":
+        return True
+    try:
+        return not hip and int(gpu["arch"]) >= FP8_KV_MIN_ARCH
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 STRATA_KV = ("int8", "q4_0", "k8v4")
 
 
@@ -6654,6 +6675,19 @@ def fourgbvram_saved_kv(paths) -> str | None:
         except (OSError, ValueError, AttributeError):
             continue
         return flag_value(args, "--kv") if isinstance(args, list) else None
+    return None
+
+
+def fourgbvram_saved_kv_policy(paths) -> str | None:
+    """--kv-policy of an earlier run config of this model (the first of `paths` there is), or None."""
+    for p in paths:
+        if p is None or not p.is_file():
+            continue
+        try:
+            args = json.loads(p.read_text(encoding="utf-8-sig")).get("args")
+        except (OSError, ValueError, AttributeError):
+            continue
+        return flag_value(args, "--kv-policy") if isinstance(args, list) else None
     return None
 
 
@@ -6906,7 +6940,7 @@ def build_engine_fourgbvram_hip(gpu, llama, portable=False) -> Path:
                  "-DCMAKE_HIP_ARCHITECTURES=" + ";".join(archs),
                  f"-DCMAKE_HIP_COMPILER={root / 'llvm' / 'bin' / 'clang++'}", f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={root}",
                  "-DCMAKE_PREFIX_PATH=" + ";".join([str(root), *libs]),
-                 f"-DCMAKE_HIP_FLAGS=--rocm-path={root} --rocm-device-lib-path={bitcode}",
+                 f'-DCMAKE_HIP_FLAGS=--rocm-path="{root}" --rocm-device-lib-path="{bitcode}"',
                  f"-DSTRATA_GGML_DIR={llama}"], None, "")
     shutil.copy2(ROOT / "build-fourgbvram-hip" / FOURGBVRAM_EXE, eng / FOURGBVRAM_EXE)
     stamp.write_text(json.dumps({"source": "local-hip", "backend": "hip", "version": source_version(),
@@ -6957,7 +6991,7 @@ def build_engine_fourgbvram_hip_win(gpu, llama, portable=False) -> Path:
                  f"-DCMAKE_CXX_COMPILER={rocm}/lib/llvm/bin/clang++.exe",
                  f"-DCMAKE_HIP_COMPILER={rocm}/lib/llvm/bin/clang++.exe",
                  f"-DCMAKE_HIP_COMPILER_ROCM_ROOT={rocm}", f"-DCMAKE_PREFIX_PATH={rocm}",
-                 f"-DCMAKE_HIP_FLAGS=--rocm-path={rocm} --rocm-device-lib-path={bitcode}",
+                 f'-DCMAKE_HIP_FLAGS=--rocm-path="{rocm}" --rocm-device-lib-path="{bitcode}"',
                  f"-DSTRATA_GGML_DIR={llama}"], vcvars, "build-strata-fourgbvram-hip.bat")
     shutil.copy2(bdir / FOURGBVRAM_EXE, eng / FOURGBVRAM_EXE)
     # the DLLs, the GEMM kernels and the .kpack files rocBLAS finds beside its DLL come from the ready-made main
@@ -7105,6 +7139,9 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
          (a.experimental_speed_projection or "off").strip().lower() not in ("off", "no", "n", "0"))) if given]
     if unused:
         warn(f"not used with {title} (its engine has no such setting): " + ", ".join(unused))
+    if a.kv == "fp8" and family in FOURGBVRAM_KV["fp8"] and not fourgbvram_kv_card("fp8", gpu, hip):
+        warn(f"--kv fp8 needs an NVIDIA card from Ampere on ({gpu_name(gpu)} is not one): the attention caches stay "
+             "fp16 (--kv q8_0 saves about the same without FP8 hardware)")
 
     sizes = family_models(family)
     names = list(sizes)
@@ -7218,7 +7255,7 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
     # the attention caches' format (issue 183): --kv when this model has that one, else what its run config had;
     # --kv fp16 goes back to the default
     kv = a.kv or fourgbvram_saved_kv([cfg_path, adopted if adopted is not None and adopted.name == cfg_path.name else None])
-    if family not in FOURGBVRAM_KV.get(kv, ()):
+    if family not in FOURGBVRAM_KV.get(kv, ()) or not fourgbvram_kv_card(kv, gpu, hip):
         kv = None
     conv = fourgbvram_saved_conv([cfg_path, adopted if adopted is not None and adopted.name == cfg_path.name else None])
     if conv is None:
@@ -7406,11 +7443,21 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
     # A 4 GB card is where the attention caches' VRAM is the expert cache's: this family's 8-bit K and V were measured
     # there, and a larger card keeps the unchanged path until someone measures it there too.  --kv (or the config's)
     # wins over the family's default.
-    if fam.get("kv") and vram <= 6 and not kv:
+    if fam.get("kv") and vram <= 6 and not kv and fourgbvram_kv_card(fam["kv"], gpu, hip):
         kv = fam["kv"]
     if kv:
         args += ["--kv", kv]
         ok(f"attention caches stored as {kv} (--kv in the config, docs/Q8_KV.md; --kv fp16 at setup takes it out)")
+    kv_policy = a.kv_policy or fourgbvram_saved_kv_policy(
+        [cfg_path, adopted if adopted is not None and adopted.name == cfg_path.name else None])
+    if kv_policy == "host":
+        kv_policy = None
+    elif kv_policy == "hybrid":
+        if hip:
+            warn("--kv-policy hybrid is CUDA-only: keeping the default host KV fallback on AMD")
+        else:
+            args += ["--kv-policy", "hybrid"]
+            ok("KV policy: hybrid (opt-in --kv-policy hybrid: keeps KV in VRAM while shrinking cold experts)")
     if not multi and fourgbvram_batch(fam, d, vram, ctx):
         args += ["--prompt-batch", "2048"]
         ok("prompts are read 2,048 tokens at a time (--prompt-batch in the config)")
@@ -8194,6 +8241,10 @@ def main() -> int:
     ap.add_argument("--kv-streaming", choices=["auto", "on", "off"], default="auto",
                     help="from a 64K context: keep the KV cache in RAM and only the attention's window in VRAM (more "
                          "experts fit on the GPU); auto: when the RAM has room for it")
+    ap.add_argument("--kv-policy", choices=["host", "hybrid"], default=None,
+                    help="opt-in on strata-fourgbvram (CUDA): host = default (keep expert cache whole and spill long KV "
+                         "growth to pinned RAM); hybrid = prefer keeping KV caches in VRAM while shrinking cold experts "
+                         "down to the floor (--kv-vram-min-experts-mib)")
     ap.add_argument("--inkling-small-card", choices=["on", "off"],
                     help="Inkling 2 Mini on a card that does not hold every expert of the size: on = the small-card "
                          "settings (--attn-requant q5_k --loop-bf16 --tail-skip 4: faster, the answers move a "

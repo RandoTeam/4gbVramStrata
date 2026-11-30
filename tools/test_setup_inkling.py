@@ -167,6 +167,63 @@ class Main(unittest.TestCase):
         self.assertEqual(json.loads((self.t / "strata-inkling-ud-q3_k_xl.json").read_text())["parallel"], 1)
         self.assertIn("answers one request at a time", out)
 
+    def test_kv_q8_0_and_fp8_are_kept(self):
+        for kv in ("q8_0", "fp8"):
+            with self.subTest(kv):
+                code, out, cfg = self.main(["--kv", kv], family="inkling", model="UD-Q3_K_XL", ram=64.0,
+                                           vram=32607 / 1024)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("not used with Inkling", out)
+                self.assertEqual(cfg["args"][cfg["args"].index("--kv") + 1], kv)
+
+    def test_kv_policy_opt_in_and_reset(self):
+        code, out, cfg = self.main(family="inkling", model="UD-Q3_K_XL", ram=32.0, vram=8188 / 1024)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("--kv-policy", cfg["args"])
+        code, out, cfg = self.main(["--kv-policy", "hybrid"], family="inkling", model="UD-Q3_K_XL", ram=32.0,
+                                   vram=8188 / 1024)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(cfg["args"][cfg["args"].index("--kv-policy") + 1], "hybrid")
+        code, out, cfg = self.main(family="inkling", model="UD-Q3_K_XL", ram=32.0, vram=8188 / 1024)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(cfg["args"][cfg["args"].index("--kv-policy") + 1], "hybrid")
+        code, out, cfg = self.main(["--kv-policy", "host"], family="inkling", model="UD-Q3_K_XL", ram=32.0,
+                                   vram=8188 / 1024)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("--kv-policy", cfg["args"])
+
+
+class KvFormats(unittest.TestCase):
+    def test_inkling_takes_q8_0_and_fp8(self):
+        self.assertIn("inkling", setup.FOURGBVRAM_KV["q8_0"])
+        self.assertIn("inkling", setup.FOURGBVRAM_KV["fp8"])
+
+    def test_fp8_is_inklings_alone(self):
+        self.assertEqual(setup.FOURGBVRAM_KV["fp8"], ("inkling",))
+
+    def test_the_other_families_keep_their_formats(self):
+        for fam in ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25"):
+            self.assertIn(fam, setup.FOURGBVRAM_KV["q8_0"])
+        self.assertEqual(setup.FOURGBVRAM_KV["int8"], ("gemma4",))
+        self.assertEqual(setup.FOURGBVRAM_KV["int8k"], ("gemma4",))
+        self.assertNotIn("inkling", setup.FOURGBVRAM_KV["int8"])
+
+    def test_fp8_needs_ampere_on_nvidia(self):
+        self.assertFalse(setup.fourgbvram_kv_card("fp8", {"arch": "75"}, False))
+        self.assertTrue(setup.fourgbvram_kv_card("fp8", {"arch": "80"}, False))
+        self.assertTrue(setup.fourgbvram_kv_card("fp8", {"arch": "89"}, False))
+        self.assertFalse(setup.fourgbvram_kv_card("fp8", {"arch": "89"}, True))
+        self.assertFalse(setup.fourgbvram_kv_card("fp8", {}, False))
+
+    def test_q8_0_and_fp16_need_nothing_of_the_card(self):
+        for kv in ("q8_0", "fp16", None):
+            self.assertTrue(setup.fourgbvram_kv_card(kv, {"arch": "75"}, False))
+            self.assertTrue(setup.fourgbvram_kv_card(kv, {"arch": "gfx1201"}, True))
+
+    def test_the_command_line_takes_fp8(self):
+        text = Path(setup.__file__).read_text(encoding="utf-8")
+        self.assertIn('choices=["int8", "q4_0", "k8v4", "fp16", "q8_0", "int8k", "fp8"]', text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -386,7 +386,8 @@ void Inkling2::ds_load() {
     const auto mat = [&](const std::string& name, uint64_t n_in, uint64_t n_out) {
         const TensorInfo* t = f.find(name);
         const uint32_t type = t ? t->type : 0;
-        find(name, type == kTypeBF16 ? kTypeBF16 : 8u, n_in, n_out);   // BF16 or Q8_0
+        // BF16, or a type the card's products take (lin(): Q8_0 as published, or a smaller quantization of it)
+        find(name, type == kTypeBF16 || kernels::native_mmvq_supported((int) type) ? type : 8u, n_in, n_out);
         return Dev{to_dev(t), type, (int) n_in, (int) n_out};
     };
     const uint64_t E = (uint64_t) n_embd_, hq = (uint64_t) n_head_ * head_dim_, kv = (uint64_t) n_kv_ * head_dim_,
@@ -410,10 +411,11 @@ void Inkling2::ds_load() {
         L.q_norm = f32(b + "attn_q_norm.weight", (uint64_t) head_dim_);
         L.k_norm = f32(b + "attn_k_norm.weight", (uint64_t) head_dim_);
         L.k_ctx_norm = f32(b + "attn_k_ctx_norm.weight", (uint64_t) head_dim_);
-        // a window layer's ring holds its window, a block and room past it; a full layer every position
-        L.cap = L.swa ? (int64_t) ds_window_ + 64 : (int64_t) opt_.max_context + 64;
-        L.keys = (uint16_t*) dmalloc((size_t) L.cap * cell, "the drafter's caches");
-        L.vals = (uint16_t*) dmalloc((size_t) L.cap * cell, "the drafter's caches");
+        // a window layer's ring holds its window, a block and room past it; a full layer every position (in the
+        // growing caches alloc_caches() gave it, where it did)
+        L.cap = L.swa ? (int64_t) ds_window_ + 64 : L.keys ? (int64_t) opt_.max_context : (int64_t) opt_.max_context + 64;
+        if (!L.keys) L.keys = (uint16_t*) dmalloc((size_t) L.cap * cell, "the drafter's caches");
+        if (!L.vals) L.vals = (uint16_t*) dmalloc((size_t) L.cap * cell, "the drafter's caches");
         if (L.swa) {   // a conversation taken up again from an earlier place finds later positions in the ring
             L.tags = (long long*) dmalloc((size_t) L.cap * sizeof(long long), "the drafter's caches");
             ck(cudaMemset(L.tags, 0xff, (size_t) L.cap * sizeof(long long)), "the drafter's caches");
@@ -546,11 +548,11 @@ DsScreen Inkling2::ds_screen() const {
 // mixed into each drafter layer's keys and values at the rows' positions and the Markov head's context.
 void Inkling2::ds_commit(int n) {
     const size_t E = (size_t) n_embd_;
-    output_rows(0, n, ds_tap_ + 3 * (size_t) rows_ * E);
+    output_rows(0, n, ds_tap_ + 3 * (size_t) buf_rows_ * E);
     const DsPos p{recording_ ? at_ : nullptr, (long long) pos_};
     DsMix m;
     m.tap = ds_tap_;
-    m.tap_stride = (size_t) rows_ * E;
+    m.tap_stride = (size_t) buf_rows_ * E;
     m.alpha = ds_alpha_;
     for (int l = 0; l < 3; ++l) m.norm[l] = ds_[(size_t) l].dflare;
     m.norm[3] = ds_mnorm_;
@@ -908,7 +910,7 @@ bool Inkling2::scores_apart() const {
 #ifdef STRATA_VMM_NO_PROMPT_LEND
     return false;
 #else
-    return !ds_file_ && !freeze_experts_asked_ && mmq_ && vmm_ && !split_ && rows_ >= kStageRows;
+    return !freeze_experts_asked_ && mmq_ && vmm_ && !split_ && rows_ >= kStageRows;
 #endif
 }
 
@@ -953,6 +955,23 @@ void Inkling2::alloc_caches() {
             s.vals = (uint16_t*) kv_alloc(row, 1);
         }
     }
+#if !defined(STRATA_GPU_METAL)
+    // The drafter's full layers keep a row a position too (fp16 whatever --kv says), and grow with the target's
+    // caches (cover()): sized for the whole context from the start, they took 128 MiB at 32K and 512 MiB at 128K
+    // that the expert cache did without.  The rows a block writes stay inside the context (guess_block()'s nb), so
+    // max_context rows hold them.  Skip on non-last split cards (where ds_load() never runs), with --kv-resident,
+    // and when max_context is small enough that VMM piece granularity would exceed a plain allocation.
+    const bool is_last = end_ < 0 || end_ >= n_layer_;
+    const size_t ds_cell = (size_t) n_kv_ * head_dim_ * sizeof(uint16_t);
+    if (is_last && vmm_ && opt_.kv_grow && opt_.kv_resident <= 0 &&
+        (size_t) opt_.max_context * ds_cell >= 2 * grain_) {
+        for (DsLayer& L : ds_)
+            if (!L.swa) {
+                L.keys = (uint16_t*) kv_alloc(ds_cell, 1);
+                L.vals = (uint16_t*) kv_alloc(ds_cell, 1);
+            }
+    }
+#endif
 }
 
 // Per-token buffers hold buf_rows_ tokens, row after row.
@@ -1542,7 +1561,7 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     if (ds_file_) {   // the drafter's features: the inputs of three layer runs
         const int visit = visit_of(il, pass_of(il));
         for (int k = 0; k < 3; ++k)
-            if (visit == ds_visit_[k]) copy_rows(r_, ds_tap_ + (size_t) k * rows_ * n_embd_, n);
+            if (visit == ds_visit_[k]) copy_rows(r_, ds_tap_ + (size_t) k * buf_rows_ * n_embd_, n);
     }
     Slot& S = slots_[(size_t) slot_of(il, pass_of(il))];
     const size_t ne = (size_t) n * n_embd_;
@@ -2370,7 +2389,7 @@ size_t Inkling2::extra_bytes() const {
 // mixes read and the loop's bank (64.5 KB a token at Inkling 2 Mini's width).  The drafter's taps after them are
 // read()'s groups' only: the drafter runs on one card.
 float* Inkling2::carried(int i) {
-    if (i >= kBlocks + 2) return ds_tap_ + (size_t) (i - kBlocks - 2) * rows_ * n_embd_;
+    if (i >= kBlocks + 2) return ds_tap_ ? ds_tap_ + (size_t) (i - kBlocks - 2) * buf_rows_ * n_embd_ : nullptr;
     return i < kBlocks ? bl_[i] : i == kBlocks ? bank_ : bank_out_;
 }
 
@@ -2458,6 +2477,16 @@ void Inkling2::load_card_rows(const uint8_t* src, int64_t from, int64_t count, i
     if (from < 0 || first < from || n < 0 || first + n > from + count || first + n > opt_.max_context)
         throw std::logic_error("load_rows: the rows are outside what was saved");
     cover(first + n);
+#if !defined(STRATA_GPU_METAL)
+    // The drafter's full layers' rows are not saved with a conversation: those of the rows brought back may be VRAM
+    // the expert cache had (cover() maps it again), whose bytes can read as NaN halves.  Zeros, as fresh VRAM had.
+    for (const DsLayer& L : ds_)
+        if (!L.swa && L.keys && L.vals && n > 0) {
+            const size_t cell = (size_t) n_kv_ * head_dim_ * sizeof(uint16_t);
+            for (uint16_t* c : {L.keys, L.vals})
+                ck(cudaMemsetAsync((uint8_t*) c + (size_t) first * cell, 0, (size_t) n * cell, cs(st_)), "load rows");
+        }
+#endif
     ck(cudaStreamSynchronize(cs(st_)), "load rows");
     const size_t row = kv_row();
     for (const Slot& s : slots_) {

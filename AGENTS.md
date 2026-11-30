@@ -78,8 +78,8 @@ the visible answer starts: use 2000 and up.
 ## Build, test, release
 
     ./setup.sh                                # normal engine: builds strata-fourgbvram for this card with CUDA
-    ./tools/build_dev.sh                      # dev engine: CUDA, sm_86 (detected), into build-131k / build-dev
-    ninja -C build-131k strata-fourgbvram     # incremental, with .venv/bin/ninja
+    ./tools/build_dev.sh                      # dev engine: CUDA, sm_86 (detected), into build-dev
+    ninja -C build-dev strata-fourgbvram      # incremental, with .venv/bin/ninja
     .venv/bin/python tools/make_fourgbvram_release.py OUT_DIR   # portable engine; needs a clean tree
     .venv/bin/python -m unittest discover -s tools -p "test_setup_*.py"   # setup tests, no GPU and no downloads
     .venv/bin/python tools/brand_names.py --check
@@ -134,8 +134,7 @@ None of this changes the engine, the configs or the numbers above.
 
 ## Donors
 
-`VecSzn/PolyStrata` (`upstream`) is the line the engine comes from; `Niko1221/Strata` (`strata-upstream`) moves faster
-and is the lab where ideas appear first; `jesdga95/basalt` is method only (Blackwell NVFP4, cannot build for `sm_86`).
+`VecSzn/PolyStrata` (upstream donor) is the line the engine comes from; `Niko1221/Strata` is the lab where ideas appear first; `jesdga95/basalt` is method only (Blackwell NVFP4, cannot build for `sm_86`). Our repo has `origin` (`RandoTeam/4gbVramStrata-Linux`) and `windows` (`RandoTeam/4gbVramStrata`).
 At the start of a session run `gh release list` for each, take **mechanisms rather than numbers**, and never present a
 donor's platform win (Linux, several cards, Blackwell, 128 GB) as ours. A candidate goes into `.local/ROADMAP.md` as
 one line — mechanism, expected effect, how it would be measured — before any code is written.
