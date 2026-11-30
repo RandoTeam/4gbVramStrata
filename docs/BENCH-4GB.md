@@ -111,6 +111,49 @@ used), against 784 at 32K. A **57,897-token** prompt reads at **634.3 tok/s** (9
 32K remains the daily window. The launcher is `run-clover-apex-i-nanoplus-64k.sh`, and its desktop shortcut opens the
 chat page in the browser.
 
+## Opt-in `--kv-policy hybrid` (2026-11-30): keeping long-context KV in VRAM on 4 GB
+
+All runs in this section were measured on the same laptop hardware (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, 6 CPU
+threads, 30 GB usable RAM, Ubuntu 26.04, CUDA 13.3) on a quiet machine, locally built binary
+`engine-fourgbvram/strata-fourgbvram` (SHA-256 `e1f1a1572e2290b0…`, commit `3d8f54df2`, tracking
+[PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.7` subset + topology-aware CPU pool). Default engine
+behavior (`--kv-policy host`) is unchanged; `--kv-policy hybrid` is strictly opt-in. Windows has not been re-measured
+since `v0.1.45-poly.10`.
+
+**Interleaved `HOST` vs `HYBRID` across the 32K context** (`chat` task through `serve/server.py`, `n = 2` interleaved
+rounds per model with `HOST ↔ HYBRID` order swapped between rounds, `temperature = 0`, `max_tokens = 128`,
+`--conversation-cache-mib 0`, shared `expert-profile.txt` copied per arm; ~1.9K uses `bench/speed/prompt.txt`, while
+4K / 16K / 31K use synthetic 3-needle archive prompts verifying `3/3` retrieval):
+
+| Model & Settings | Depth (tokens) | `HOST` Read | **`HOST` Write** | `HOST` KV (VRAM/RAM) | `HYBRID` Read | **`HYBRID` Write** | `HYBRID` KV (VRAM/RAM) | Speedup / Needles |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Clover-35B-A3B APEX-I-NANOPLUS** (`--max-context 32768 --tail-skip 6 --no-graphs --kv q8_0`, 897/10,240 experts `0.9 GiB`, auto floor `231 MiB`) | 1,904 | 497.6 tok/s | 36.8 tok/s | 44 / 0 MiB | 503.8 tok/s | **38.2 tok/s** | 44 / 0 MiB | 1.04× / — |
+| | 4,083 | 701.5 tok/s | 31.8 tok/s | 44 / 42 MiB | 703.2 tok/s | **35.8 tok/s** | **86 / 0 MiB** | 1.13× / 3/3 |
+| | 16,371 | 660.5 tok/s | 15.8 tok/s | 44 / 170 MiB | **883.2 tok/s** | **36.8 tok/s** | **214 / 0 MiB** | **2.33×** / 3/3 |
+| | 30,987 | 623.0 tok/s | **9.6 tok/s** | 44 / 296 MiB | **872.3 tok/s** | **32.8 tok/s** | **340 / 0 MiB** | **3.42×** / 3/3 |
+| **Inkling 2 Mini UD-Q3_K_XL** (`--max-context 32768 --attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8`, 334/3,072 experts `1.3 GiB`, auto floor `256 MiB`) | 1,981 | 202.6 tok/s | 21.1 tok/s | 96 / 0 MiB | 202.6 tok/s | **21.7 tok/s** | 96 / 0 MiB | 1.03× / — |
+| | 4,086 | 267.5 tok/s | 19.5 tok/s | 96 / 64 MiB | 267.8 tok/s | **20.1 tok/s** | **160 / 0 MiB** | 1.03× / 3/3 |
+| | 16,373–16,374 | 298.4 tok/s | 9.4 tok/s | 96 / 256 MiB | **312.8 tok/s** | **18.1 tok/s** | **352 / 0 MiB** | **1.93×** / 3/3 |
+| | 30,989–30,990 | 274.1 tok/s | **5.6 tok/s** | 96 / 448 MiB | **297.8 tok/s** | **16.3 tok/s** | **544 / 0 MiB** | **2.91×** / 3/3 |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** (`--max-context 32768 --draft-model` MTP-Q8_0, default `fp16` KV, 162/3,840 experts `0.5 GiB`, auto floor `129 MiB`) | 1,921 | 416.8 tok/s | 35.1 tok/s *(39.5 cold / 30.8)* | 80 / 0 MiB | 416.6 tok/s | 29.1 tok/s | 80 / 0 MiB | 0.83× / — |
+| | 4,084 | 611.5 tok/s | 25.0 tok/s *(26.7 / 23.3)* | 80 / 80 MiB | 600.5 tok/s | 22.8 tok/s | **160 / 0 MiB** | 0.91× / 3/3 |
+| | 16,372 | 431.9 tok/s | 8.4 tok/s | 80 / 320 MiB | **741.8 tok/s** | **21.6 tok/s** | **400 / 0 MiB** | **2.57×** / 3/3 |
+| | 30,988 | 254.6 tok/s | **5.2 tok/s** | 80 / 560 MiB | **491.3 tok/s** | **9.2 tok/s** | **456 / 184 MiB** | **1.77×** / 3/3 |
+
+**Dynamic reclaim, floor overflow, and isolated controls** (same binary `e1f1a1572e2290b0…`, `chat` task):
+
+- **Reclaim (`2K → 31K → 2K → 2K`, Clover `--kv-policy hybrid`, `n = 1`):** `44/0 MiB` (`31.2 tok/s`) → `340/0 MiB` at `30,987` tok (`867.9` read / `29.8` write, `3/3` needles) → `340/0 MiB` on first short turn (`32.7 tok/s`) → second consecutive short turn triggers `trim_kv()` (`the attention caches gave back 0.29 GiB...; the expert cache 1091 -> 1345 experts`), returning KV to `44/0 MiB`, VRAM hits from `60.4%` to `72.6%`, and decode to **`35.0 tok/s`**.
+- **Floor Overflow No-OOM (`Inkling 2 Mini`, `STRATA_KV_POLICY=hybrid STRATA_KV_VRAM_MIN_EXPERTS_MIB=1100`, `30,989` tok, `n = 1`):** `0` OOM, honored the `1,100 MiB` expert floor (`83.4%` VRAM hits), kept **`396 MiB` KV in VRAM / `148 MiB` in RAM**, `287.9` read / **`10.0` write tok/s**, `3/3` needles.
+- **Clover 64K scaling probe (`--max-context 65536 --kv q8_0`, `57,987`-tok 3-needle prompt, `n = 1`):**
+  - `HOST`: `567.4` read / **`5.2 tok/s` write** (`KV 44 / 594 MiB`, TTFT `102.26 s`, `3/3` needles).
+  - `HYBRID`: **`783.4` read (+38.1%) / `24.6 tok/s` write (`4.73×`)** (`KV 638 / 0 MiB` — 100% VRAM, TTFT `74.09 s`, `3/3` needles).
+  - `HYBRID + --prompt-batch 512`: `708.9` read / **`25.0 tok/s` write** (`KV 638 / 0 MiB`, `3/3` needles).
+- **Gemma 4 32K `--kv int8` + `--kv-policy hybrid` probe (`n = 1`, `162→219` initial experts, auto floor `175 MiB`):** at `16,372` tok `405.4` read / **`20.3` write** (`KV 220 / 0 MiB`, `3/3`); at `30,988` tok `235.2` read / **`18.9` write** (`KV 340 / 0 MiB`, **100% VRAM**, **2.05×** `HYBRID fp16` and **3.63×** `HOST fp16`, `3/3` needles; slower prefill reflects prompt `fp16` twin dequantization).
+- **Isolated `STRATA_FDEC_BLOCK=1` A/B on Clover (`HYBRID`, `n = 2` interleaved rounds):** `16K` `31.6` (`OFF`) vs `31.8` (`ON`); `31K` `30.8` (`OFF`) vs `31.9 tok/s` (`ON`), kept strictly opt-in (`default OFF`).
+- **22-prompt quality gate (`bench/quality/run.py --model local --repeat 2` under `STRATA_KV_POLICY=hybrid`):**
+  - **Clover APEX-I-NANOPLUS:** **`22 / 22`** (all prompts `2/2`).
+  - **Inkling 2 Mini UD-Q3_K_XL:** **`21 / 22`** (21 prompts `2/2` including `needle_3facts` 18K context; `tool_loop` `0/2` stopping after `read_file`/`grep`, matching prior baseline behavior).
+
 ## 4gbVramStrata v0.1.66 (2026-11-23): Inkling 2 Mini, Clover, Gemma 4 + [PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.2` & [Basalt](https://github.com/jesdga95/basalt) `#593`
 
 Eight-run `chat` measurements on the saved prompt (`bench/speed/prompt.txt`, `--max-context 32768`) recorded on the `4gbVramStrata v0.1.66` engine (`45a9f28d13f90494…`, `bench/speed/results/{clover,gemma4,inkling}-chat.json`):
