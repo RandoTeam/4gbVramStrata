@@ -117,33 +117,40 @@ cudaError_t gpu_mem_info(size_t* free_b, size_t* total_b) {
     const cudaError_t err = cudaMemGetInfo(free_b, total_b);
     if (err != cudaSuccess) return err;
 #if defined(_WIN32) && !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
-    // Under Windows WDDM, cudaMemGetInfo subtracts an OS shared-memory reserve (~350-450 MiB on a 4 GB card),
-    // and fill_expert_cache() then subtracts reserve_mib_ again. Query NVML physical free VRAM when available.
-    int dev = 0;
-    char pci[32] = {};
-    if (cudaGetDevice(&dev) == cudaSuccess &&
-        cudaDeviceGetPCIBusId(pci, (int) sizeof(pci), dev) == cudaSuccess) {
-        using InitFn = int (*)();
-        using ByBusFn = int (*)(const char*, void**);
-        using MemFn = int (*)(void*, void*);
-        struct NvmlMem {
-            unsigned long long total, free, used;
-        };
-        static const MemFn nvml_mem = []() -> MemFn {
-            HMODULE h = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (!h) return nullptr;
-            const auto init = (InitFn) (void*) GetProcAddress(h, "nvmlInit_v2");
-            if (!init || init() != 0) return nullptr;
-            return (MemFn) (void*) GetProcAddress(h, "nvmlDeviceGetMemoryInfo");
-        }();
-        static const ByBusFn nvml_bus = []() -> ByBusFn {
-            HMODULE h = GetModuleHandleW(L"nvml.dll");
-            return h ? (ByBusFn) (void*) GetProcAddress(h, "nvmlDeviceGetHandleByPciBusId_v2") : nullptr;
-        }();
-        void* hdev = nullptr;
-        NvmlMem mem{};
-        if (nvml_mem && nvml_bus && nvml_bus(pci, &hdev) == 0 && nvml_mem(hdev, &mem) == 0 && mem.free > 0) {
-            *free_b = std::min(*total_b, std::max(*free_b, (size_t) mem.free));
+    // Under Windows WDDM, cudaMemGetInfo respects WDDM's dedicated VRAM budget (~350-450 MiB below physical
+    // VRAM on a 4 GB card); exceeding it causes silent WDDM paging to system RAM instead of OOM. Keep
+    // cudaMemGetInfo by default, and allow STRATA_WIN_NVML_FREE=1 for opt-in NVML physical free queries.
+    static const bool use_nvml = [] {
+        const char* e = std::getenv("STRATA_WIN_NVML_FREE");
+        return e && e[0] == '1' && e[1] == '\0';
+    }();
+    if (use_nvml) {
+        int dev = 0;
+        char pci[32] = {};
+        if (cudaGetDevice(&dev) == cudaSuccess &&
+            cudaDeviceGetPCIBusId(pci, (int) sizeof(pci), dev) == cudaSuccess) {
+            using InitFn = int (*)();
+            using ByBusFn = int (*)(const char*, void**);
+            using MemFn = int (*)(void*, void*);
+            struct NvmlMem {
+                unsigned long long total, free, used;
+            };
+            static const MemFn nvml_mem = []() -> MemFn {
+                HMODULE h = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                if (!h) return nullptr;
+                const auto init = (InitFn) (void*) GetProcAddress(h, "nvmlInit_v2");
+                if (!init || init() != 0) return nullptr;
+                return (MemFn) (void*) GetProcAddress(h, "nvmlDeviceGetMemoryInfo");
+            }();
+            static const ByBusFn nvml_bus = []() -> ByBusFn {
+                HMODULE h = GetModuleHandleW(L"nvml.dll");
+                return h ? (ByBusFn) (void*) GetProcAddress(h, "nvmlDeviceGetHandleByPciBusId_v2") : nullptr;
+            }();
+            void* hdev = nullptr;
+            NvmlMem mem{};
+            if (nvml_mem && nvml_bus && nvml_bus(pci, &hdev) == 0 && nvml_mem(hdev, &mem) == 0 && mem.free > 0) {
+                *free_b = std::min(*total_b, std::max(*free_b, (size_t) mem.free));
+            }
         }
     }
 #endif

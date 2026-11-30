@@ -14,7 +14,7 @@ has one machine: an RTX 3050 Laptop, 4 GB, x86-64 Linux. Everything else is a co
 | **Linux x86-64** | CUDA 13 | ✅ `cuda13` job, 16m | ✅ **measured on this laptop** | ✅ |
 | **Linux x86-64** | CUDA 12 (Pascal/Volta) | ✅ `cuda12` job, 14m — *first ever on 2026-11-21* | ❌ no such card here | ❌ |
 | **Linux x86-64** | HIP (gfx1100, gfx1201) | ✅ `hip` job, 7m — *first ever* | ❌ no AMD card here | ❌ |
-| **Windows x86-64** | CUDA 13 | ❌ the CUDA kernel build needs a toolkit the images lack; ✅ the **host build** does: see the `windows` row below | ⚠️ measured before poly.10 | ✅ (prebuilt `.exe` per release) |
+| **Windows x86-64** | CUDA 13 | ✅ built via `.github/workflows/release-windows.yml` on `windows-2022` (CUDA 13.0.2 + MSVC, verified green on `v0.1.66`); ✅ the **host build** runs in `backends.yml` | ⚠️ measured before poly.10 | ✅ (prebuilt `.exe` per release) |
 | **Windows x86-64** | none (MSVC, host) | ✅ `windows` job, 2m55s — 40 targets built, **36 tests run, 4 skipped for a missing ISA** | ✅ this is real Windows CI since 2026-11-21 | — |
 | **Windows x86-64** | HIP | ❌ same reason | ❌ | ❌ |
 | **macOS arm64** | Metal | ✅ `metal` job on macos-26, 1m — *first ever* | ❌ no Mac here | ❌ |
@@ -42,12 +42,15 @@ They found three defects in their first hours, all real: a CUDA-only constant (`
 tree needing a llama.cpp checkout that a fresh clone does not carry. All three are fixed. Compiling still proves only
 compiling.
 
-## Windows CUDA: why CI cannot build it, in one paragraph
+## Windows CUDA: built in CI for release, host tests in `backends.yml`
 
-GitHub's `windows-2025` image has Visual Studio 2022 and no CUDA toolkit (checked in its own published
-`Windows2025-Readme.md`: no NVIDIA entry). Unlike Ubuntu, there is no container that supplies MSVC + `nvcc` on Windows
-the way `nvidia/cuda` does on Linux, so **the CUDA kernel build for Windows stays the maintainer's PC** - that is the
-one thing this project cannot delegate to CI.
+GitHub's default `windows-2025` image has Visual Studio 2022 and no preinstalled CUDA toolkit, so `backends.yml`'s
+`windows` job configures with MSVC and `STRATA_ENABLE_CUDA=OFF` (`STRATA_BUILD_TESTS=ON
+STRATA_BUILD_CONVERSATION_TESTS=ON`), builds all 40 host test executables, and runs them (36 pass, 4 skip for a
+missing AVX-512 ISA, 0 fail). For releases, `.github/workflows/release-windows.yml` installs CUDA Toolkit 13.0.2 on
+`windows-2022` via `Jimver/cuda-toolkit` + `ilammy/msvc-dev-cmd` + `ccache` and builds `strata-fourgbvram-windows-x64-*.zip`
+and `4gbVramStrata-v*-windows-x64.zip` (verified green on `v0.1.66`). A compile in CI still proves compiling, not a
+hardware run — **Windows decode speed remains unmeasured since `v0.1.45-poly.10`**.
 
 **Everything else about Windows IS in CI**, and it is not a compromise but the same shape Strata's own `check.yml` uses
 for its Windows matrix: the `windows` job configures with MSVC and `STRATA_ENABLE_CUDA=OFF`
@@ -110,9 +113,10 @@ engine, and this project should not pretend otherwise.
 
 ## The next steps this page implies, in order of value
 
-1. **A Windows CUDA build that CI can trust** - honestly: not possible on hosted runners. The alternative is a
-   self-hosted Windows runner, which is a machine this project does not have. Until then the Windows row stays
-   "shipped, not re-measured" and says so.
+1. **A Windows CUDA build in CI** - `.github/workflows/release-windows.yml` now builds Windows x64 CUDA 13 release
+   zips on `windows-2022` (`Jimver/cuda-toolkit` 13.0.2 + `ilammy/msvc-dev-cmd` + `ccache`, verified green on
+   `v0.1.66`). Until re-measured on hardware (or a self-hosted GPU runner), the Windows row stays "shipped, not
+   re-measured since poly.10" and says so.
 2. ~~**The aarch64 patch**~~ - **done on 2026-11-21**: the job compiles the whole engine for arm64 in 5m50s, which is
    still not "runs". Next would be a distribution that ships it, and that needs an ARM machine to start a model on.
 3. **A 6 GB or AMD card in the loop** would let HIP and the 6 GB row leave the estimate column. That is hardware, not

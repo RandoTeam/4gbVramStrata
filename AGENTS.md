@@ -1,10 +1,10 @@
 # AGENTS.md — how to work in this repository
 
 **`RandoTeam/4gbVramStrata`**, public, a fork of [Strata](https://github.com/Niko1221/Strata). It runs large
-mixture-of-experts models on a 4 GB laptop. The shipped binary is **`4gbVramStrata v0.1.66`** (tracking
-[PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.2` plus [Basalt](https://github.com/jesdga95/basalt)
-`#593` doorbell / low-overhead sync mechanisms), built for CUDA 13 (`sm_75`–`sm_120`). The plan is `.local/ROADMAP.md`
-(git-ignored, never published); this file is the contract.
+mixture-of-experts models on a 4 GB laptop. The shipped binary is **`4gbVramStrata v0.1.66`** (currently tracking
+[PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.7` subset + [Basalt](https://github.com/jesdga95/basalt)
+`#593` doorbell / low-overhead sync + topology-aware CPU pool + opt-in `--kv-policy hybrid`), built for CUDA 13
+(`sm_75`–`sm_120`). The plan is `.local/ROADMAP.md` (git-ignored, never published); this file is the contract.
 
 ## The machine, and the models this fork is about
 
@@ -23,7 +23,7 @@ rather than implying parity.
 | --- | ---: | ---: | ---: | --- |
 | Clover-35B-A3B-Preview APEX-I-NANOPLUS | 12.6 GB | **39.2** Linux (`v0.1.66`) · 43.2 `poly.10` · 38.1 Win | 542 Linux / 449 Win tokens/s | `--tail-skip 6 --no-graphs`, `--kv q8_0` on cards of 6 GB or less |
 | Gemma 4 26B-A4B QAT-UD-Q4_K_XL | 14.7 GB | **31.3** Linux (`v0.1.66`) · 39.0 `poly.10` | 471 (`v0.1.66`) / 524 tokens/s | `--max-context 32768 --draft-model`, no `--no-graphs` |
-| Inkling 2 Mini UD-Q4_K_XL | 17 GB | **24.1** Linux (`v0.1.66`) · 25.1 `v0.2.19-poly.1` | 214 tokens/s | `--attn-requant q5_0 --loop-bf16 --tail-skip 4 --kv fp8` |
+| Inkling 2 Mini UD-Q4_K_XL | 17 GB | **24.1** Linux (`v0.1.66`) · 25.1 `v0.2.19-poly.1` | 214 tokens/s | `--attn-requant q5_k` (was `q5_0` in `v0.1.66`) `--loop-bf16 --tail-skip 4 --kv fp8` |
 | Flint 40B-A2.5B UD-Q3_K_XL | 17.2 GB | **21.9** Windows (history) | 331 tokens/s | `--prompt-batch 512 --expert-swaps 32 --no-graphs` |
 
 Windows numbers measured 2026-11-03 on the saved prompt `bench/speed/prompt.txt` (about 1,900 tokens, a question at the

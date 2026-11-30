@@ -1833,11 +1833,11 @@ int main(int argc, char** argv) {
     }
     if (const char* e = std::getenv("STRATA_KV_VRAM_MIN_EXPERTS_MIB"); e && *e) {
         char* end = nullptr;
-        const long v = std::strtol(e, &end, 10);
+        const long long v = std::strtoll(e, &end, 10);
         if (end == e || *end != '\0')
             std::fprintf(stderr, "strata-fourgbvram: ignoring invalid STRATA_KV_VRAM_MIN_EXPERTS_MIB=%s\n", e);
         else
-            o.kv_min_experts_mib = v < 0 ? -1 : (v > 2147483647L ? 2147483647 : (int) v);
+            o.kv_min_experts_mib = v < 0 ? -1 : (v > 2147483647LL ? 2147483647 : (int) v);
     }
     CacheFlags cache;
     Sampling s;
@@ -1890,12 +1890,12 @@ int main(int argc, char** argv) {
         } else if (a == "--kv-vram-min-experts-mib") {
             const char* v = val();
             char* end = nullptr;
-            const long mib = std::strtol(v, &end, 10);
+            const long long mib = std::strtoll(v, &end, 10);
             if (!*v || end == v || *end != '\0') {
                 std::fprintf(stderr, "strata-fourgbvram: --kv-vram-min-experts-mib %s: expected an integer\n", v);
                 return 2;
             }
-            o.kv_min_experts_mib = mib < 0 ? -1 : (mib > 2147483647L ? 2147483647 : (int) mib);
+            o.kv_min_experts_mib = mib < 0 ? -1 : (mib > 2147483647LL ? 2147483647 : (int) mib);
         }
         else if (a == "--kv") {
             const std::string fmt = val();

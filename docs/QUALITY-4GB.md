@@ -68,6 +68,15 @@ It folded the read into the grep, which is a legitimate plan for a human and not
 for. Clover, on the same gate, emits all three. This is the fourth family to lose a prompt here and the first whose
 failure is a planning choice rather than an instruction it could not follow.
 
+### Opt-in `--kv-policy hybrid`, 2026-11-30: Clover and Inkling 2 Mini
+
+Measured on the locally compiled binary (`e1f1a1572e2290b0…`, commit `3d8f54df2`) with `STRATA_KV_POLICY=hybrid`, `bench/quality/run.py --model local --repeat 2`:
+
+| Model | Config | Gate score | Notes |
+| --- | --- | ---: | --- |
+| **Clover-35B-A3B APEX-I-NANOPLUS** | `--kv q8_0 --tail-skip 6 --no-graphs --kv-policy hybrid` | **22 / 22** | Every prompt 2/2 |
+| **Inkling 2 Mini UD-Q3_K_XL** | `--attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8 --kv-policy hybrid` | **21 / 22** | 21 prompts 2/2 including `needle_3facts` (~18K context); `tool_loop` 0/2 stopping after `read_file`/`grep` |
+
 ### `4gbVramStrata v0.1.66` engine, 2026-11-23: Clover and Gemma 4
 
 Measured on `4gbVramStrata v0.1.66` (`45a9f28d13f90494…`, two attempts per prompt, saved in `bench/quality/results/`):

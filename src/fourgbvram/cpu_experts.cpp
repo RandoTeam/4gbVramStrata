@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <numeric>
 #include <utility>
@@ -447,16 +448,20 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     // less than doing it after all of them.
     uint8_t* hqp = hq.data();
     const ActFn hq_from = td.act;
-    static thread_local std::vector<std::atomic<int>> left_of;
-    static thread_local std::vector<std::atomic<uint8_t>> ready_of;
-    if (left_of.size() < (size_t) n_run) left_of = std::vector<std::atomic<int>>((size_t) n_run);
-    if (ready_of.size() < (size_t) n_run) ready_of = std::vector<std::atomic<uint8_t>>((size_t) n_run);
+    static thread_local std::unique_ptr<std::atomic<int>[]> left_of;
+    static thread_local std::unique_ptr<std::atomic<uint8_t>[]> ready_of;
+    static thread_local size_t left_cap = 0;
+    if (left_cap < (size_t) n_run) {
+        left_of = std::make_unique<std::atomic<int>[]>((size_t) n_run);
+        ready_of = std::make_unique<std::atomic<uint8_t>[]>((size_t) n_run);
+        left_cap = (size_t) n_run;
+    }
     for (int u = 0; u < n_run; ++u) {
         left_of[(size_t) u].store(gu_tasks, std::memory_order_relaxed);
         ready_of[(size_t) u].store(0, std::memory_order_relaxed);
     }
-    std::atomic<int>* leftp = left_of.data();
-    std::atomic<uint8_t>* readyp = ready_of.data();
+    std::atomic<int>* leftp = left_of.get();
+    std::atomic<uint8_t>* readyp = ready_of.get();
     const int gu_total = n_run * gu_tasks;
     const int d_tasks = (n_embd + kRowsPerDownTask - 1) / kRowsPerDownTask;
     const int first = meanwhile ? 1 : 0;   // task 0, so it is taken at once
