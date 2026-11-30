@@ -158,8 +158,8 @@ static long long alt_and_rows_kernels_bits() {
             const size_t rb = sq::row_bytes(t, n), ab = sq::row_bytes((int) ti->act, n);
             std::vector<uint8_t> w((size_t) rows * rb);
             fill_test_blocks(ti, w, rng);
-            std::vector<uint8_t> acts((size_t) 7 * ab);
-            for (int m = 0; m < 7; ++m) {
+            std::vector<uint8_t> acts((size_t) 9 * ab);
+            for (int m = 0; m < 9; ++m) {
                 std::vector<uint8_t> a(ab);
                 fill_test_act(ti, ak, n, m % 5, a, rng);
                 std::memcpy(acts.data() + (size_t) m * ab, a.data(), ab);
@@ -176,12 +176,12 @@ static long long alt_and_rows_kernels_bits() {
                 CHECK(differ == 0, "%s (%s) n=%d: %lld of %d dots differ from %s", primary->name, ti->name, n, differ, rows, alt->name);
             }
             if (dots != nullptr) {
-                const void* aptrs[7];
-                for (int k = 0; k < 7; ++k) aptrs[k] = acts.data() + (size_t) k * ab;
-                for (const int m : {2, 3, 4, 7}) {
+                const void* aptrs[9];
+                for (int k = 0; k < 9; ++k) aptrs[k] = acts.data() + (size_t) k * ab;
+                for (const int m : {1, 2, 3, 4, 5, 6, 7, 8, 9}) {
                     long long differ = 0;
                     for (int r = 0; r < rows; ++r) {
-                        float got[7] = {};
+                        float got[9] = {};
                         dots(n, m, got, w.data() + (size_t) r * rb, aptrs);
                         for (int k = 0; k < m; ++k) {
                             float ref = 0;
