@@ -65,6 +65,20 @@ void attend_int8_mixed(const float*, KvInt8, KvInt8, const uint16_t*, int64_t, i
 void dequant_int8_to_f16(const int8_t*, const uint16_t*, uint16_t*, int64_t, void*) {
     unported("int8 attention cache (--kv int8 / int8k, Gemma 4)");
 }
+void wht256_rows(float*, int, void*) { unported("k8v5 attention cache (--kv k8v5)"); }
+void store_q5_1(const float*, void*, int, int, int64_t, int, void*) {
+    unported("k8v5 attention cache (--kv k8v5)");
+}
+void store_q5_1_at(const float*, void*, int, int, int, const long long*, int, void*) {
+    unported("k8v5 attention cache (--kv k8v5)");
+}
+void dequant_q5_1_to_f16(const void*, uint16_t*, int64_t, void*) {
+    unported("k8v5 attention cache (--kv k8v5)");
+}
+void attend_k8v5(const float*, KvInt8, KvInt8, const void*, int64_t, int, float*, int, float*, int, int, int, float,
+                 void*, int, int, bool, const long long*, int) {
+    unported("k8v5 attention cache (--kv k8v5)");
+}
 
 void conv4_block_silu(const float*, const float*, const float*, const float*, float*, int, int, void*) {
     unported("block guesses (Clover)");
