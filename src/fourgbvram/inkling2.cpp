@@ -582,6 +582,7 @@ void Inkling2::guess_block(int32_t token) {
 #endif
     const int nb = (int) std::min<int64_t>({(int64_t) cap, (int64_t) opt_.window, opt_.max_context - pos_});
     if (!ds_file_ || nb < 2 || pos_ < 1) return;
+    cover(pos_ + nb);
     input(token, pos_, h_ds_row_);
     for (int t = 0; t < kDsRows; ++t) h_ds_at_[2 * t] = pos_ + t;
     h_ds_at_[2 * kDsRows] = token;
@@ -2324,7 +2325,8 @@ void Inkling2::slots_moved() {
     for (int il = 0; il < n_layer_; ++il)
         if (layers_[(size_t) il].moe) cached_bias(layers_[(size_t) il], il, b.data() + (size_t) il * ne);
     if (!cache_b_) cache_b_ = (float*) dmalloc(b.size() * sizeof(float), "scratch");
-    ck(cudaMemcpy(cache_b_, b.data(), b.size() * sizeof(float), cudaMemcpyHostToDevice), "cache bias");
+    h2d(cache_b_, b.data(), b.size() * sizeof(float));
+    ck(cudaStreamSynchronize(cs(st_)), "cache bias");
 }
 
 void Inkling2::route_by(const float* logits, const float* bias, int* ids, float* w, float* probs) const {

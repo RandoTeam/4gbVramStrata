@@ -1733,12 +1733,35 @@ void Engine::cover(int64_t end) {
         ~ResetKvReserve() { r = 0; }
     } reset_kv_reserve{kv_device_reserve_};
     const bool hybrid_kv = exp_ && vmm_ && kHostKvFallback && opt_.kv_policy == KvPolicy::kHybrid;
-    if (exp_ && pool_on_) {
-        // What the rows need beyond what the pool holds comes out of the expert cache, which gives its pieces to the
-        // pool (shrink_cache()); nothing is asked of the card.  With the cache gone and the pool still short, the
-        // maps below throw: the context does not fit the VRAM this engine has.
-        if (more > vpool_bytes()) shrink_cache(more - vpool_bytes());
-    } else if (exp_ && (!vmm_ || !kHostKvFallback)) {
+    if (pool_on_) {
+        // Between a multi-call prompt's pieces (around pictures, past max_read(), or after a batch yield), carry_map_
+        // and a widened stage_map_ still hold VRAM lent by the pool until end_read(). Reclaim dead carry_map_ before
+        // evicting live experts from arena_, then shrink arena_, then narrow stage_map_ if the pool is still short.
+        // Keep the remaining *_cut_ so end_read() refills the expert cache once the prompt finishes.
+        if (more > vpool_bytes() && carry_lent_) {
+            if (up_) ck(cudaStreamSynchronize(cs(up_)), "a read's rows");
+            ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
+            const size_t before = vpool_bytes();
+            vmm_unmap(carry_map_, 0);
+            carry_lent_ = false;
+            const size_t freed = vpool_bytes() > before ? vpool_bytes() - before : 0;
+            const size_t used = more > before ? std::min(more - before, freed) : 0;
+            carry_cut_ -= std::min(carry_cut_, used);
+        }
+        if (exp_ && more > vpool_bytes()) shrink_cache(more - vpool_bytes());
+        if (more > vpool_bytes() && stage_lent_) {
+            if (up_) ck(cudaStreamSynchronize(cs(up_)), "the expert staging buffer");
+            ck(cudaStreamSynchronize(cs(st_)), "the expert staging buffer");
+            const size_t before = vpool_bytes();
+            vmm_unmap(stage_map_, stage_narrow_ + 256 + kTail);
+            stage_bytes_ = stage_narrow_;
+            staged_il_ = -1;
+            stage_lent_ = false;
+            const size_t freed = vpool_bytes() > before ? vpool_bytes() - before : 0;
+            const size_t used = more > before ? std::min(more - before, freed) : 0;
+            stage_cut_ -= std::min(stage_cut_, used);
+        }
+    } else if ((!vmm_ || !kHostKvFallback) && (exp_ || carry_lent_ || stage_lent_)) {
         // Without the pool but with VMM **and a host location to map into**, vmm_map() gives the attention caches host
         // memory when the card is short: the expert cache keeps its VRAM and the context grows into RAM (the 4 GB path).
         // Where that fallback does not exist - HIP, see kHostKvFallback - the cache is shrunk before the maps instead,
@@ -1746,13 +1769,44 @@ void Engine::cover(int64_t end) {
         size_t free_b = 0, total_b = 0;
         ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
         const size_t quarter = (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
+        if (carry_lent_ && (held + more > budget_ || free_b < more + quarter)) {
+            if (up_) ck(cudaStreamSynchronize(cs(up_)), "a read's rows");
+            ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
+            vmm_unmap(carry_map_, 0);
+            carry_lent_ = false;
+            budget_ += carry_cut_;
+            carry_cut_ -= std::min(carry_cut_, more);
+            ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
+        }
         size_t cut = held + more > budget_ ? held + more - budget_ : 0;
         if (free_b < more + quarter) cut = std::max(cut, more + quarter - free_b);
-        if (cut) shrink_cache(cut);
+        if (exp_ && cut) shrink_cache(cut);
+        if (stage_lent_) {
+            ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
+            if (free_b < more + quarter) {
+                if (up_) ck(cudaStreamSynchronize(cs(up_)), "the expert staging buffer");
+                ck(cudaStreamSynchronize(cs(st_)), "the expert staging buffer");
+                vmm_unmap(stage_map_, stage_narrow_ + 256 + kTail);
+                stage_bytes_ = stage_narrow_;
+                staged_il_ = -1;
+                stage_lent_ = false;
+                budget_ += stage_cut_;
+                stage_cut_ -= std::min(stage_cut_, more);
+            }
+        }
     } else if (hybrid_kv) {
         size_t free_b = 0, total_b = 0;
         ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
         const size_t kv_reserve = std::max<size_t>((size_t(std::max(reserve_mib_, 0)) << 20) / 4, size_t(64) << 20);
+        if (carry_lent_ && free_b < more + kv_reserve) {
+            if (up_) ck(cudaStreamSynchronize(cs(up_)), "a read's rows");
+            ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
+            vmm_unmap(carry_map_, 0);
+            carry_lent_ = false;
+            budget_ += carry_cut_;
+            carry_cut_ -= std::min(carry_cut_, more);
+            ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
+        }
         const size_t floor_b = kv_expert_floor_bytes(arena_initial_, opt_.kv_min_experts_mib);
         std::vector<size_t> piece_sizes;
         piece_sizes.reserve(arena_.pieces.size());
@@ -2861,12 +2915,11 @@ void Engine::widen_stage() {
     ck(gpu_mem_info(&free_b, &total_b), "cudaMemGetInfo");
     if (pool_on_) free_b = vpool_bytes();   // what the card has is the pool's
     const size_t quarter = pool_on_ ? 0 : (size_t(std::max(reserve_mib_, 0)) << 20) / 4;
-    stage_cut_ = 0;
     if (exp_ && free_b < want + quarter) {
         const size_t had = arena_.mapped;
         shrink_cache(want + quarter - free_b);
         held_is_budget();
-        stage_cut_ = had - arena_.mapped;
+        stage_cut_ += had - arena_.mapped;
     }
     stage_lent_ = true;   // narrow_stage() gives back what was cut even if the map below fails
     try {
@@ -2882,13 +2935,15 @@ void Engine::widen_stage() {
 // The read is done: the staging buffer goes back to stage_narrow_, and the expert cache takes back what it gave
 // up for it, the most used experts it lacks.
 void Engine::narrow_stage() {
-    if (!stage_lent_) return;
-    if (up_) ck(cudaStreamSynchronize(cs(up_)), "the expert staging buffer");
-    ck(cudaStreamSynchronize(cs(st_)), "the expert staging buffer");
-    vmm_unmap(stage_map_, stage_narrow_ + 256 + kTail);
-    stage_bytes_ = stage_narrow_;
-    staged_il_ = -1;
-    stage_lent_ = false;
+    if (!stage_lent_ && stage_cut_ == 0) return;
+    if (stage_lent_) {
+        if (up_) ck(cudaStreamSynchronize(cs(up_)), "the expert staging buffer");
+        ck(cudaStreamSynchronize(cs(st_)), "the expert staging buffer");
+        vmm_unmap(stage_map_, stage_narrow_ + 256 + kTail);
+        stage_bytes_ = stage_narrow_;
+        staged_il_ = -1;
+        stage_lent_ = false;
+    }
     if (exp_ && stage_cut_ > 0) grow_cache(stage_cut_, true);
     stage_cut_ = 0;
 }
@@ -3152,7 +3207,9 @@ void Engine::follow(int written) {
         bell_counts_ = false;
         const size_t count = layers_.size() * ne;
         h_use_.resize(count);
-        ck(cudaMemcpy(h_use_.data(), d_use_, count * sizeof(int32_t), cudaMemcpyDeviceToHost), "expert uses");
+        ck(cudaMemcpyAsync(h_use_.data(), d_use_, count * sizeof(int32_t), cudaMemcpyDeviceToHost, cs(st_)),
+           "expert uses");
+        ck(cudaStreamSynchronize(cs(st_)), "expert uses");
         ck(cudaMemsetAsync(d_use_, 0, count * sizeof(int32_t), cs(st_)), "expert uses");
         for (size_t i = 0; i < count; ++i) {
             if (!h_use_[i]) continue;
@@ -4127,7 +4184,7 @@ void Engine::alloc() {
         d_fetch_ = (FarFetch*) dmalloc((size_t) card_rows() * sizeof(FarFetch), "scratch");
         d_nfetch_ = (int*) dmalloc(sizeof(int), "scratch");
         d_use_ = (int32_t*) dmalloc(layers_.size() * (size_t) n_expert_ * sizeof(int32_t), "scratch");
-        ck(cudaMemset(d_use_, 0, layers_.size() * (size_t) n_expert_ * sizeof(int32_t)), "expert uses");
+        zero_vram(d_use_, layers_.size() * (size_t) n_expert_ * sizeof(int32_t));
 #if !defined(STRATA_USE_HIP)
         // the doorbell (bell_on()): every layer's experts by picks on the card, or none of them; STRATA_FOURGBVRAM_BELL=0: none
         const char* bell_env = std::getenv("STRATA_FOURGBVRAM_BELL");
@@ -4144,7 +4201,7 @@ void Engine::alloc() {
             h_bell_ = (ExpertBell*) hmalloc(sizeof(ExpertBell), "pinned memory");
             std::memset((void*) h_bell_, 0, sizeof(ExpertBell));
             d_bell_seq_ = (uint32_t*) dmalloc(4 * sizeof(uint32_t), "scratch");
-            ck(cudaMemset(d_bell_seq_, 0, 4 * sizeof(uint32_t)), "the doorbell");
+            zero_vram(d_bell_seq_, 4 * sizeof(uint32_t));
             cudaEvent_t ev = nullptr;
             ck(cudaEventCreateWithFlags(&ev, cudaEventDisableTiming), "cudaEventCreate");
             ev_bell_ = ev;
@@ -4166,7 +4223,8 @@ void Engine::alloc() {
         h_ex_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
         std::vector<int32_t> ramp(ids);
         std::iota(ramp.begin(), ramp.end(), 0);
-        ck(cudaMemcpy(iota_, ramp.data(), ids * sizeof(int32_t), cudaMemcpyHostToDevice), "scratch");
+        h2d(iota_, ramp.data(), ids * sizeof(int32_t));
+        ck(cudaStreamSynchronize(cs(st_)), "scratch");
         // the next MoE layer's router on a layer's input (moe_router()), for vram_ahead() or pool_ahead(): here, so
         // that the expert cache is sized without it
         const size_t part = 16 * (size_t) n_expert_;
@@ -4368,7 +4426,8 @@ void Engine::load_state(const uint8_t* src, int64_t pos) {
     if (pos < 0 || pos > opt_.max_context) throw std::logic_error("load_state: the position is outside the context");
     OnCard here(device_, split_);
     ck(cudaStreamSynchronize(cs(st_)), "load state");
-    ck(cudaMemcpy(state_, src, state_n_ * sizeof(float), cudaMemcpyHostToDevice), "load state");
+    h2d(state_, src, state_n_ * sizeof(float));
+    ck(cudaStreamSynchronize(cs(st_)), "load state");
     load_extra(src + state_n_ * sizeof(float), pos);
     pos_ = pos;
     ahead_pos_ = -1;
@@ -4573,8 +4632,10 @@ void Engine::trim() {
     if (h_bell_ && n_swap_ == 0 && d_use_) {   // the doorbell's picks into the profile, which follow() does with swaps
         const size_t count = layers_.size() * (size_t) n_expert_;
         h_use_.resize(count);
-        ck(cudaMemcpy(h_use_.data(), d_use_, count * sizeof(int32_t), cudaMemcpyDeviceToHost), "expert uses");
-        ck(cudaMemset(d_use_, 0, count * sizeof(int32_t)), "expert uses");
+        ck(cudaMemcpyAsync(h_use_.data(), d_use_, count * sizeof(int32_t), cudaMemcpyDeviceToHost, cs(st_)),
+           "expert uses");
+        ck(cudaMemsetAsync(d_use_, 0, count * sizeof(int32_t), cs(st_)), "expert uses");
+        ck(cudaStreamSynchronize(cs(st_)), "expert uses");
         for (size_t i = 0; i < count; ++i) use_[i] += h_use_[i];
     }
 #endif
@@ -5811,11 +5872,9 @@ bool Engine::card_moe(int n) {
                 }
             }
         }
-        ck(cudaMemcpy(d_slots_, h_slots_.data(), h_slots_.size() * sizeof(void*), cudaMemcpyHostToDevice),
-           "expert slots");
-        if (mirrored)
-            ck(cudaMemcpy(d_far_, h_far_.data(), h_far_.size() * sizeof(void*), cudaMemcpyHostToDevice),
-               "expert slots");
+        h2d(d_slots_, h_slots_.data(), h_slots_.size() * sizeof(void*));
+        if (mirrored) h2d(d_far_, h_far_.data(), h_far_.size() * sizeof(void*));
+        ck(cudaStreamSynchronize(cs(st_)), "expert slots");
         slots_moved();
 #if defined(STRATA_GPU_METAL)
         ck(gpu::metal::register_indirect(d_slots_, h_slots_.data(), h_slots_.size()), "expert dependencies");
@@ -6426,8 +6485,9 @@ void Engine::build_mirror() {
         const int groups = (int) fetch.size() / kPicks;
         if (fits && !cf && !prior_.empty() && groups >= 2) {
             // each group of kPicks timed on its own, after one that wakes the bus; the median
-            ck(cudaMemcpy(d_fetch_, fetch.data(), fetch.size() * sizeof(fetch[0]), cudaMemcpyHostToDevice), "far copy");
-            ck(cudaMemcpy(d_nfetch_, &kPicks, sizeof(int), cudaMemcpyHostToDevice), "far copy");
+            h2d(d_fetch_, fetch.data(), fetch.size() * sizeof(fetch[0]));
+            h2d(d_nfetch_, &kPicks, sizeof(int));
+            ck(cudaStreamSynchronize(cs(st_)), "far copy");
             std::vector<cudaEvent_t> ev((size_t) groups);
             for (cudaEvent_t& e : ev) ck(cudaEventCreate(&e), "cudaEventCreate");
             far_pull(d_fetch_, d_nfetch_, kPicks, bytes, st_);
@@ -8695,11 +8755,13 @@ float* Engine::carry_take(size_t bytes, size_t most) {
 }
 
 void Engine::carry_give() {
-    if (!carry_lent_) return;
-    if (up_) ck(cudaStreamSynchronize(cs(up_)), "a read's rows");
-    ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
-    vmm_unmap(carry_map_, 0);
-    carry_lent_ = false;
+    if (!carry_lent_ && carry_cut_ == 0) return;
+    if (carry_lent_) {
+        if (up_) ck(cudaStreamSynchronize(cs(up_)), "a read's rows");
+        ck(cudaStreamSynchronize(cs(st_)), "a read's rows");
+        vmm_unmap(carry_map_, 0);
+        carry_lent_ = false;
+    }
     if (exp_ && carry_cut_ > 0) grow_cache(carry_cut_, true);
     carry_cut_ = 0;
 }

@@ -222,7 +222,12 @@ class KvFormats(unittest.TestCase):
 
     def test_the_command_line_takes_fp8(self):
         text = Path(setup.__file__).read_text(encoding="utf-8")
-        self.assertIn('choices=["int8", "q4_0", "k8v4", "fp16", "q8_0", "int8k", "fp8"]', text)
+        self.assertIn('choices=["int8", "q4_0", "k8v4", "fp16", "q8_0", "int8k", "fp8", "k8v5"]', text)
+
+    def test_k8v5_kv_format_and_card_guard(self):
+        self.assertIn("gemma4", setup.FOURGBVRAM_KV["k8v5"])
+        self.assertTrue(setup.fourgbvram_kv_card("k8v5", {"arch": "86"}, False))
+        self.assertFalse(setup.fourgbvram_kv_card("k8v5", {"arch": "gfx1201"}, True))
 
 
 if __name__ == "__main__":
