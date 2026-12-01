@@ -7209,8 +7209,7 @@ void Engine::run(const int32_t* tokens, int n) {
     // when the rows outgrow what it was sized for (head_key()).  A prompt's few tokens are not a window: they
     // leave no snapshots of the recurrent state, so their launches are others.
     // (never with the scratch in a prompt batch's layout: the recordings hold the few tokens' buffers)
-    bool replay = opt_.graphs && n <= opt_.window && (windowed_ || block_pass_ || n == 1) && !opt_.dump &&
-                  !prompt_scratch_;
+    bool replay = opt_.graphs && n <= opt_.window && !opt_.dump && !prompt_scratch_;
     for (int t = 0; t < n && replay; ++t) replay = !image_at(pos_ + t);
     const auto replayed = [&](std::vector<void*>& made, size_t key, auto&& work) {
         if (made.size() <= key) made.resize(key + 1, nullptr);
@@ -7227,9 +7226,9 @@ void Engine::run(const int32_t* tokens, int n) {
     }
     // A layer's launches around its routed experts.  up(): to its router's copy, with the shared expert behind it.
     // tail(): what the layer does with the experts' sum.  `rec` numbers the recording of m tokens' launches: a
-    // call's tokens together are [0, window) by their number, and a half of a window comes after those, by the
-    // window's tokens and which half it is.  Which tokens leave their state is the window's, so its halves' too.
-    const size_t wn = (size_t) opt_.window, recs = 3 * wn + (size_t) opt_.batch + 1;   // step()'s rows after
+    // call's tokens together are [0, window) by their number, a half of a window comes after those, step()'s rows
+    // up to 3 * wn + batch, and plain non-windowed eval(n > 1) after those at 3 * wn + batch + 1.
+    const size_t wn = (size_t) opt_.window, recs = 4 * wn + (size_t) opt_.batch + 1;
     // A window's tokens together, where a token alone is routed on the card (the doorbell): moe() takes the card's
     // picks for them, as step() does for its rows, so each token gets the weights and experts it gets alone.
     const bool halves = n > 1 && windowed_ && !card_routes() && halves_;
@@ -7372,7 +7371,7 @@ void Engine::run(const int32_t* tokens, int n) {
     // A block of guesses is recorded whole or not at all: a layer's own recordings are a window's, of other kernels.
     if (block_pass_ && !whole) replay = false;
     if (whole) {
-        std::vector<int> key{block_pass_ ? -n : n, bell_ ? 1 : 0};
+        std::vector<int> key{block_pass_ ? -n : n, bell_ ? 1 : 0, windowed_ ? 1 : 0, snap_bits_ ? 1 : 0};
         for (int il = lo_; il < hi_; ++il) key.push_back(head_key(il, n));
         // Two recordings where the family asks for it: the card starts on the first few layers while this thread
         // still hands it the rest (a launch takes this thread about 0.1 us a kernel).
@@ -7461,13 +7460,15 @@ void Engine::run(const int32_t* tokens, int n) {
         if (bell_) bell_serve();
         return;
     }
+    const size_t plain_rec =
+        (!windowed_ && !block_pass_ && n > 1) ? (3 * wn + (size_t) opt_.batch + 1 + (size_t) n - 1) : (size_t) n - 1;
     for (int il = lo_; il < hi_; il = next_layer(il)) {
         Layer& L = layers_[(size_t) il];
-        up(il, n, (size_t) n - 1);
+        up(il, n, plain_rec);
         if (!L.moe) continue;
         if (batched(L, n)) {
             moe_rows(L, il, n);
-        } else if (!on_card(il, n, (size_t) n - 1)) {
+        } else if (!on_card(il, n, plain_rec)) {
             struct Picks {
                 const int32_t*& ids;
                 ~Picks() { ids = nullptr; }
@@ -7479,7 +7480,7 @@ void Engine::run(const int32_t* tokens, int n) {
             // what this thread does next (a recording, a moe() that waits for the router) may wait for the card.
             bell_serve();
         }
-        tail(il, n, (size_t) n - 1);
+        tail(il, n, plain_rec);
     }
 }
 
@@ -7559,7 +7560,7 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n, const int32_t* 
     carry_in(0, R);
     copy2(h_at_, at_, R * 2 * (int) (sizeof(long long) / 4), nullptr, nullptr, 0, st_);
 
-    const size_t wn = (size_t) opt_.window, recs = 3 * wn + (size_t) opt_.batch + 1, rec = (size_t) R - 1;
+    const size_t wn = (size_t) opt_.window, recs = 4 * wn + (size_t) opt_.batch + 1, rec = (size_t) R - 1;
     const bool replay = opt_.graphs && !opt_.dump && !prompt_scratch_;
     const auto replayed = [&](std::vector<void*>& made, size_t key, auto&& work) {
         if (made.size() <= key) made.resize(key + 1, nullptr);
@@ -8219,6 +8220,15 @@ void Engine::layer_pack(int il, const Pack& p, float* rows) {
 //
 // A checkpoint inside the read (a mark) is taken a layer at a time: when a layer has run the tokens before it,
 // the layer's state is what save_state() would find there, and it is copied before the next call changes it.
+static int spill_window_read_cap() {
+    static const int cap = [] {
+        const char* v = std::getenv("STRATA_SPILL_WIN_READ");
+        if (!v || !v[0]) return 64;
+        return std::clamp(std::atoi(v), 0, 256);
+    }();
+    return cap;
+}
+
 bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
                   const std::function<bool(int, int)>* turn, const CoRead* co, int n_co) {
     const int lead = bound_;
@@ -8236,7 +8246,9 @@ bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
     if (n < (n_co > 0 ? 0 : 1) || all > read_rows_)
         throw std::logic_error("read takes 1 to max_read() tokens, co-reads among them");
     lock_idle_.store(false, std::memory_order_relaxed);
-    if (all >= kStageRows) take_prompt();
+    const int win_cap = spill_window_read_cap();
+    const bool short_win_read = n_co == 0 && !all_cached() && win_cap > 0 && all > 0 && all <= win_cap && images_.empty();
+    if (all >= kStageRows && !short_win_read) take_prompt();
     for (const Image& im : images_)
         if (im.at < pos_ + n && im.at + im.n > pos_)
             throw std::logic_error("read takes no rows of a picture: eval() does, a picture a call");
@@ -8244,10 +8256,12 @@ bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
         if (marks[k].at <= (k ? marks[k - 1].at : 0) || marks[k].at >= n)
             throw std::logic_error("read: the marks rise, above 0 and below the tokens read");
 
-    // the calls: up to max_rows() tokens each, and none across a mark; then each co-read's, from its row 0
+    // the calls: up to max_rows() tokens (or decode-window chunk size on short follow-up reads), and none across a mark
+    const int call_cap =
+        short_win_read ? std::min({rows_, std::max(1, opt_.window), kBellRows, kStageRows - 1}) : rows_;
     calls_.clear();
     for (int at = 0, k = 0; at < n;) {
-        const int m = std::min(rows_, (k < n_marks ? marks[k].at : n) - at);
+        const int m = std::min(call_cap, (k < n_marks ? marks[k].at : n) - at);
         const bool ends = k < n_marks && at + m == marks[k].at;
         calls_.push_back({at, m, ends ? k : -1, lead, pos_ + at, tokens + at});
         at += m;
@@ -8322,7 +8336,8 @@ bool Engine::read(const int32_t* tokens, int n, const Mark* marks, int n_marks,
     if (pass_ && carry_rows() > 0) throw std::logic_error("read: a later card's carried rows come through eval()");
     // co-reads go through the layers in packs whatever the experts: one by one their calls would wait as long
     if (n_co == 0 &&
-        (n_calls == 1 || !mmq_ || all_cached() || all < opt_.stage_ahead || !(reads_by_layer() || groups))) {
+        (n_calls == 1 || short_win_read || !mmq_ || all_cached() || all < opt_.stage_ahead ||
+         !(reads_by_layer() || groups))) {
         turn = share_to(n_layer_);   // eval() takes the calls through the cards after this one
         // On several cards the next one takes a call on a thread of its own, while this one runs the call after
         // it.  Each card runs the calls as eval() does, in the same order.
