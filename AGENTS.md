@@ -1,10 +1,12 @@
 # AGENTS.md — how to work in this repository
 
 **`RandoTeam/4gbVramStrata`**, public, a fork of [Strata](https://github.com/Niko1221/Strata). It runs large
-mixture-of-experts models on a 4 GB laptop. The shipped binary is **`4gbVramStrata v0.1.66`** (currently tracking
+mixture-of-experts models on a 4 GB laptop. The current release is **`4gbVramStrata v0.1.67`** (tracking
 [PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.7` subset + [Basalt](https://github.com/jesdga95/basalt)
-`#593` doorbell / low-overhead sync + topology-aware CPU pool + opt-in `--kv-policy hybrid`), built for CUDA 13
-(`sm_75`–`sm_120`). The plan is `.local/ROADMAP.md` (git-ignored, never published); this file is the contract.
+`#593` doorbell + Issue `#27` topology-aware CPU pool + 5 Basalt optimizations including AVX2 multi-token kernels,
+adaptive PCIe miss split, CPU activation prequant, `sm_86` occupancy tuning, opt-in `--kv-policy hybrid`, and opt-in
+`--kv k8v5`), built for CUDA 13 (`sm_75`–`sm_120`). The plan is `.local/ROADMAP.md` (git-ignored, never published); this
+file is the contract.
 
 ## The machine, and the models this fork is about
 

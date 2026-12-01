@@ -111,6 +111,30 @@ used), against 784 at 32K. A **57,897-token** prompt reads at **634.3 tok/s** (9
 32K remains the daily window. The launcher is `run-clover-apex-i-nanoplus-64k.sh`, and its desktop shortcut opens the
 chat page in the browser.
 
+## 4gbVramStrata v0.1.67 (2026-12-01): Basalt 5-Candidate Optimizations & Opt-in `--kv k8v5`
+
+Measured on the same 4 GB Linux reference laptop (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, 30 GB usable RAM, Ubuntu 26.04, CUDA 13.3) with `--kv-policy hybrid --conversation-cache-mib 0`, shared `expert-profile.txt` copied per arm, interleaved `BEFORE ↔ AFTER` (`n = 2` rounds) across `BEFORE` (`ade1096ad7458b9f…`) and `AFTER` (`a61c5d8078aa9761…`, followed by final commit `c29cfc154` / `51d79d1461b66efa…` making `STRATA_SPILL_WIN_READ` opt-in `default 0`):
+
+- **AVX2 multi-token + `q2_0_unpack64` (`edd89b7b3`):** sequential 64-code `Q2_0` unpacking, `rows_by_eight` (`Q4_0`, `Q8_0`, `Q2_0`, `IQ4_NL`, `NVFP4`), and multi-token `rows_{q5_1,iq1_s,iq1_m}` (495,604 `quant_selftest` dots, `0` failures).
+- **Adaptive miss ranking, PCIe split, & CPU prequant (`e4e67de80`):** multi-token `vram_ahead()` ranking, zero-sync `AdaptivePcieSplit` up to 4 non-evicting staging slots, looped `admit_min_for_passes(n_pass_)`, and `bell_publish_rows` / concurrent `cpu_prequant_act`.
+- **Short eval CUDA graph replay & opt-in `STRATA_SPILL_WIN_READ` (`99fd685cb`, `c29cfc154`):** CUDA Graph replay enabled for short non-windowed `eval(n <= window)` calls. `STRATA_SPILL_WIN_READ=64` slowed short follow-up prefill by `-21.2%` to `-22.0%` (`1004 → 1276 ms` on Gemma 4, `1085 → 1390 ms` on Inkling 2) because 5–8 decode-window calls re-stream cold RAM experts, so it is kept **opt-in (`default 0`)**.
+- **`sm_86` occupancy & opt-in `--kv k8v5` (`1ec548150`):** `16`-warp `value_warps()` + `3×` wave fill on 48-warp Ampere SMs (`inkling2.cu`), `<8, 512/WARP>` register-blocked int8 scores (`REG:76, LOCAL:0`), and **opt-in `--kv k8v5`** (256-pt WHT Hadamard rotation + `Q8_0` keys + asymmetric `Q5_1` values) for Gemma 4 and Qwen35/Clover (`kv_k8v5_test`: 2,072 checks PASS, cosine `0.99957–0.99963`).
+
+| Model & Settings | Scenario (tokens) | `BEFORE` Read | **`BEFORE` Write** | `AFTER` Read | **`AFTER` Write** | Notes |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** (`fp16` KV, `--draft-model` MTP-Q8_0) | `chat_1_9k` (1,918 read, warm ablation, `n=2`) | 470.5 tok/s | 34.0 tok/s | 456.8 tok/s | **35.2 tok/s** | **+3.5%** decode (`VRAM 49.4% → 52.8%`; `PCIE_ADAPTIVE=0` drops to `34.6` / `49.6%`) |
+| | `chat_1_9k` (1,921 read, final `51d79d14` R1 thinking on) | 427.9 tok/s | 37.8 tok/s | 424.6 tok/s | **39.4 tok/s** | **+4.2%** decode (35.05s vs 40.97s wall) |
+| | `followup_t2` (64 read after 481 reused, `n=2`) | 63.7 tok/s (1,004 ms) | 36.7 tok/s | **66.5 tok/s (961 ms)** | **37.8 tok/s** | Fast path with `win_read=0` beats `BEFORE` (6.66s vs 6.82s wall) |
+| | `mid_16k` (15,988 read, `n=2`, `KV 400/0 MiB`) | 585.7 tok/s | 22.0 tok/s | **601.8 tok/s** | **24.4 tok/s** | **+10.9%** decode, `3/3` needles |
+| | `end_31k` (30,988 read, `n=2`, `KV 416/224 MiB`) | 482.4 tok/s | 9.1 tok/s | **492.8 tok/s** | **10.2 tok/s** | **+12.1%** decode, `3/3` needles |
+| **Gemma 4 `--kv k8v5`** (opt-in, `290/0 MiB` KV at 31K) | `end_31k` (30,988 read, `n=2`, `KV 290/0 MiB`) | 482.4 tok/s | 9.1 tok/s | 242.5 tok/s | **15.9 tok/s** | **+74.7%** decode vs `BEFORE` & **`0 MiB` RAM spill** (`51d79d14` R1/R2: `17.3–17.6 tok/s`), `3/3` needles; prefill ~2× slower (`O(L²)` prompt dequant) |
+| **Inkling 2 Mini UD-Q3_K_XL** (`--attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8`) | `chat_1_9k` (1,981 read, warm ablation, `n=2`) | 215.3 tok/s | 25.0 tok/s | 214.9–215.1 tok/s | **25.6–25.7 tok/s** | **+2.4–2.8%** decode |
+| | `followup_t2` (37 read after 505 reused, `n=2`) | 34.1 tok/s (1,085 ms) | 25.7 tok/s | **34.3 tok/s (1,077 ms)** | **26.2 tok/s** | Zero short-read penalty with `win_read=0` |
+| | `mid_16k` (15,990 read, `n=2`, `KV 352/0 MiB`) | 312.5 tok/s | 19.6 tok/s | 311.1 tok/s | **20.5 tok/s** | **+4.6%** decode, `3/3` needles |
+| | `end_31k` (30,990 read, `n=2`, `KV 544/0 MiB`) | 298.8 tok/s | 17.4 tok/s | 298.3 tok/s | **18.9 tok/s** | **+8.6%** decode, `3/3` needles |
+
+*Note:* The 8-run `v0.1.66` baseline rows (`bench/speed/results/`) and historical `v0.2.19-poly.1` / `poly.10` / Windows rows are kept unchanged below. Windows decode speed has not been re-measured on hardware since `v0.1.45-poly.10`.
+
 ## Opt-in `--kv-policy hybrid` (2026-11-30): keeping long-context KV in VRAM on 4 GB
 
 All runs in this section were measured on the same laptop hardware (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, 6 CPU

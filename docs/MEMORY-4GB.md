@@ -4,7 +4,7 @@ A 4 GB card, 32 GB of RAM, one SSD. Each tier is several times slower than the o
 is decided by how many bytes of a model each token has to pull through them. This page does the arithmetic for the two
 models measured here, from their own GGUF metadata and from runs on the laptop.
 
-The machine: RTX 3050 Laptop (4 GB, `sm_86`), Ryzen 5 5500U, 32 GB DDR4-3200. Linux reference engine: `strata-fourgbvram` (`4gbVramStrata v0.1.66`, Ubuntu 26.04, CUDA 13.3); Windows 11 historical baseline: `v0.1.45-poly.7/poly.10` (docs/BENCH-4GB.md).
+The machine: RTX 3050 Laptop (4 GB, `sm_86`), Ryzen 5 5500U, 32 GB DDR4-3200. Linux reference engine: `strata-fourgbvram` (`4gbVramStrata v0.1.67` / historical 8-run `v0.1.66` baseline, Ubuntu 26.04, CUDA 13.3); Windows 11 historical baseline: `v0.1.45-poly.7/poly.10` (docs/BENCH-4GB.md).
 
 ## The tiers
 

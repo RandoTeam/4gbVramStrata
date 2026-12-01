@@ -9,7 +9,7 @@ No cloud · No API key · Nothing leaves the machine
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 [![VRAM](https://img.shields.io/badge/VRAM-4%20GB-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](#measured-on-a-4-gb-laptop)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%C2%B7%20Ubuntu%2026.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#install)
-[![Engine](https://img.shields.io/badge/4gbVramStrata-v0.1.66-2E7D32?style=for-the-badge)](docs/BENCH-4GB.md)
+[![Engine](https://img.shields.io/badge/4gbVramStrata-v0.1.67-2E7D32?style=for-the-badge)](docs/BENCH-4GB.md)
 [![Quality gate](https://img.shields.io/badge/Quality%20gate-22%2F22%20%C2%B7%2021%2F22-1F6FEB?style=for-the-badge)](docs/QUALITY-4GB.md)
 [![💖 Support](https://img.shields.io/badge/💖_Support_the_Developer-Donate-FF69B4?style=for-the-badge)](#support-the-solo-developer)
 
@@ -94,6 +94,8 @@ This table is a ~1,900-token prompt with a **32K context setting**, not a 32K-de
 
 Every number, its log, the settings measured one at a time, what a conversation costs as it grows to 32K, and what was
 **not** measured: **[docs/BENCH-4GB.md](docs/BENCH-4GB.md)**.
+
+**What changed in `v0.1.67` (2026-12-01):** opt-in `--kv-policy hybrid` (keeping long-context KV in VRAM when headroom allows — up to **3.42×** decode at 31K on Clover and **2.91×** on Inkling 2 Mini) and five Basalt-derived optimizations (`sm_86` occupancy tuning, adaptive PCIe miss split, AVX2 multi-token kernels, early activation pre-quantization, and opt-in `--kv k8v5` giving **15.9–17.6 tok/s** with `0 MiB` KV spill at 31K on Gemma 4 vs `~2×` slower 31K prefill). See [docs/BENCH-4GB.md](docs/BENCH-4GB.md#4gbvramstrata-v0167-2026-12-01-basalt-5-candidate-optimizations--opt-in---kv-k8v5) and [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Who this is for: 4 GB, and the 6 GB card next door
 

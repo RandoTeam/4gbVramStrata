@@ -68,6 +68,16 @@ It folded the read into the grep, which is a legitimate plan for a human and not
 for. Clover, on the same gate, emits all three. This is the fourth family to lose a prompt here and the first whose
 failure is a planning choice rather than an instruction it could not follow.
 
+### `4gbVramStrata v0.1.67` engine, 2026-12-01: Gemma 4 (`fp16` & `--kv k8v5`) and Inkling 2 Mini
+
+Measured on the final `v0.1.67` local binary (`51d79d1461b66efa…`, commit `c29cfc154`) with `--kv-policy hybrid --conversation-cache-mib 0`, `bench/quality/run.py --model local --repeat 2`:
+
+| Model | Config | Gate score | Notes | Result file |
+| --- | --- | ---: | --- | --- |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** | `--draft-model` (MTP-Q8_0), `fp16` KV | **21 / 22** | 21 prompts `2/2` including `needle_3facts`; `tool_loop` `0/2` (folds `read_file` into `grep`+`write_file`, identical to `v0.1.66`) | `bench/quality/results/gemma4-v0167.json` |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** | `--draft-model` (MTP-Q8_0), `--kv k8v5` | **21 / 22** | Identical `21/22` pass/fail set as `fp16` (`needle_3facts` `2/2` exact; `tool_loop` `0/2`) | `bench/quality/results/gemma4-k8v5-v0167.json` |
+| **Inkling 2 Mini UD-Q3_K_XL** | `--attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8` | **21 / 22** | `passed_any 22/22`: `tool_loop` `2/2` and `needle_3facts` `2/2`; `lang_russian` `1/2` FLAKY (attempt 2 answered in accurate Cyrillic separated inline by `;` instead of a numbered/bulleted list) | `bench/quality/results/inkling-v0167.json` |
+
 ### Opt-in `--kv-policy hybrid`, 2026-11-30: Clover and Inkling 2 Mini
 
 Measured on the locally compiled binary (`e1f1a1572e2290b0…`, commit `3d8f54df2`) with `STRATA_KV_POLICY=hybrid`, `bench/quality/run.py --model local --repeat 2`:
