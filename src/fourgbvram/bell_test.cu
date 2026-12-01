@@ -90,8 +90,8 @@ void test_bell_handoff(Watchdog& wd, cudaStream_t s) {
     ck(cudaMalloc(&d_w, kRows * kUsed * sizeof(float)), "d_w");
     ck(cudaMalloc(&d_x, (size_t) kRows * kDim * sizeof(float)), "d_x");
     ck(cudaMalloc(&d_acc, (size_t) kRows * kDim * sizeof(float)), "d_acc");
-    ck(cudaMalloc(&d_seq, 3 * sizeof(uint32_t)), "d_seq");
-    ck(cudaMemset(d_seq, 0, 3 * sizeof(uint32_t)), "zero seq");
+    ck(cudaMalloc(&d_seq, 4 * sizeof(uint32_t)), "d_seq");
+    ck(cudaMemset(d_seq, 0, 4 * sizeof(uint32_t)), "zero seq");
 
     void* h_slots[kExperts] = {};
     h_slots[0] = (void*) 0x1000;
@@ -294,6 +294,94 @@ void test_null_slot_mmvq(cudaStream_t s) {
     ck(cudaFree(d_x), "free x");
 }
 
+void test_bell_publish(Watchdog& wd, cudaStream_t s) {
+    constexpr int kRows = 2, kUsed = 4, kDim = 256, kExperts = 8;
+    ExpertBell* bell = nullptr;
+    float *hx = nullptr, *hy = nullptr;
+    ck(cudaHostAlloc((void**) &bell, sizeof(ExpertBell), cudaHostAllocMapped), "alloc bell");
+    *bell = ExpertBell{};
+    wd.set(bell);
+    ck(cudaHostAlloc((void**) &hx, (size_t) kRows * kDim * sizeof(float), cudaHostAllocMapped), "alloc hx");
+    ck(cudaHostAlloc((void**) &hy, (size_t) kRows * kDim * sizeof(float), cudaHostAllocMapped), "alloc hy");
+
+    void** d_slots = nullptr;
+    int32_t* d_ids = nullptr;
+    float *d_w = nullptr, *d_x = nullptr, *d_acc = nullptr;
+    uint32_t* d_seq = nullptr;
+    ck(cudaMalloc(&d_slots, kExperts * sizeof(void*)), "d_slots");
+    ck(cudaMalloc(&d_ids, kRows * kUsed * sizeof(int32_t)), "d_ids");
+    ck(cudaMalloc(&d_w, kRows * kUsed * sizeof(float)), "d_w");
+    ck(cudaMalloc(&d_x, (size_t) kRows * kDim * sizeof(float)), "d_x");
+    ck(cudaMalloc(&d_acc, (size_t) kRows * kDim * sizeof(float)), "d_acc");
+    ck(cudaMalloc(&d_seq, 4 * sizeof(uint32_t)), "d_seq");
+    ck(cudaMemset(d_seq, 0, 4 * sizeof(uint32_t)), "zero seq");
+
+    void* h_slots[kExperts] = {};
+    h_slots[0] = (void*) 0x1000;
+    ck(cudaMemcpy(d_slots, h_slots, sizeof(h_slots), cudaMemcpyHostToDevice), "copy slots");
+    const int32_t h_ids[kRows * kUsed] = {0, 3, 0, 0, 0, 5, 0, 0};
+    std::vector<float> h_w(kRows * kUsed, 0.5f), h_x((size_t) kRows * kDim), h_acc((size_t) kRows * kDim, 4.f);
+    for (size_t i = 0; i < h_x.size(); ++i) h_x[i] = 0.125f * (float) ((i % 23) - 11);
+    std::fill(hx, hx + kRows * kDim, -999.f);
+    ck(cudaMemcpy(d_ids, h_ids, sizeof(h_ids), cudaMemcpyHostToDevice), "copy ids");
+    ck(cudaMemcpy(d_w, h_w.data(), h_w.size() * sizeof(float), cudaMemcpyHostToDevice), "copy w");
+    ck(cudaMemcpy(d_x, h_x.data(), h_x.size() * sizeof(float), cudaMemcpyHostToDevice), "copy x");
+    ck(cudaMemcpy(d_acc, h_acc.data(), h_acc.size() * sizeof(float), cudaMemcpyHostToDevice), "copy acc");
+
+    bell_publish_rows(d_x, hx, kDim, kRows, 11, bell, d_seq, s);
+    bell_ring(d_slots, d_ids, d_w, kUsed, kUsed, 11, d_x, nullptr, kDim, kRows, bell, d_seq, s);
+    bell_add(bell, d_seq, hy, d_acc, kDim, kRows, s);
+
+    std::atomic_ref<uint32_t> x_start(bell->x_start), x_seq(bell->x_seq), ring(bell->ring), ack(bell->ack);
+    const auto t0 = Clock::now();
+    uint32_t xs = 0;
+    while ((xs = x_seq.load(std::memory_order_acquire)) == 0) {
+        if (Clock::now() - t0 > 5s) {
+            std::fprintf(stderr, "fourgbvram_bell_test: x_seq publish timeout\n");
+            std::_Exit(1);
+        }
+    }
+    if (x_start.load(std::memory_order_acquire) != xs || bell->x_layer != 11 || bell->x_rows != kRows) {
+        std::fprintf(stderr, "fourgbvram_bell_test: bad x publish header\n");
+        std::_Exit(1);
+    }
+    for (int i = 0; i < kRows * kDim; ++i) {
+        if (hx[i] != h_x[i]) {
+            std::fprintf(stderr, "fourgbvram_bell_test: early hx mismatch at %d\n", i);
+            std::_Exit(1);
+        }
+        hy[i] = (i < kDim) ? 2.f : 3.f;
+    }
+    uint32_t r = 0;
+    while ((r = ring.load(std::memory_order_acquire)) == 0) {
+        if (Clock::now() - t0 > 5s) {
+            std::fprintf(stderr, "fourgbvram_bell_test: publish ring timeout\n");
+            std::_Exit(1);
+        }
+    }
+    ack.store(r, std::memory_order_release);
+    ck(wait_stream(s, 5s), "wait publish handoff");
+    ck(cudaMemcpy(h_acc.data(), d_acc, h_acc.size() * sizeof(float), cudaMemcpyDeviceToHost), "read acc");
+    for (int i = 0; i < kRows * kDim; ++i) {
+        const float want = (i < kDim) ? 6.f : 7.f;
+        if (std::fabs(h_acc[i] - want) > 1e-6f) {
+            std::fprintf(stderr, "fourgbvram_bell_test: publish acc mismatch at %d\n", i);
+            std::_Exit(1);
+        }
+    }
+
+    wd.set(nullptr);
+    ck(cudaFree(d_seq), "free d_seq");
+    ck(cudaFree(d_acc), "free d_acc");
+    ck(cudaFree(d_x), "free d_x");
+    ck(cudaFree(d_w), "free d_w");
+    ck(cudaFree(d_ids), "free d_ids");
+    ck(cudaFree(d_slots), "free d_slots");
+    ck(cudaFreeHost(hy), "free hy");
+    ck(cudaFreeHost(hx), "free hx");
+    ck(cudaFreeHost(bell), "free bell");
+}
+
 }  // namespace
 
 int main() {
@@ -303,6 +391,7 @@ int main() {
     cudaStream_t s = nullptr;
     ck(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking), "create stream");
     test_bell_handoff(wd, s);
+    test_bell_publish(wd, s);
     test_null_slot_mmvq(s);
     ck(cudaStreamDestroy(s), "destroy stream");
     std::printf("fourgbvram_bell_test: ok\n");

@@ -105,6 +105,18 @@ struct CpuDotX4 {
 CpuDotX4 cpu_dot_x4(int type);
 
 
+/// Pre-quantized activations for cpu_experts(), allowing early CPU quantization while GPU finishes shared/router/own.
+struct PreQuantAct {
+    std::vector<uint8_t> act, act_u;
+    int rows = 0, n_embd = 0, gu_type = 0, u_type = 0;
+    size_t a_bytes = 0, au_bytes = 0;
+    bool own_act = false;
+    bool valid = false;
+};
+
+/// Quantize `rows` activation vectors of width `n_embd` into `pq` for `gu_type` (and `u_type` if different).
+void cpu_prequant_act(Workers& workers, PreQuantAct& pq, int gu_type, int u_type, int n_embd, int rows, const float* x);
+
 /// For each of `rows` tokens, with n_embd values of x and of out each:
 /// out = sum over the token's experts of weight * down(silu(min(gate x, limit)) * clamp(up x, -limit, limit)),
 /// or with `gelu` of weight * down(gelu(gate x) * up x), in the tanh form of GELU the GPU experts compute, or with
@@ -115,9 +127,11 @@ CpuDotX4 cpu_dot_x4(int type);
 /// u_type is up's type: gate's in every file but the few that quantize the two apart.
 /// `late`, when given, marks the experts whose weights are still being read: their products come after the others',
 /// and `wait(j)` is called before experts[j]'s are read.  The sums are as without them.
+/// When `prequant` is non-null and matches the shape/types, its pre-quantized activations are reused without re-quantizing.
 void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, int gu_type, int u_type, int d_type,
                  int n_embd, int n_ff, const float* x, float limit, bool gelu, float* out,
                  const std::function<void()>* meanwhile = nullptr, const uint8_t* late = nullptr,
-                 const std::function<void(int)>* wait = nullptr, float situ_beta = 0.f, float situ_lb = 0.f);
+                 const std::function<void(int)>* wait = nullptr, float situ_beta = 0.f, float situ_lb = 0.f,
+                 const PreQuantAct* prequant = nullptr);
 
 }  // namespace strata::fourgbvram

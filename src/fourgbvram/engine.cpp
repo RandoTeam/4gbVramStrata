@@ -947,7 +947,7 @@ Engine::~Engine() {
     vpool_.clear();
     for (void* p : host_allocs_) cudaFreeHost(p);
     for (void* e : {ev_stage_[0], ev_stage_[1], ev_ahead_, ev_free_, ev_in_[0], ev_in_[1], ev_out_[0], ev_out_[1], ev_hr_,
-                    ev_saved_, ev_bell_})
+                    ev_saved_, ev_bell_, ev_own_done_})
         if (e) cudaEventDestroy((cudaEvent_t) e);
     for (void* e : swap_pin_ev_)
         if (e) cudaEventDestroy((cudaEvent_t) e);
@@ -3113,6 +3113,7 @@ void Engine::follow_loop() {
 }
 
 int Engine::swap_half() const { return kSwapHalf; }
+float Engine::admit_min() const { return kSwapMin; }
 
 // The cache follows what is written.  Called at the start of an eval, where nothing queued reads the cache, with
 // the number of tokens the eval writes (0 for a prompt batch).  The experts whose upload has arrived get their
@@ -3256,6 +3257,7 @@ void Engine::follow(int written) {
     const auto less = [](const Pick& a, const Pick& b) {
         return a.recent != b.recent ? a.recent < b.recent : a.prior < b.prior;
     };
+    const float amin = admit_min();
     for (int il = 0; il < (int) layers_.size(); ++il) {
         const Layer& L = layers_[(size_t) il];
         if (L.trade < 0) continue;
@@ -3266,7 +3268,7 @@ void Engine::follow(int written) {
             const float r = recent_[i];
             const int64_t p = prior_.empty() ? 0 : prior_[i];
             if (L.slot[(size_t) e]) put(out, {il, e, r, p}, less);
-            else if (r >= kSwapMin && !coming_[i]) put(in, {il, e, r, p}, more);
+            else if (r >= amin && !coming_[i]) put(in, {il, e, r, p}, more);
         }
     }
 
@@ -3280,7 +3282,7 @@ void Engine::follow(int written) {
             const size_t k = (size_t) c * most + trade_at_[(size_t) c];
             const Pick& in = in_[k];
             const Pick& out = out_[k];
-            if (in.il < 0 || out.il < 0 || in.recent < 2.f * out.recent + kSwapMin) continue;
+            if (in.il < 0 || out.il < 0 || in.recent < 2.f * out.recent + amin) continue;
             if (best < 0 || in.recent - out.recent > gain) {
                 best = c;
                 gain = in.recent - out.recent;
@@ -3781,6 +3783,9 @@ void Engine::load(const Options& o) {
         cudaEvent_t ev = nullptr;
         ck(cudaEventCreateWithFlags(&ev, cudaEventDisableTiming), "cudaEventCreate");
         ev_saved_ = ev;
+        cudaEvent_t own_ev = nullptr;
+        ck(cudaEventCreateWithFlags(&own_ev, cudaEventDisableTiming), "cudaEventCreate");
+        ev_own_done_ = own_ev;
     }
     route_tmp_.assign((size_t) workers_->threads() * 2 * n_expert_, 0.f);
     if (opt_.cache_bias > 0.f) bias_rl_.assign((size_t) n_expert_, 0.f);
@@ -4128,8 +4133,8 @@ void Engine::alloc() {
         if (bell && any_moe) {
             h_bell_ = (ExpertBell*) hmalloc(sizeof(ExpertBell), "pinned memory");
             std::memset((void*) h_bell_, 0, sizeof(ExpertBell));
-            d_bell_seq_ = (uint32_t*) dmalloc(3 * sizeof(uint32_t), "scratch");
-            ck(cudaMemset(d_bell_seq_, 0, 3 * sizeof(uint32_t)), "the doorbell");
+            d_bell_seq_ = (uint32_t*) dmalloc(4 * sizeof(uint32_t), "scratch");
+            ck(cudaMemset(d_bell_seq_, 0, 4 * sizeof(uint32_t)), "the doorbell");
             cudaEvent_t ev = nullptr;
             ck(cudaEventCreateWithFlags(&ev, cudaEventDisableTiming), "cudaEventCreate");
             ev_bell_ = ev;
@@ -4946,13 +4951,24 @@ void Engine::vram_ahead(int j, int n, size_t part) {
         }
         return false;
     };
-    for (int q = 0; q < k && g.n < ahead_slots_; ++q)
-        for (int r = 0; r < n && g.n < ahead_slots_; ++r) {
+    MissCandidate cands[16 * k];
+    int nc = 0;
+    for (int q = 0; q < k; ++q)
+        for (int r = 0; r < n; ++r) {
             if (q >= m[r]) continue;
             const int32_t e = top[r][q];
-            if (L.slot[(size_t) e] || !mirror(j, e) || std::find(g.e, g.e + g.n, e) != g.e + g.n || sent(e)) continue;
-            g.e[g.n++] = e;
+            if (L.slot[(size_t) e] || !mirror(j, e) || sent(e)) continue;
+            int at = 0;
+            while (at < nc && cands[at].expert != e) ++at;
+            if (at == nc) {
+                cands[nc++] = {e, 1, q, r, 0.f};
+            } else {
+                ++cands[at].uses;
+                cands[at].best_rank = std::min(cands[at].best_rank, q);
+            }
         }
+    rank_miss_candidates(cands, nc);
+    for (int i = 0; i < nc && g.n < ahead_slots_; ++i) g.e[g.n++] = cands[i].expert;
     if (g.n == 0) return;
     ahead_turn_ = (ahead_turn_ + 1) % kAheadGroups;
     staged_il_ = -1;   // the staging buffer holds other experts now
@@ -5501,34 +5517,54 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         // went to the card in place of 81%, 182-189 tokens/s in place of 175-187; two or three a call left the card
         // waiting for their uploads, and were slower than none.
         // Not while up_ still copies the guesses for this layer or earlier ones: the card would wait for all of them.
-        int own = -1;   // that expert, which launch() uploads; -1: none
+        // Non-evicting PCIe miss split into the last ahead group: rank distinct mirror-backed misses with shared
+        // experts first (Candidate 1) and upload up to 4 slots adaptively while CPU handles the remainder.
+        static const bool adaptive_pcie = [] {
+            const char* v = std::getenv("STRATA_PCIE_ADAPTIVE");
+            return !(v && v[0] == '0' && v[1] == '\0');
+        }();
+        int own_n = 0;
+        int32_t own_e[AdaptivePcieSplit::kMaxSlots] = {};
         if (aheads && n_host > 0 && at == 0 && !up_busy()) {
-            int best = 0, most = 0;
+            MissCandidate cands[kCpuRows * kMaxUsed];
+            int nc = 0;
             for (int i = 0; i < n_host; ++i) {
                 if (host[i].gate != mirror(il, host_e[i])) continue;
-                int uses = 0;
-                for (int q = 0; q < n_host; ++q) uses += host_e[q] == host_e[i];
-                if (uses > most) best = host_e[i], most = uses;
+                int pos = 0;
+                while (pos < nc && cands[pos].expert != host_e[i]) ++pos;
+                if (pos == nc) {
+                    cands[nc++] = {host_e[i], 1, host_k[i], host[i].row, 0.f};
+                } else {
+                    ++cands[pos].uses;
+                    cands[pos].best_rank = std::min(cands[pos].best_rank, host_k[i]);
+                }
             }
-            if (most > 0) {
+            rank_miss_candidates(cands, nc);
+            const int cap = adaptive_pcie ? pcie_split_.target_slots(nc, m, ahead_slots_) : (nc > 0 ? 1 : 0);
+            own_n = std::min(cap, nc);
+            if (own_n > 0) {
                 Ahead& g = ahead_[kAheadGroups];
-                uint8_t* slot = stage_ + (size_t) kAheadGroups * ahead_slots_ * ahead_stride_;
+                uint8_t* slot_base = stage_ + (size_t) kAheadGroups * ahead_slots_ * ahead_stride_;
                 g.il = il;
-                g.n = 1;
-                g.e[0] = best;
-                own = best;
+                g.n = own_n;
+                for (int s = 0; s < own_n; ++s) own_e[s] = g.e[s] = cands[s].expert;
                 read |= 1u << kAheadGroups;
-                ++stats_.ahead_sent;
-                int kept = 0;
+                stats_.ahead_sent += own_n;
+                Cached own_tmp[kCpuRows * kMaxUsed];
+                int n_own_tmp = 0, kept = 0;
                 for (int i = 0; i < n_host; ++i) {
-                    if (host_e[i] == best) {
-                        cached[n_cached++] = {slot, host[i].weight, at + host[i].row, best};
+                    int s = 0;
+                    while (s < own_n && own_e[s] != host_e[i]) ++s;
+                    if (s < own_n) {
+                        own_tmp[n_own_tmp++] = {slot_base + (size_t) s * ahead_stride_, host[i].weight,
+                                                at + host[i].row, host_e[i]};
                         ++stats_.ahead_used;
                     } else {
                         host[kept] = host[i];
                         host_e[kept++] = host_e[i];
                     }
                 }
+                for (int s = 0; s < n_own_tmp; ++s) cached[n_cached++] = own_tmp[s];
                 n_host = kept;
             }
         }
@@ -5550,20 +5586,29 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         const std::function<void()> launch = [&] {
             if (split_) cudaSetDevice(device_);   // one of the experts' threads, which every card's engine shares
             if (first && at == 0) (*first)();
-            if (own >= 0) {   // the miss this call took for the card, up before its experts run
+            if (own_n > 0) {   // the misses this call took for the card, up before their experts run
                 const Ahead& g = ahead_[kAheadGroups];
+                uint8_t* slot_base = stage_ + (size_t) kAheadGroups * ahead_slots_ * ahead_stride_;
                 ck(cudaStreamWaitEvent(cs(up_), (cudaEvent_t) g.read, 0), "upload ahead");
-                ck(cudaMemcpyAsync(stage_ + (size_t) kAheadGroups * ahead_slots_ * ahead_stride_, mirror(il, own),
-                                   L.gu2() + L.d_bytes, cudaMemcpyHostToDevice, cs(up_)),
-                   "upload ahead");
+                for (int s = 0; s < own_n; ++s) {
+                    ck(cudaMemcpyAsync(slot_base + (size_t) s * ahead_stride_, mirror(il, own_e[s]),
+                                       L.gu2() + L.d_bytes, cudaMemcpyHostToDevice, cs(up_)),
+                       "upload ahead");
+                }
                 ck(cudaEventRecord((cudaEvent_t) g.up, cs(up_)), "upload ahead");
                 up_last_ = g.up;
             }
-            // The upload's uses come last in cached: the experts before them go at once, and only the launches with
-            // its uses wait for it.  When every launch waited for it, the card was still busy after the CPU's experts
-            // in three calls of four at 6 GB, 43 us on average.  The sums are added in the same order either way.
+            // The uploads' uses come last in cached: the experts before them go at once, and only the launches with
+            // their uses wait for them.  The sums are added in the same order either way.
             int own_at = n_cached;
-            while (own >= 0 && own_at > 0 && cached[own_at - 1].e == own) --own_at;
+            while (own_n > 0 && own_at > 0) {
+                const int ce = cached[own_at - 1].e;
+                bool is_own = false;
+                for (int s = 0; s < own_n; ++s)
+                    if (own_e[s] == ce) is_own = true;
+                if (!is_own) break;
+                --own_at;
+            }
             const size_t ff = (size_t) n_ff_exp_, q8_row = kernels::native_q8_1_bytes(n_ff_exp_);
             // the scratch holds rows_ experts' values, and a launch's down rows stay inside one add_scaled's kSumRows
             const int most = kernels::native_mmvq_slots_wide() ? kSlots : 8;
@@ -5618,6 +5663,7 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
                     if (k == kSumRows - 1 || i0 + j == n_cached - 1) add_scaled(sum, k + 1, n_embd_, st_);
                 }
             }
+            if (own_n > 0 && ev_own_done_) ck(cudaEventRecord((cudaEvent_t) ev_own_done_, cs(st_)), "own done");
 #if defined(STRATA_GPU_METAL)
             if (opt_.metal_optimize && n_host > 0)
                 ck(gpu::metal::submit(static_cast<gpu::Stream>(st_)), "submitting cached experts");
@@ -5686,11 +5732,13 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         // for them.  `first` moves the buffers to the other half's rows while it runs, so this call's are taken now.
         const float* x = h_x_ + (size_t) at * e_row;
         const bool aside = meanwhile && aside_;
+        moe_pq_.valid = false;
         if (aside) aside_->start(*meanwhile);
         try {
+            if (aside) cpu_prequant_act(*workers_, moe_pq_, (int) L.gu_type, (int) L.u_type, n_embd_, m, x);
             cpu_experts(*workers_, host, n_host, m, (int) L.gu_type, (int) L.u_type, (int) L.d_type, n_embd_, n_ff_exp_,
                         x, limit, gelu_, cpu, aside ? nullptr : meanwhile, any_late ? late : nullptr, &wait,
-                        situ_beta_, situ_lb_);
+                        situ_beta_, situ_lb_, moe_pq_.valid ? &moe_pq_ : nullptr);
         } catch (...) {
             if (aside) try {
                     aside_->finish();
@@ -5699,6 +5747,10 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             throw;
         }
         if (aside) aside_->finish();
+        if (adaptive_pcie && own_n > 0 && ev_own_done_) {
+            const cudaError_t q = cudaEventQuery((cudaEvent_t) ev_own_done_);
+            if (q == cudaSuccess || q == cudaErrorNotReady) pcie_split_.observe(m, q == cudaErrorNotReady);
+        }
 #if !defined(STRATA_GPU_METAL)
         if (n_far > 0) ecard_->finish_into(cpu);
 #endif
@@ -5762,6 +5814,24 @@ bool Engine::card_moe(int n) {
     return true;
 }
 
+static bool bell_prequant_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("STRATA_BELL_PREQUANT");
+        return !(v && v[0] == '0' && v[1] == '\0');
+    }();
+    return on;
+}
+
+void Engine::bell_publish(int il, int n) {
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    if (bell_ && bell_prequant_on() && n >= 1 && n <= kBellRows)
+        bell_publish_rows(xn_, h_x_, n_embd_, n, il, h_bell_, d_bell_seq_, st_);
+#else
+    (void) il;
+    (void) n;
+#endif
+}
+
 // moe()'s launches for a few tokens whose experts are all in VRAM, with the card's picks for the host's: routed on
 // the card, an expert's slot read from d_slots_ by its pick.  False, with nothing launched: this layer is routed
 // on the host, or its formats have no kernel for picks on the card.
@@ -5779,7 +5849,8 @@ bool Engine::moe_card(Layer& L, int il, int n) {
 #if !defined(STRATA_GPU_METAL)
     if (rings) {   // the doorbell: the misses to the host, a call's places under --tail-skip's
         if (!block_pass_) count_picks(d_ids_, rr, n_expert_, d_use_ + (size_t) il * n_expert_, st_);
-        bell_ring(table, d_ids_, d_wts_, n_used_, opt_.tail_skip > 0 ? opt_.tail_skip : n_used_, il, xn_, h_x_, n_embd_,
+        float* const hx = (bell_prequant_on() && bell_publishes_x()) ? nullptr : h_x_;
+        bell_ring(table, d_ids_, d_wts_, n_used_, opt_.tail_skip > 0 ? opt_.tail_skip : n_used_, il, xn_, hx, n_embd_,
                   n, h_bell_, d_bell_seq_, st_);
     } else if (!all_cached()) {   // card_far_: the experts it lacks, from the mirror into the staging buffer first
         far_plan(table, d_far_ + (size_t) il * n_expert_, d_ids_, rr, n_expert_, stage_, ahead_stride_, d_tab_,
@@ -5861,6 +5932,8 @@ void Engine::bell_serve() {
 #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
     ck(cudaEventRecord((cudaEvent_t) ev_bell_, cs(st_)), "the doorbell");
     std::atomic_ref<uint32_t> ring(h_bell_->ring), ack(h_bell_->ack);
+    std::atomic_ref<uint32_t> x_start(h_bell_->x_start), x_seq(h_bell_->x_seq);
+    const bool pq_on = bell_prequant_on() && bell_publishes_x();
     Clock::time_point moved = Clock::now();
     for (unsigned spins = 0;; ++spins) {
         const uint32_t r = ring.load(std::memory_order_acquire);
@@ -5877,12 +5950,33 @@ void Engine::bell_serve() {
             spins = 0;
             continue;
         }
+        if (pq_on) {
+            const uint32_t xs = x_seq.load(std::memory_order_acquire);
+            if (xs != bell_x_seen_ && xs == x_start.load(std::memory_order_acquire)) {
+                const int xl = h_bell_->x_layer, xr = std::clamp<int>(h_bell_->x_rows, 1, kBellRows);
+                bell_x_seen_ = xs;
+                bell_pq_.valid = false;
+                if (xl >= 0 && xl < n_layer_) {
+                    const Layer& L = layers_[(size_t) xl];
+                    cpu_prequant_act(*workers_, bell_pq_, (int) L.gu_type, (int) L.u_type, n_embd_, xr, h_x_);
+                    if (x_start.load(std::memory_order_acquire) == xs) {
+                        bell_pq_layer_ = xl;
+                        bell_pq_seq_ = xs;
+                    } else {
+                        bell_pq_.valid = false;
+                    }
+                }
+            }
+        }
         if ((spins & 63u) != 0) {
             spin_pause();
             continue;
         }
         const cudaError_t q = cudaEventQuery((cudaEvent_t) ev_bell_);
-        if (q == cudaSuccess) return;
+        if (q == cudaSuccess) {
+            bell_pq_.valid = false;
+            return;
+        }
         if (q != cudaErrorNotReady) ck(q, "the doorbell");
         if (spins % 4096 == 0 && Clock::now() - moved > std::chrono::seconds(60)) {
             bell_unwind();
@@ -5897,10 +5991,13 @@ void Engine::bell_serve() {
 void Engine::bell_unwind() {
 #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
     std::atomic_ref<uint32_t> ring(h_bell_->ring), abort(h_bell_->abort);
+    std::atomic_ref<uint32_t> x_seq(h_bell_->x_seq);
     abort.store(1, std::memory_order_release);
     cudaStreamSynchronize(cs(st_));
     abort.store(0, std::memory_order_release);
     bell_seen_ = ring.load(std::memory_order_acquire);
+    bell_x_seen_ = x_seq.load(std::memory_order_acquire);
+    bell_pq_.valid = false;
 #endif
 }
 
@@ -5920,9 +6017,19 @@ void Engine::bell_job() {
             host[j] = {L.exp_gate + e * L.gu_stride, L.exp_up + e * L.u_stride, L.exp_down + e * L.d_bytes, w, row, gs,
                        us};
     }
+    bool use_pq = false;
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    if (bell_pq_.valid && bell_pq_layer_ == il && bell_pq_.rows == rows) {
+        const uint32_t xs = std::atomic_ref<uint32_t>(h_bell_->x_seq).load(std::memory_order_acquire);
+        const uint32_t x0 = std::atomic_ref<uint32_t>(h_bell_->x_start).load(std::memory_order_acquire);
+        use_pq = xs == bell_pq_seq_ && x0 == xs;
+    }
+#endif
     const Clock::time_point t0 = Clock::now();
     cpu_experts(*workers_, host, n, rows, (int) L.gu_type, (int) L.u_type, (int) L.d_type, n_embd_, n_ff_exp_, h_x_,
-                clamp_exp_[(size_t) il], gelu_, h_cpu_, nullptr, nullptr, nullptr, situ_beta_, situ_lb_);
+                clamp_exp_[(size_t) il], gelu_, h_cpu_, nullptr, nullptr, nullptr, situ_beta_, situ_lb_,
+                use_pq ? &bell_pq_ : nullptr);
+    bell_pq_.valid = false;
     stats_.cpu_ms += ms_since(t0);
     stats_.cpu_experts += n;
     stats_.gpu_experts -= n;   // run() counted every pick of the call as the card's

@@ -16,6 +16,7 @@
 
 #include "cpu_experts.hpp"
 #include "kv_policy.hpp"
+#include "miss_policy.hpp"
 #include "strata/fourgbvram/kernels.hpp"
 
 #include <atomic>
@@ -554,8 +555,12 @@ protected:
     /// A token's experts outside VRAM may go to the host's threads through the doorbell (h_bell_): the architecture
     /// routes on the card (route_card()) and sums a token's experts in moe_card() when moe_sum_later() is false.
     virtual bool bells() const { return false; }
+    /// Whether layer_head() calls bell_publish(il, n) immediately after computing xn_ while bell_ is active.
+    virtual bool bell_publishes_x() const { return false; }
     /// follow(): the tokens over which an expert's recent uses halve (kSwapHalf for every family but Inkling 2).
     virtual int swap_half() const;
+    /// follow(): minimum weighted uses before admitting a host expert into VRAM cache.
+    virtual float admit_min() const;
     /// Options::expert_swaps when it is not given (-1): the uploads on their way into the cache at a time.
     virtual int default_swaps() const { return 64; }
     /// What save_layer() writes of layer il that its run under way changes: all of it where a layer runs once a token.
@@ -944,7 +949,10 @@ protected:
     Ahead ahead_[kAheadGroups + 1];   ///< and last, the misses a call uploads for itself (moe())
     int ahead_turn_ = 0, ahead_slots_ = 0;
     void* up_last_ = nullptr;   ///< the `up` of the last uploads ahead put on up_
+    void* ev_own_done_ = nullptr;   ///< marks completion of adaptive own-miss experts on st_
     size_t ahead_stride_ = 0;
+    AdaptivePcieSplit pcie_split_;
+    PreQuantAct moe_pq_;
     std::atomic<bool> map_quit_{false};
     /// Options::lock_experts without the mirror: the experts whose pages are locked (layer * n_expert + expert), first
     /// by mapper_, then by relock() between requests once mapper_ is done (locks_ready_)
@@ -1206,11 +1214,16 @@ protected:
     // compute the misses (bell_serve()) while the card goes on, and the card adds their sum (bell_add()) before the
     // layer's tail.  No host wait inside the call, so its layers are one recording.
     ExpertBell* h_bell_ = nullptr;                ///< pinned, the card's and the host's
-    uint32_t* d_bell_seq_ = nullptr;              ///< [0] rings so far, [1] this layer's ticket, [2] active row mask
+    uint32_t* d_bell_seq_ = nullptr;              ///< [0] rings, [1] ticket, [2] active mask, [3] x_seq
     uint32_t bell_seen_ = 0;                      ///< the last ring the host answered
+    uint32_t bell_x_seen_ = 0;                    ///< last seen early-published x ticket
+    uint32_t bell_pq_seq_ = 0;                    ///< ticket matching bell_pq_
+    int bell_pq_layer_ = -1;                      ///< layer matching bell_pq_
+    PreQuantAct bell_pq_;
     void* ev_bell_ = nullptr;
     bool bell_ = false;                           ///< this call rings (run())
     bool bell_counts_ = false;                    ///< a call since follow() last read d_use_ rang: picks to read
+    void bell_publish(int il, int n);
     bool bell_on(int n) const;
     // Where a token alone routes on the card (the doorbell), rows the host takes are routed there too (route_card(),
     // step_ids_): the host's route() need not round the gates like the card's.  The first: whether a token alone is

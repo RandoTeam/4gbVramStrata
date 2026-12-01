@@ -147,7 +147,9 @@ private:
     // experts' sum comes in after the card's
     bool moe_sum_later(int n) const override { return n >= 1 && n <= kConvFew && whole_rec_ && !bell_; }
     bool bells() const override { return true; }
+    bool bell_publishes_x() const override { return true; }
     int swap_half() const override;
+    float admit_min() const override { return admit_min_for_passes(n_pass_); }
 #if defined(STRATA_GPU_METAL)
     int default_swaps() const override { return 64; }
 #else

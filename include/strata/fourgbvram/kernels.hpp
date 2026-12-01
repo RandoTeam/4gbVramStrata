@@ -297,10 +297,19 @@ struct ExpertBell {
     int32_t e[kBellJobs];      ///< their ids (ordered by row)
     int32_t row[kBellJobs];    ///< which row of the call each entry belongs to
     float w[kBellJobs];        ///< their router weights
+    uint32_t pad3[16];
+    uint32_t x_start;          ///< seqlock start ticket published before copying x -> hx
+    uint32_t pad4[15];
+    uint32_t x_seq;            ///< seqlock end ticket published after copying x -> hx
+    uint32_t pad5[15];
+    int32_t x_layer, x_rows;   ///< layer and row count for the early-published x rows
 };
+/// Publish `rows` tokens of `x` (width `n`) early to `hx` for `layer`, fenced via `x_start`/`x_seq` (uses `seq[3]`).
+void bell_publish_rows(const float* x, float* hx, int n, int rows, int layer, ExpertBell* bell, uint32_t* seq,
+                       void* stream);
 /// `rows` tokens' picks ids[0..rows*n_used) with weights w at layer `layer`: the ones whose slots[] entry is null,
-/// kept under `skip_from`, go into the bell, active rows of x (n floats per row) into hx, and the bell rings (seq[0]
-/// counts the rings; seq[1] is this one or 0; seq[2] is the active row mask).  One block.  CUDA only.
+/// kept under `skip_from`, go into the bell, active rows of x (n floats per row) into hx (if non-null), and the bell
+/// rings (seq[0] counts the rings; seq[1] is this one or 0; seq[2] is the active row mask).  One block.  CUDA only.
 void bell_ring(const void* const* slots, const int32_t* ids, const float* w, int n_used, int skip_from, int layer,
                const float* x, float* hx, int n, int rows, ExpertBell* bell, uint32_t* seq, void* stream);
 /// Where seq[1] is a ring: wait until the bell's ack is that ring (or abort is set), then acc += hy per active row.

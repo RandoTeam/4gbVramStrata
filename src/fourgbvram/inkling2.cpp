@@ -2103,6 +2103,7 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
         }
     }
     dbg("ffn_in", il, xn_, n_embd_);
+    if (bell_ && !batched(L, n)) bell_publish(il, n);
     if (!batched(L, n)) moe_router(L, n);
 }
 

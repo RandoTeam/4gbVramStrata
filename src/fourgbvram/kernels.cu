@@ -4020,6 +4020,39 @@ __device__ __forceinline__ bool bell_spin(const uint32_t* flag, uint32_t want, c
     }
 }
 
+__global__ void bell_publish_kernel(const float* __restrict__ x, float* __restrict__ hx, int n, int rows, int layer,
+                                    ExpertBell* bell, uint32_t* seq) {
+    __shared__ uint32_t s_stopped, s_xs;
+    if (threadIdx.x == 0) {
+        s_stopped = bell_load_acquire(&bell->abort);
+        if (!s_stopped) {
+            uint32_t xs = seq[3] + 1;
+            if (!xs) xs = 1;
+            seq[3] = xs;
+            s_xs = xs;
+            bell->x_layer = layer;
+            bell->x_rows = rows;
+            bell_store_release(&bell->x_start, xs);
+        }
+    }
+    __threadfence_system();
+    __syncthreads();
+    if (s_stopped) return;
+    const size_t total = (size_t) rows * (size_t) n;
+    const bool vec4 = (((uintptr_t) x | (uintptr_t) hx) & 15) == 0 && (total & 3) == 0;
+    if (vec4) {
+        const float4* x4 = reinterpret_cast<const float4*>(x);
+        float4* hx4 = reinterpret_cast<float4*>(hx);
+        const size_t n4 = total >> 2;
+        for (size_t i = threadIdx.x; i < n4; i += blockDim.x) hx4[i] = x4[i];
+    } else {
+        for (size_t i = threadIdx.x; i < total; i += blockDim.x) hx[i] = x[i];
+    }
+    __threadfence_system();
+    __syncthreads();
+    if (threadIdx.x == 0) bell_store_release(&bell->x_seq, s_xs);
+}
+
 __global__ void bell_ring_kernel(const void* const* __restrict__ slots, const int32_t* __restrict__ ids,
                                  const float* __restrict__ w, int n_used, int skip_from, int layer,
                                  const float* __restrict__ x, float* hx, int n, int rows, ExpertBell* bell,
@@ -4070,19 +4103,21 @@ __global__ void bell_ring_kernel(const void* const* __restrict__ slots, const in
     }
     __syncthreads();
     if (s_jobs == 0 || s_stopped) return;
-    const uint32_t ram_rows = s_ram_rows;
-    const bool vec4 = (((uintptr_t) x | (uintptr_t) hx) & 15) == 0 && (n & 3) == 0;
-    for (int r = 0; r < rows; ++r) {
-        if (!(ram_rows >> r & 1u)) continue;
-        const float* xr = x + (size_t) r * n;
-        float* hxr = hx + (size_t) r * n;
-        if (vec4) {
-            const float4* x4 = reinterpret_cast<const float4*>(xr);
-            float4* hx4 = reinterpret_cast<float4*>(hxr);
-            const int n4 = n >> 2;
-            for (int i = threadIdx.x; i < n4; i += blockDim.x) hx4[i] = x4[i];
-        } else {
-            for (int i = threadIdx.x; i < n; i += blockDim.x) hxr[i] = xr[i];
+    if (hx != nullptr) {
+        const uint32_t ram_rows = s_ram_rows;
+        const bool vec4 = (((uintptr_t) x | (uintptr_t) hx) & 15) == 0 && (n & 3) == 0;
+        for (int r = 0; r < rows; ++r) {
+            if (!(ram_rows >> r & 1u)) continue;
+            const float* xr = x + (size_t) r * n;
+            float* hxr = hx + (size_t) r * n;
+            if (vec4) {
+                const float4* x4 = reinterpret_cast<const float4*>(xr);
+                float4* hx4 = reinterpret_cast<float4*>(hxr);
+                const int n4 = n >> 2;
+                for (int i = threadIdx.x; i < n4; i += blockDim.x) hx4[i] = x4[i];
+            } else {
+                for (int i = threadIdx.x; i < n; i += blockDim.x) hxr[i] = xr[i];
+            }
         }
     }
     __threadfence_system();
@@ -4133,6 +4168,14 @@ __global__ void bell_add_kernel(const ExpertBell* bell, const uint32_t* __restri
             }
         }
     }
+}
+
+void bell_publish_rows(const float* x, float* hx, int n, int rows, int layer, ExpertBell* bell, uint32_t* seq,
+                       void* stream) {
+    if (rows < 1 || rows > kBellRows) throw std::invalid_argument("bell_publish_rows: rows");
+    bell_publish_kernel<<<1, 256, 0, cs(stream)>>>(x, hx, n, rows, layer, bell, seq);
+    if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess)
+        throw std::runtime_error(std::string("bell_publish_rows: ") + cudaGetErrorString(e));
 }
 
 void bell_ring(const void* const* slots, const int32_t* ids, const float* w, int n_used, int skip_from, int layer,

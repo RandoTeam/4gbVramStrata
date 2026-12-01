@@ -67,6 +67,8 @@ if(STRATA_BUILD_TESTS)
   add_test(NAME fourgbvram_stream_stage_test COMMAND fourgbvram_stream_stage_test)
   add_executable(fourgbvram_kv_policy_test src/fourgbvram/kv_policy_test.cpp)
   add_test(NAME fourgbvram_kv_policy_test COMMAND fourgbvram_kv_policy_test)
+  add_executable(fourgbvram_miss_policy_test src/fourgbvram/miss_policy_test.cpp)
+  add_test(NAME fourgbvram_miss_policy_test COMMAND fourgbvram_miss_policy_test)
 endif()
 
 # Shared prepared-input GDN recurrence on the tensor cores (gdn_mma_tiles.cuh has the tiles it takes from llama.cpp's

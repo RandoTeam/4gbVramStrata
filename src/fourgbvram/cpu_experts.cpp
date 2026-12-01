@@ -382,10 +382,40 @@ bool cpu_expert_types_ok(int gu_type, int d_type, int n_embd, int n_ff, std::str
     return true;
 }
 
+static void quantize_act_rows(Workers& workers, int rows, const ActFn act_from, const ActFn au_from, bool own_act,
+                              int n_embd, size_t a_bytes, size_t au_bytes, const float* x, uint8_t* actp,
+                              uint8_t* actup) {
+    const auto quantize = [&](int t) {
+        act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
+        if (own_act) au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
+    };
+    if (rows <= kRowsOnCaller)
+        for (int t = 0; t < rows; ++t) quantize(t);
+    else
+        workers.run(rows, quantize);
+}
+
+void cpu_prequant_act(Workers& workers, PreQuantAct& pq, int gu_type, int u_type, int n_embd, int rows, const float* x) {
+    const Rows tg = rows_of(gu_type), tu = rows_of(u_type);
+    pq.rows = rows;
+    pq.n_embd = n_embd;
+    pq.gu_type = gu_type;
+    pq.u_type = u_type;
+    pq.a_bytes = tg.row(n_embd);
+    pq.au_bytes = tu.row(n_embd);
+    pq.own_act = tu.act_type != tg.act_type;
+    pq.act.resize((size_t) rows * pq.a_bytes);
+    if (pq.own_act) pq.act_u.resize((size_t) rows * pq.au_bytes);
+    uint8_t* actp = pq.act.data();
+    uint8_t* actup = pq.own_act ? pq.act_u.data() : actp;
+    quantize_act_rows(workers, rows, tg.act, tu.act, pq.own_act, n_embd, pq.a_bytes, pq.au_bytes, x, actp, actup);
+    pq.valid = true;
+}
+
 void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, int gu_type, int u_type, int d_type,
                  int n_embd, int n_ff, const float* x, float limit, bool gelu, float* out,
                  const std::function<void()>* meanwhile, const uint8_t* late, const std::function<void(int)>* wait,
-                 float situ_beta, float situ_lb) {
+                 float situ_beta, float situ_lb, const PreQuantAct* prequant) {
     const Rows tg = rows_of(gu_type), tu = rows_of(u_type), td = rows_of(d_type);
     const size_t gu_row = Q::row_bytes(gu_type, n_embd);
     const size_t u_row = Q::row_bytes(u_type, n_embd);
@@ -399,23 +429,26 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     static thread_local std::vector<uint8_t> act, act_u, hq;
     static thread_local std::vector<float> h;
     static thread_local std::vector<int> by, run;
-    act.resize((size_t) rows * a_bytes);
-    if (own_act) act_u.resize((size_t) rows * au_bytes);
     hq.resize((size_t) n * h_bytes);
     h.resize((size_t) n * n_ff);
-    // Quantizing the activations takes about a microsecond a row.  A few rows are done here: sharing them out cost
-    // a round of the workers, more than the rows.  Many rows on one thread kept the others waiting.
-    uint8_t* actp = act.data();
-    uint8_t* actup = own_act ? act_u.data() : actp;
-    const ActFn act_from = tg.act, au_from = tu.act;
-    const auto quantize = [&](int t) {
-        act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
-        if (own_act) au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
-    };
-    if (rows <= kRowsOnCaller)
-        for (int t = 0; t < rows; ++t) quantize(t);
-    else
-        workers.run(rows, quantize);
+    const uint8_t* actp = nullptr;
+    const uint8_t* actup = nullptr;
+    if (prequant && prequant->valid && prequant->rows == rows && prequant->n_embd == n_embd &&
+        prequant->gu_type == gu_type && prequant->u_type == u_type && prequant->a_bytes == a_bytes &&
+        prequant->au_bytes == au_bytes) {
+        actp = prequant->act.data();
+        actup = own_act ? prequant->act_u.data() : actp;
+    } else {
+        act.resize((size_t) rows * a_bytes);
+        if (own_act) act_u.resize((size_t) rows * au_bytes);
+        // Quantizing the activations takes about a microsecond a row.  A few rows are done here: sharing them out cost
+        // a round of the workers, more than the rows.  Many rows on one thread kept the others waiting.
+        uint8_t* mut_act = act.data();
+        uint8_t* mut_actu = own_act ? act_u.data() : mut_act;
+        quantize_act_rows(workers, rows, tg.act, tu.act, own_act, n_embd, a_bytes, au_bytes, x, mut_act, mut_actu);
+        actp = mut_act;
+        actup = mut_actu;
+    }
     const size_t au_step = own_act ? au_bytes : a_bytes;
 
     // The uses of one expert next to each other (by), and where each expert's run of them starts (run).
