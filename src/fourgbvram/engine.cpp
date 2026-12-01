@@ -8233,7 +8233,7 @@ void Engine::layer_pack(int il, const Pack& p, float* rows) {
 static int spill_window_read_cap() {
     static const int cap = [] {
         const char* v = std::getenv("STRATA_SPILL_WIN_READ");
-        if (!v || !v[0]) return 64;
+        if (!v || !v[0]) return 0;
         return std::clamp(std::atoi(v), 0, 256);
     }();
     return cap;
