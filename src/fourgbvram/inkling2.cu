@@ -4030,9 +4030,39 @@ void ink_softcap(float* logits, int n_keep, int n_all, int rows, float cap, void
     launched("ink_softcap");
 }
 
-// The warps of a block of the value kernel: as many as have their sums in a block's shared memory.
+struct SmCaps {
+    int sms;
+    int max_th;
+};
+
+static SmCaps sm_caps() {
+    static const SmCaps caps = [] {
+        int dev = 0, sms = 1, max_th = 2048;
+        if (cudaGetDevice(&dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess)
+            return SmCaps{1, 2048};
+#if !defined(STRATA_USE_HIP)
+        if (cudaDeviceGetAttribute(&max_th, cudaDevAttrMaxThreadsPerMultiProcessor, dev) != cudaSuccess) max_th = 2048;
+#endif
+        return SmCaps{sms, max_th};
+    }();
+    return caps;
+}
+
+// The warps of a block of the value kernel: as many as have their sums in a block's shared memory, capped at 16
+// on 48-warp SMs (sm_86/sm_89, 1536 max threads/SM) so 3 blocks/SM = 48 warps/SM (100% occupancy vs 66.7% with 32).
 static int value_warps(int n_head, int n_kv, int dim) {
-    return (int) std::min<size_t>(32, kValueShared / ((size_t) (n_head / n_kv) * dim * sizeof(float)));
+    const int cap = (int) std::min<size_t>(32, kValueShared / ((size_t) (n_head / n_kv) * dim * sizeof(float)));
+    static const int forced = [] {
+        const char* v = std::getenv("STRATA_INK_VAL_WARPS");
+        const int n = v ? std::atoi(v) : 0;
+        return n >= 4 && n <= 32 ? n : 0;
+    }();
+    if (forced) return std::min(forced, cap);
+    const auto [sms, max_th] = sm_caps();
+    (void) sms;
+    if (max_th == 1536 && cap > 16) return 16;
+    return cap;
 }
 
 // ink_score_kernel() for a call's caches and heads
@@ -4043,10 +4073,7 @@ template <int LH> static auto score_kernel_lh(const InkAttn& a) {
 static auto score_kernel(const InkAttn& a) { return a.dim == 128 ? score_kernel_lh<4>(a) : score_kernel_lh<2>(a); }
 
 // ink_score_kernel()'s steps for `rows` blocks of up to nk_max keys: kScoreSteps (a block 256 keys) when that still
-// gives each multiprocessor kScoreFill blocks, else the most that do, down to 1 (a block 32 keys, the launch of a
-// warp a step).  A short context gets the blocks to keep the card's multiprocessors busy (302 keys made 16 blocks
-// of 256 for 68 multiprocessors), a long one a block's queries loaded for more keys.  A key's score is the same bits
-// in every shape.  STRATA_INK_SCORE_STEPS=1, 2, 4 or 8 sets it (for fourgbvram_inkling2_attend_test).
+// gives each multiprocessor kScoreFill (3 on 48-warp Ampere SMs) blocks, else the most that do, down to 1.
 constexpr int kScoreFill = 2;
 static int score_steps(int rows, int nk_max) {
     static const int forced = [] {
@@ -4055,13 +4082,12 @@ static int score_steps(int rows, int nk_max) {
         return n == 1 || n == 2 || n == 4 || n == 8 ? n : 0;
     }();
     if (forced) return forced;
-    int dev = 0, sms = 1;
-    if (cudaGetDevice(&dev) != cudaSuccess || cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess)
-        return kScoreSteps;
+    const auto [sms, max_th] = sm_caps();
+    const int fill = max_th == 1536 ? 3 : kScoreFill;
     int steps = kScoreSteps;
     for (; steps > 1; steps /= 2) {
         const long long keys = (long long) kScoreWarps * kScoreKeys * steps;
-        if ((long long) rows * ((nk_max + keys - 1) / keys) >= (long long) kScoreFill * sms) break;
+        if ((long long) rows * ((nk_max + keys - 1) / keys) >= (long long) fill * sms) break;
     }
     return steps;
 }

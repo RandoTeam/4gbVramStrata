@@ -74,6 +74,7 @@ private:
         uint16_t* k_delta = nullptr;   ///< n_kv * dim / kQ8_0Values halves a row, one a block
         int8_t* v_code = nullptr;
         uint16_t* v_delta = nullptr;
+        void* v_q5 = nullptr;       ///< --kv k8v5: WHT256-rotated Q5_1 V cache blocks
         // The halves a prompt batch's cuBLAS reads: the model's one pair, not this layer's (a pair a layer would
         // cost as much as the fp16 cache the quantization replaced), so a layer that is not the one that left it
         // converts its own codes in from row 0.  attend_q8 is a single-query attention - its readers are written

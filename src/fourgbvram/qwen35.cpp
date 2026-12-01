@@ -83,6 +83,9 @@ void Qwen35::load_geometry() {
         throw std::runtime_error("--kv " + std::string(opt_.kv_format == KvFmt::kQ4_0 ? "q4_0" : "q8_0") +
                                  " needs n_kv*head_dim to be a multiple of 32 (ggml QK8_0 / QK4_0); this model "
                                  "has " + std::to_string(n_kv_ * head_dim_));
+    if (k8v5() && head_dim_ % 256 != 0)
+        throw std::runtime_error("--kv k8v5 needs head_dim divisible by 256; this model has " +
+                                 std::to_string(head_dim_));
     const MetaValue* rot = find("rope.dimension_count");
     n_rot_ = rot ? (int) rot->u : head_dim_;
     s_dim_ = shape_i("ssm.state_size");
@@ -199,12 +202,19 @@ void Qwen35::alloc_caches() {
         std::fprintf(stderr, "strata-fourgbvram: q4_0 KV cache: %zu bytes a row (%zu K + %zu V)\n", 2 * q4_row_bytes,
                      q4_row_bytes, q4_row_bytes);
     }
+    if (k8v5() && !axes_) {
+        const size_t k_row = (size_t) n_kv_ * head_dim_ + (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t);
+        const size_t v_row = (size_t) n_kv_ * (head_dim_ / 32) * kQ5_1BlockBytes;
+        std::fprintf(stderr, "strata-fourgbvram: k8v5 KV cache: %zu bytes a row (%zu K + %zu V, WHT256)\n",
+                     k_row + v_row, k_row, v_row);
+    }
     const size_t past_n = size_t(3) * conv_dim_, s_n = size_t(v_heads_) * s_dim_ * s_dim_;
     const size_t row = (size_t) n_kv_ * head_dim_ * sizeof(uint16_t);
     const size_t width = (size_t) n_kv_ * head_dim_;   // a key's or a value's codes a row
     const size_t codes_row = width;                                                  // int8
     const size_t scales_row = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t);  // fp16
     const size_t q4_row = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(block_q4_0);    // Q4_0
+    const size_t q5_row = (size_t) n_kv_ * (head_dim_ / 32) * kQ5_1BlockBytes;       // Q5_1
     int8_t* codes = nullptr;
     uint16_t* scales = nullptr;
 #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
@@ -265,6 +275,10 @@ void Qwen35::alloc_caches() {
                 B.h_v_codes = (int8_t*) hmalloc(full * codes_row, "pinned RAM attention v_codes");
                 B.h_v_scales = (uint16_t*) hmalloc(full * scales_row, "pinned RAM attention v_scales");
             }
+        } else if (k8v5()) {
+            B.k_codes = (int8_t*) kv_alloc(codes_row, 1);
+            B.k_scales = (uint16_t*) kv_alloc(scales_row, 1);
+            B.v_q5 = kv_alloc(q5_row, 1);
         } else {
             B.keys = (uint16_t*) kv_alloc(row, 1);
             B.vals = (uint16_t*) kv_alloc(row, 1);
@@ -400,10 +414,15 @@ void Qwen35::assign_scratch() {
         score_ = fbuf((size_t) chunk_ * n_head_ * opt_.max_context);   // else alloc_caches()'s
 #endif
         if (!scratch_alias && buf_rows_ >= kStageRows) awork_ = fbuf(heads + heads / 2 + 1 + 3 * n * n_head_);   // a prompt batch's attention
-        if (buf_rows_ >= kStageRows && codes_read()) {
-            // the K and V blocks a q8 prompt batch dequantizes, side by side; work_halves_ halves each
+        if (buf_rows_ >= kStageRows && (codes_read() || k8v5())) {
+            // the K and V blocks a q8/k8v5 prompt batch dequantizes, side by side; work_halves_ halves each
             work_halves_ = kQ8WorkRows * (size_t) n_kv_ * head_dim_;
             q8w_ = fbuf((2 * work_halves_ + 1) / 2);
+        }
+        if (k8v5() && !q8c_) {
+            q8c_ = (int8_t*) dmalloc((size_t) rows_ * n_head_ * head_dim_, "the queries as codes");
+            q8d_ = (uint16_t*) dmalloc((size_t) rows_ * n_head_ * (head_dim_ / kQ8_0Values) * sizeof(uint16_t),
+                                       "the queries as deltas");
         }
         if (kv_ring() > 0) {
             // a streamed layer's attention pieces: each piece's output and its (max, sum) pairs (attn_stream())
@@ -432,7 +451,7 @@ void Qwen35::assign_scratch() {
     // read 8,210 tokens/s instead of 5,837; the answers part from the old path's at near-ties.  A card it does not fit
     // keeps the old path without a word, unless STRATA_FATTN=1 asked for it.
     const char* fa = std::getenv("STRATA_FATTN");
-    if (buf_rows_ >= kStageRows && !(fa && std::atoi(fa) == 0) && !fattn_) {   // assign_scratch() runs twice: say it once
+    if (!k8v5() && buf_rows_ >= kStageRows && !(fa && std::atoi(fa) == 0) && !fattn_) {   // assign_scratch() runs twice: say it once
         fattn_ = fattn_fits(head_dim_, n_head_, n_kv_, buf_rows_, (size_t) chunk_ * n_head_ * opt_.max_context);
         if (fattn_ || (fa && std::atoi(fa) == 1))
             std::fprintf(stderr, "strata-fourgbvram: STRATA_FATTN: prompt attention %s\n",
@@ -443,7 +462,7 @@ void Qwen35::assign_scratch() {
     // STRATA_FDEC=0, from 4,096 positions of context, below which its kernel was the slower one (docs/DETAILS.md);
     // STRATA_FDEC=1 from the first position, as the opt-in was.  At 100K Qwen3.6 wrote 230 tokens/s instead of 106.
     const char* fd = std::getenv("STRATA_FDEC");
-    if (!(fd && std::atoi(fd) == 0) && !fdec_) {
+    if (!k8v5() && !(fd && std::atoi(fd) == 0) && !fdec_) {
         fdec_ = fdec_fits(head_dim_, n_head_, n_kv_, (int) opt_.max_context, (size_t) chunk_ * n_head_ * opt_.max_context);
         fdec_from_ = fd && std::atoi(fd) == 1 ? 0 : 4096;
         if (fdec_ || (fd && std::atoi(fd) == 1))
@@ -484,6 +503,10 @@ void Qwen35::save_layer(int il, int64_t, uint8_t* dst) {
 }
 
 size_t Qwen35::card_row_bytes() const {
+    if (k8v5())
+        return (size_t) n_attn_ *
+               ((size_t) n_kv_ * head_dim_ + (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t) +
+                (size_t) n_kv_ * (head_dim_ / 32) * kQ5_1BlockBytes);
     if (opt_.kv_format == KvFmt::kQ4_0) return (size_t) n_attn_ * 2 * (size_t) n_kv_ * (head_dim_ / 32) * sizeof(block_q4_0);
     if (opt_.kv_format == KvFmt::kQ8_0)
         return (size_t) n_attn_ * 2 *
@@ -497,6 +520,23 @@ void Qwen35::save_card_rows(int64_t first, int64_t n, uint8_t* dst) {
     ck(cudaStreamSynchronize(cs(st_)), "save rows");
     if (kv_stream_) ck(cudaStreamSynchronize(cs(kv_stream_)), "save rows kv_stream");
     const int ring = kv_ring();   // a streamed cache's rows are in its host copy
+    if (k8v5()) {
+        const size_t crow = (size_t) n_kv_ * head_dim_,
+                     srow = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t),
+                     q5_row = (size_t) n_kv_ * (head_dim_ / 32) * kQ5_1BlockBytes;
+        const auto save_part = [&](const void* cache, size_t width) {
+            ck(cudaMemcpy(dst, (const uint8_t*) cache + (size_t) first * width, (size_t) n * width,
+                          cudaMemcpyDeviceToHost), "save rows k8v5");
+            dst += (size_t) n * width;
+        };
+        for (const Block& B : blocks_) {
+            if (!B.k_codes || n == 0) continue;
+            save_part(B.k_codes, crow);
+            save_part(B.k_scales, srow);
+            save_part(B.v_q5, q5_row);
+        }
+        return;
+    }
     if (opt_.kv_format == KvFmt::kQ4_0) {
         const size_t q4_row = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(block_q4_0);
         const size_t at = (size_t) first * q4_row, bytes = (size_t) n * q4_row;
@@ -642,6 +682,23 @@ void Qwen35::load_card_rows(const uint8_t* src, int64_t from, int64_t count, int
     if (kv_stream_) ck(cudaStreamSynchronize(cs(kv_stream_)), "load rows kv_stream");
     prefetched_il_ = -1;
     const int ring = kv_ring();
+    if (k8v5()) {
+        const size_t crow = (size_t) n_kv_ * head_dim_,
+                     srow = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t),
+                     q5_row = (size_t) n_kv_ * (head_dim_ / 32) * kQ5_1BlockBytes;
+        const auto load_part = [&](void* cache, size_t width) {
+            ck(cudaMemcpy((uint8_t*) cache + (size_t) first * width, src + (size_t) (first - from) * width,
+                          (size_t) n * width, cudaMemcpyHostToDevice), "load rows k8v5");
+            src += (size_t) count * width;
+        };
+        for (const Block& B : blocks_) {
+            if (!B.k_codes || n == 0) continue;
+            load_part(B.k_codes, crow);
+            load_part(B.k_scales, srow);
+            load_part(B.v_q5, q5_row);
+        }
+        return;
+    }
     if (opt_.kv_format == KvFmt::kQ4_0) {
         const size_t q4_row = (size_t) n_kv_ * (head_dim_ / 32) * sizeof(block_q4_0);
         const size_t at = (size_t) first * q4_row, bytes = (size_t) n * q4_row;
@@ -861,6 +918,16 @@ void Qwen35::attn_store(Block& B, int64_t pos, int n) {
         } else {
             store_q8(k_, B.k_codes, B.k_scales, n_kv_ * head_dim_, pos, n, st_, kv_rs_);
             store_q8(v_, B.v_codes, B.v_scales, n_kv_ * head_dim_, pos, n, st_, kv_rs_);
+        }
+    } else if (k8v5()) {
+        wht256_rows(k_, n * n_kv_ * (head_dim_ / 256), st_);
+        wht256_rows(v_, n * n_kv_ * (head_dim_ / 256), st_);
+        if (at) {
+            store_int8_at(k_, B.k_codes, B.k_scales, n_kv_, head_dim_, n, at, 0, st_);
+            store_q5_1_at(v_, B.v_q5, n_kv_, head_dim_, n, at, 0, st_);
+        } else {
+            store_int8(k_, B.k_codes, B.k_scales, n_kv_, head_dim_, pos, n, st_);
+            store_q5_1(v_, B.v_q5, n_kv_, head_dim_, pos, n, st_);
         }
     } else if (at) {
         store_f16_at(k_, B.keys, n_kv_ * head_dim_, at, n, 0, st_);
@@ -1238,33 +1305,49 @@ void Qwen35::attn(Block& B, int il, int64_t pos, int n) {
                    st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
     attn_store(B, pos, n);
     const float scale = 1.f / std::sqrt((float) head_dim_);
-    const bool q8 = codes_read();
-    // a prompt batch through cuBLAS; a few tokens with the kernels that give a token the same bits in any company
-    if (n >= kStageRows) {
-        // a prompt batch: the fp16 path passes the caches where they lie (null caches and no workspace under q8);
-        // under q8 each block of K and V the products read is dequantized into q8w_ (kwork then vwork)
-        const uint16_t* kc = q8 ? nullptr : B.keys;
-        const uint16_t* vc = q8 ? nullptr : B.vals;
-        uint16_t* kw = q8 ? (uint16_t*) q8w_ : nullptr;
-        uint16_t* vw = q8 ? kw + work_halves_ : nullptr;
-        const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
-        if (!(fattn_ && (q8 ? fattn_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, att_,
-                                       head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_)
-                            : fattn_f16(q_, B.keys, B.vals, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_,
-                                        score_floats, st_))))
-            attend_batch(blas_, q_, kc, vc, pos, n, score_, score_floats, awork_, att_, head_dim_, n_head_, n_kv_, scale,
-                         st_, 0, 0, false, q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{},
-                         q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{}, kw, vw, q8 ? work_halves_ : 0);
-    } else if (!(fdec_ && pos >= fdec_from_ &&
-                 (q8 ? fdec_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, at,
-                                        at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale, score_,
-                                        (size_t) chunk_ * n_head_ * opt_.max_context, st_)
-                              : fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, head_dim_, n_head_,
-                                         n_kv_, scale, score_, (size_t) chunk_ * n_head_ * opt_.max_context, st_))))
-        attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_,
-               n_kv_, scale, st_, 0, 0, false, at, at ? room(n) : 0, /*score_floats*/ 0,
-               q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{}, nullptr,
-               (size_t) chunk_ * n_head_ * opt_.max_context /*part_floats: STRATA_HIP_SPLIT_ATTEND's partial sums*/);
+    if (k8v5()) {
+        wht256_rows(q_, n * n_head_ * (head_dim_ / 256), st_);
+        if (n >= kStageRows) {
+            uint16_t* kw = (uint16_t*) q8w_;
+            uint16_t* vw = kw + work_halves_;
+            attend_batch(blas_, q_, nullptr, nullptr, pos, n, score_, (size_t) chunk_ * n_head_ * opt_.max_context,
+                         awork_, att_, head_dim_, n_head_, n_kv_, scale, st_, 0, 0, false,
+                         Kvq8{B.k_codes, B.k_scales, 0}, Kvq8{}, kw, vw, work_halves_, nullptr, nullptr, nullptr,
+                         B.v_q5);
+        } else {
+            attend_k8v5(q_, KvInt8{q8c_, q8d_}, KvInt8{B.k_codes, B.k_scales}, B.v_q5, pos, n, score_, chunk_, att_,
+                        head_dim_, n_head_, n_kv_, scale, st_, 0, 0, false, at, at ? room(n) : 0);
+        }
+        wht256_rows(att_, n * n_head_ * (head_dim_ / 256), st_);
+    } else {
+        const bool q8 = codes_read();
+        // a prompt batch through cuBLAS; a few tokens with the kernels that give a token the same bits in any company
+        if (n >= kStageRows) {
+            // a prompt batch: the fp16 path passes the caches where they lie (null caches and no workspace under q8);
+            // under q8 each block of K and V the products read is dequantized into q8w_ (kwork then vwork)
+            const uint16_t* kc = q8 ? nullptr : B.keys;
+            const uint16_t* vc = q8 ? nullptr : B.vals;
+            uint16_t* kw = q8 ? (uint16_t*) q8w_ : nullptr;
+            uint16_t* vw = q8 ? kw + work_halves_ : nullptr;
+            const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
+            if (!(fattn_ && (q8 ? fattn_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, att_,
+                                           head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_)
+                                : fattn_f16(q_, B.keys, B.vals, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_,
+                                            score_floats, st_))))
+                attend_batch(blas_, q_, kc, vc, pos, n, score_, score_floats, awork_, att_, head_dim_, n_head_, n_kv_, scale,
+                             st_, 0, 0, false, q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{},
+                             q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{}, kw, vw, q8 ? work_halves_ : 0);
+        } else if (!(fdec_ && pos >= fdec_from_ &&
+                     (q8 ? fdec_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, at,
+                                            at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale, score_,
+                                            (size_t) chunk_ * n_head_ * opt_.max_context, st_)
+                                  : fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, head_dim_, n_head_,
+                                             n_kv_, scale, score_, (size_t) chunk_ * n_head_ * opt_.max_context, st_))))
+            attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_,
+                   n_kv_, scale, st_, 0, 0, false, at, at ? room(n) : 0, /*score_floats*/ 0,
+                   q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{}, nullptr,
+                   (size_t) chunk_ * n_head_ * opt_.max_context /*part_floats: STRATA_HIP_SPLIT_ATTEND's partial sums*/);
+    }
     mul_sigmoid(att_, qg_ + head_dim_, head_dim_, n * n_head_, 2 * head_dim_, false, st_);
     lin(B.wo, att_, ao_, n);
 }
@@ -1280,17 +1363,24 @@ void Qwen35::attn_block_pass(Block& B, int il, int64_t pos, int n) {
     head_norm_rope(qg_, 2 * head_dim_, fp(B.q_norm), q_, head_dim_, n_head_, n_rot_, theta_scale_, first, n, rms_eps_,
                    st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
     attn_store(B, pos, n);
-    const bool q8 = codes_read();
     const float scale = 1.f / std::sqrt((float) head_dim_);
-    const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
-    if (!(fdec_block_ && fdec_ && pos >= fdec_from_ &&
-          (q8 ? fdec_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, at,
-                        at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_, true)
-              : fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale,
-                         score_, score_floats, st_, true))))
-        attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_,
-               n_kv_, scale, st_, 0, 0, true, at, at ? room(n) : 0, 0,
-               q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{});
+    if (k8v5()) {
+        wht256_rows(q_, n * n_head_ * (head_dim_ / 256), st_);
+        attend_k8v5(q_, KvInt8{q8c_, q8d_}, KvInt8{B.k_codes, B.k_scales}, B.v_q5, pos, n, score_, chunk_, att_,
+                    head_dim_, n_head_, n_kv_, scale, st_, 0, 0, true, at, at ? room(n) : 0);
+        wht256_rows(att_, n * n_head_ * (head_dim_ / 256), st_);
+    } else {
+        const bool q8 = codes_read();
+        const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
+        if (!(fdec_block_ && fdec_ && pos >= fdec_from_ &&
+              (q8 ? fdec_q8(q_, Kvq8{B.k_codes, B.k_scales, kv_rs_}, Kvq8{B.v_codes, B.v_scales, kv_rs_}, pos, n, at,
+                            at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_, true)
+                  : fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, head_dim_, n_head_, n_kv_, scale,
+                             score_, score_floats, st_, true))))
+            attend(q_, q8 ? nullptr : B.keys, q8 ? nullptr : B.vals, pos, n, score_, chunk_, att_, head_dim_, n_head_,
+                   n_kv_, scale, st_, 0, 0, true, at, at ? room(n) : 0, 0,
+                   q8 ? Kvq8{B.k_codes, B.k_scales, kv_rs_} : Kvq8{}, q8 ? Kvq8{B.v_codes, B.v_scales, kv_rs_} : Kvq8{});
+    }
     mul_sigmoid(att_, qg_ + head_dim_, head_dim_, n * n_head_, 2 * head_dim_, false, st_);
     lin(B.wo, att_, ao_, n);
 }
@@ -1379,7 +1469,7 @@ void Qwen35::attn_rows(Block& B, int il, int n) {
     }
     // The same for an fp16 cache, when attend_seqs() has the launches attend() would run for every sequence.
     // Otherwise the loop below, a sequence at a time.
-    if (!codes && ring == 0 && n <= RowHalves::kMax) {
+    if (!codes && !k8v5() && ring == 0 && n <= RowHalves::kMax) {
         RowHalves keys, vals;
         for (int r = 0; r < n; ++r) {
             keys.rows[r] = (uint16_t*) seq_buf(rows_of_[r].seq, B.keys);
@@ -1442,6 +1532,24 @@ void Qwen35::attn_rows(Block& B, int il, int n) {
             attn_stream(B, il, r.pos, m, false, q_ + i * hq, att_ + i * hq);
             continue;
         }
+        const int64_t keep = pos_;
+        pos_ = r.pos;
+        const int sized = room(m);
+        pos_ = keep;
+        if (k8v5()) {
+            wht256_rows(q_ + i * hq, m * n_head_ * (head_dim_ / 256), st_);
+            wht256_rows(k_ + i * kv, m * n_kv_ * (head_dim_ / 256), st_);
+            wht256_rows(v_ + i * kv, m * n_kv_ * (head_dim_ / 256), st_);
+            int8_t* kc8 = (int8_t*) seq_buf(r.seq, B.k_codes);
+            uint16_t* kd8 = (uint16_t*) seq_buf(r.seq, B.k_scales);
+            void* vq5 = seq_buf(r.seq, B.v_q5);
+            store_int8_at(k_ + i * kv, kc8, kd8, n_kv_, head_dim_, m, ai, 0, st_);
+            store_q5_1_at(v_ + i * kv, vq5, n_kv_, head_dim_, m, ai, 0, st_);
+            attend_k8v5(q_ + i * hq, KvInt8{q8c_, q8d_}, KvInt8{kc8, kd8}, vq5, r.pos, m, score_, chunk_,
+                        att_ + i * hq, head_dim_, n_head_, n_kv_, scale, st_, 0, 0, false, ai, sized);
+            wht256_rows(att_ + i * hq, m * n_head_ * (head_dim_ / 256), st_);
+            continue;
+        }
         Kvq8 kq{}, vq{};
         uint16_t *kc = nullptr, *vc = nullptr;
         if (q4) {
@@ -1465,10 +1573,6 @@ void Qwen35::attn_rows(Block& B, int il, int n) {
             store_f16_at(k_ + i * kv, kc, (int) kv, ai, m, 0, st_);
             store_f16_at(v_ + i * kv, vc, (int) kv, ai, m, 0, st_);
         }
-        const int64_t keep = pos_;
-        pos_ = r.pos;
-        const int sized = room(m);
-        pos_ = keep;
         const size_t sf = (size_t) chunk_ * n_head_ * opt_.max_context;
         if (!(fdec_ && r.pos >= fdec_from_ &&
               (codes ? fdec_q8(q_ + i * hq, kq, vq, r.pos, m, ai, sized, att_ + i * hq, head_dim_, n_head_, n_kv_,

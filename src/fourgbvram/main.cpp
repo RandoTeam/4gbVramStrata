@@ -1688,7 +1688,8 @@ void usage() {
                  "                         the same Q8_0 rule with the codes and their deltas in two arrays, so a\n"
                  "                         reader takes four codes to a load; int8k keeps the keys' side\n"
                  "                         quantized and the values' in fp16); fp8 (Inkling 2's: the caches in\n"
-                 "                         8 bits, about 0.7 GB less VRAM at a 32K context)\n"
+                 "                         8 bits, about 0.7 GB less VRAM at a 32K context); k8v5 (opt-in\n"
+                 "                         Gemma 4 / Clover: WHT256-rotated Q8_0 K + Q5_1 V, CUDA only)\n"
 #if defined(STRATA_GPU_METAL)
                  "                         Metal default: q8_0 for a compatible Qwen35MoE geometry, else fp16\n"
 #endif
@@ -1905,8 +1906,10 @@ int main(int argc, char** argv) {
             else if (fmt == "int8") o.kv_format = KvFmt::kInt8;
             else if (fmt == "int8k") o.kv_format = KvFmt::kInt8K;
             else if (fmt == "fp8") o.kv_format = KvFmt::kFp8;
+            else if (fmt == "k8v5") o.kv_format = KvFmt::kK8V5;
             else {
-                std::fprintf(stderr, "strata-fourgbvram: --kv %s: unknown format (use fp16, q8_0, q4_0, int8, int8k or fp8)\n",
+                std::fprintf(stderr,
+                             "strata-fourgbvram: --kv %s: unknown format (use fp16, q8_0, q4_0, int8, int8k, fp8 or k8v5)\n",
                              fmt.c_str());
                 std::exit(2);
             }

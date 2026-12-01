@@ -82,6 +82,8 @@ private:
         // q8 codes above, dequantized from them.  Without --kv-resident they are the whole cache.
         block_q4_0* k_q4 = nullptr;
         block_q4_0* v_q4 = nullptr;
+        // --kv k8v5 (CUDA opt-in): WHT256-rotated Q8_0 K (k_codes/k_scales above) + Q5_1 V (v_q5).
+        void* v_q5 = nullptr;
         // --kv-resident N (N < max_context): the caches above hold only the last N rows (row p at p % N), and the
         // host copy of the whole context is pinned RAM here, in the cache's own format.  Attention streams the cold
         // rows from it through the staging buffers (attn_stream()).
@@ -161,6 +163,8 @@ private:
     float* awork_ = nullptr;   ///< a prompt batch's attention (attend_batch)
     float* q8w_ = nullptr;             ///< a q8 prompt batch's K and V blocks, dequantized to fp16 (kwork | vwork)
     size_t work_halves_ = 0;           ///< the halves of each of q8w_'s two halves (kQ8WorkRows rows at most)
+    int8_t* q8c_ = nullptr;            ///< --kv k8v5: queries quantized as int8 codes
+    uint16_t* q8d_ = nullptr;          ///< --kv k8v5: query block deltas
     bool fattn_ = false;               ///< a prompt batch through fattn_q8() / fattn_f16() (STRATA_FATTN=0: never)
     bool fdec_ = false;                ///< a few tokens through fdec_q8() / fdec_f16() (STRATA_FDEC=0: never)
     bool fdec_block_ = false;          ///< opt-in STRATA_FDEC_BLOCK=1: attn_block_pass() also uses fdec_ when fdec_ is on

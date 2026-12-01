@@ -14,6 +14,8 @@
 #include "hip_prefill_gemm.cuh"
 #include "hip_split_attend.cuh"
 #include "hip_value_split.cuh"
+#elif !defined(STRATA_GPU_METAL)
+#include "kv_k8v5.cuh"
 #endif
 
 #include <algorithm>
@@ -4896,11 +4898,48 @@ __global__ void attn_value_int8_kernel(const float* __restrict__ score, const Kv
     }
 }
 
-}  // namespace
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+__global__ void attn_value_q5_1_kernel(const float* __restrict__ score, const block_q5_1_kv* __restrict__ vb,
+                                       float* __restrict__ out, int n_keys, int dim, int n_head, int kv_heads,
+                                       long long pos, int first, int tokens, int window, int ring, long long last,
+                                       const long long* __restrict__ at) {
+    static_assert(VALUE_DIMS == WARP && VALUE_QUERIES <= WARP, "warp matches Q5_1 32-element block");
+    __shared__ float share[VALUE_QUERIES][VALUE_SHARES][VALUE_DIMS];
+    const int pb = dim / 32;
+    const int per = n_head / kv_heads, dims = (dim + VALUE_DIMS - 1) / VALUE_DIMS;
+    const int g = blockIdx.x / dims, q0 = blockIdx.y * VALUE_QUERIES;
+    const int live = min(VALUE_QUERIES, tokens * per - q0);
+    const int lane = threadIdx.x % VALUE_DIMS, s = threadIdx.x / VALUE_DIMS;
+    const int d = (blockIdx.x % dims) * VALUE_DIMS + lane;
+    const long long p = (at ? *at : pos) + first;
+    long long lo;
+    const int span = attn_span(p, tokens, window, last, &lo);
+    const int mine = q0 + min(lane % VALUE_QUERIES, live - 1);
+    const size_t row_b = (size_t) kv_heads * pb;
+    float sums[VALUE_QUERIES];
+    attn_values_for_q5_1<VALUE_QUERIES, VALUE_DIMS, VALUE_SHARES>(
+        live, score + (size_t(mine / per) * n_head + g * per + mine % per) * n_keys, vb, row_b, (size_t) g * pb,
+        ring > 0 ? (lo + s) % ring : lo + s, ring, min(d, dim - 1), span, sums);
+    for (int i = 0; i < live; ++i) {
+        long long own;
+        attn_rows(p + (q0 + i) / per, window, last, &own);
+        share[i][(s + VALUE_SHARES - int((own - lo) % VALUE_SHARES)) % VALUE_SHARES][lane] = sums[i];
+    }
+    __syncthreads();
+    if (s != 0 || d >= dim) return;
+    for (int i = 0; i < live; ++i) {
+        float sum = share[i][0][lane];
+        for (int k = 1; k < VALUE_SHARES; ++k) sum += share[i][k][lane];
+        const int query = q0 + i;
+        out[((size_t(first) + query / per) * n_head + g * per + query % per) * dim + d] = sum;
+    }
+}
+#endif
 
-void attend_int8(const float* q, KvInt8 q8, KvInt8 k, KvInt8 v, int64_t pos, int rows, float* score, int chunk,
-               float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window, int ring,
-               bool whole, const long long* at, int room) {
+template <class ValueFn>
+void attend_int8_with_values(const float* q, KvInt8 q8, KvInt8 k, int64_t pos, int rows, float* score, int chunk,
+                             float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window,
+                             int ring, bool whole, const long long* at, int room, ValueFn&& emit_values) {
     if (at && (whole || room < 1)) throw std::invalid_argument("attend_int8: a position on the card needs its room");
     if (uintptr_t(q) % (SCORE_VALUES * sizeof(float)))
         throw std::invalid_argument("attend_int8: queries are read four values at a time");
@@ -4908,47 +4947,27 @@ void attend_int8(const float* q, KvInt8 q8, KvInt8 k, KvInt8 v, int64_t pos, int
     const int per = n_head / kv_heads;
     for (int first = 0; first < rows; first += chunk) {
         const int c = std::min(chunk, rows - first);
-        // this chunk's queries in the cache's own form, at the rows the score kernel will look them up at
         store_int8(q + (size_t) first * n_head * dim, const_cast<int8_t*>(q8.code),
                    const_cast<uint16_t*>(q8.delta), n_head, dim, first, c, stream);
         const long long p = pos + first, lo = window > 0 && p >= window ? p - window + 1 : 0;
         const int keys = at ? room : int((whole ? last : p + c - 1) - lo) + 1;
-        // One warp is a (key, group) pair, so the grid is the pairs over the warps a block holds - the plain
-        // kernel's own sizing.  (The register-blocked fp16 kernel also wrote `grid(units, SCORE_WARPS)` there,
-        // but its `units` was already a warp count; copying that line here sized the grid a quarter too small
-        // and left every key past the fourth without a score at all.)
         const unsigned threads = SCORE_WARPS * WARP;
         const auto go = [&](auto kernel) {
             kernel<<<grid(size_t(keys) * kv_heads, SCORE_WARPS), threads, 0, cs(stream)>>>(
                 q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
         };
-        // The head's size is the template: a lane owns dim / WARP of the head's values, the run the dp4a walks.
-        // go is the plain kernel, kept as the fallback for a group whose heads do not divide by 4.
         {
-            const auto reg = [&](auto kernel) {   // this one's units are a warp count, not a block count
+            const auto reg = [&](auto kernel) {
                 const unsigned units = grid(size_t(keys), SCORE_KEYS) * kv_heads;
                 kernel<<<grid(units, SCORE_WARPS), threads, 0, cs(stream)>>>(
                     q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
             };
-            // The register-blocked kernel is the default: a warp walks SCORE_KEYS rows while a token's queries (and
-            // their codes and deltas) stay in its registers, which on a prompt batch - 8 queries at once rather than
-            // a decode's 1 - takes q8 from 1.37x of fp16 to 0.99x at 8k keys and from 1.24x to 0.88x at 32k.
-            // (An earlier note here said the plain kernel won; that comparison ran the plain one with a grid a
-            // quarter too small, so it was doing a quarter of the work.  Set STRATA_KV_REG=0 to get it back.)
-            // The tensor-core path is the default up to 16k keys: the A/B has it 5~7% ahead of the register-blocked
-            // one there (the gap is widest on a prompt batch of 8 queries) and level with it past that, where the
-            // register-blocked one also uses fewer registers.  STRATA_KV_MMA=1 forces it everywhere, =0 turns it
-            // off; unset means pick by size.  A card whose int8 mma is missing should answer probe_mma_layout()
-            // instead, once that is wired in.
             static const char* mma_env = std::getenv("STRATA_KV_MMA");
             const int mma_choice = mma_env ? std::atoi(mma_env) : -1;
-            // a card without the int8 mma steps (HIP, or a PTX version below 8.0) takes the dp4a tiers instead:
-            // STRATA_KV_MMA cannot force it there, since the kernel would not load
             const bool use_mma = int8_tensor_cores() && dim == 256 && mma_choice != 0 &&
                                      (mma_choice > 0 || keys <= 16384);
             const auto mgo = [&](auto kernel) {
-                const unsigned warps =
-                    grid(size_t(keys), SCORE_KEYS) * grid(size_t(c * per), 16) * kv_heads;   // a warp: 8 keys x 16
+                const unsigned warps = grid(size_t(keys), SCORE_KEYS) * grid(size_t(c * per), 16) * kv_heads;
                 kernel<<<grid(warps, SCORE_WARPS), threads, 0, cs(stream)>>>(
                     q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
             };
@@ -4958,107 +4977,135 @@ void attend_int8(const float* q, KvInt8 q8, KvInt8 k, KvInt8 v, int64_t pos, int
             else if (use_reg && dim == 256 && per % 8 == 0) reg(attn_score_reg_int8_kernel<8, 256 / WARP>);
             else if (use_reg && dim == 256 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 256 / WARP>);
             else if (use_reg && dim == 128 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 128 / WARP>);
+            else if (use_reg && dim == 512 && per % 8 == 0) reg(attn_score_reg_int8_kernel<8, 512 / WARP>);
             else if (use_reg && dim == 512 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 512 / WARP>);
             else if (dim == 128) go(attn_score_int8_kernel<128 / WARP>);
             else if (dim == 256) go(attn_score_int8_kernel<256 / WARP>);
             else if (dim == 512) go(attn_score_int8_kernel<512 / WARP>);
-            // a head narrower than a warp: 8 lanes own it, a lane's run is 8 codes (two dp4a steps, inside one
-            // 32-value block), and the warp's 32 lanes cover the group's four queries in one round
             else if (dim == 64) go(attn_score_int8_kernel<8, 8>);
             else throw std::invalid_argument("attend_int8: a head is 64, 128, 256 or 512 values");
         }
-        // the weights in place: attn_value_int8_kernel reads them from the scores' buffer, so no transposed copy
         attn_softmax_kernel<<<dim3(n_head, c), 256, 0, cs(stream)>>>(score, keys, (long long) pos, first, c,
                                                                      window, last, at, nullptr, per, nullptr);
-        {
-            const int dims = grid(dim, VALUE_DIMS), blocks = grid(c * per, VALUE_QUERIES);
-            attn_value_int8_kernel<<<dim3(kv_heads * dims, blocks), VALUE_DIMS * VALUE_SHARES, 0, cs(stream)>>>(
-                score, v, out, keys, dim, n_head, kv_heads, (long long) pos, first, c, window, ring, last, at);
-        }
+        const int dims = grid(dim, VALUE_DIMS), blocks = grid(c * per, VALUE_QUERIES);
+        emit_values(dims, blocks, first, c, keys, last);
     }
 }
 
-// attend_int8 with the values' side left in fp16 (--kv int8k): everything is the one above but the weighted
-// sums, which read the fp16 cache the way attend() does.  `v_h` is `n_kv * dim` halves a row, the ring's.
-void attend_int8_mixed(const float* q, KvInt8 q8, KvInt8 k, const uint16_t* v_h, int64_t pos, int rows, float* score, int chunk,
-               float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window, int ring,
-               bool whole, const long long* at, int room) {
-    if (at && (whole || room < 1)) throw std::invalid_argument("attend_int8: a position on the card needs its room");
-    if (uintptr_t(q) % (SCORE_VALUES * sizeof(float)))
-        throw std::invalid_argument("attend_int8: queries are read four values at a time");
-    const long long last = whole ? pos + rows - 1 : -1;
-    const int per = n_head / kv_heads;
-    for (int first = 0; first < rows; first += chunk) {
-        const int c = std::min(chunk, rows - first);
-        // this chunk's queries in the cache's own form, at the rows the score kernel will look them up at
-        store_int8(q + (size_t) first * n_head * dim, const_cast<int8_t*>(q8.code),
-                   const_cast<uint16_t*>(q8.delta), n_head, dim, first, c, stream);
-        const long long p = pos + first, lo = window > 0 && p >= window ? p - window + 1 : 0;
-        const int keys = at ? room : int((whole ? last : p + c - 1) - lo) + 1;
-        // One warp is a (key, group) pair, so the grid is the pairs over the warps a block holds - the plain
-        // kernel's own sizing.  (The register-blocked fp16 kernel also wrote `grid(units, SCORE_WARPS)` there,
-        // but its `units` was already a warp count; copying that line here sized the grid a quarter too small
-        // and left every key past the fourth without a score at all.)
-        const unsigned threads = SCORE_WARPS * WARP;
-        const auto go = [&](auto kernel) {
-            kernel<<<grid(size_t(keys) * kv_heads, SCORE_WARPS), threads, 0, cs(stream)>>>(
-                q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
-        };
-        // The head's size is the template: a lane owns dim / WARP of the head's values, the run the dp4a walks.
-        // go is the plain kernel, kept as the fallback for a group whose heads do not divide by 4.
-        {
-            const auto reg = [&](auto kernel) {   // this one's units are a warp count, not a block count
-                const unsigned units = grid(size_t(keys), SCORE_KEYS) * kv_heads;
-                kernel<<<grid(units, SCORE_WARPS), threads, 0, cs(stream)>>>(
-                    q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
-            };
-            // The register-blocked kernel is the default: a warp walks SCORE_KEYS rows while a token's queries (and
-            // their codes and deltas) stay in its registers, which on a prompt batch - 8 queries at once rather than
-            // a decode's 1 - takes q8 from 1.37x of fp16 to 0.99x at 8k keys and from 1.24x to 0.88x at 32k.
-            // (An earlier note here said the plain kernel won; that comparison ran the plain one with a grid a
-            // quarter too small, so it was doing a quarter of the work.  Set STRATA_KV_REG=0 to get it back.)
-            // The tensor-core path is the default up to 16k keys: the A/B has it 5~7% ahead of the register-blocked
-            // one there (the gap is widest on a prompt batch of 8 queries) and level with it past that, where the
-            // register-blocked one also uses fewer registers.  STRATA_KV_MMA=1 forces it everywhere, =0 turns it
-            // off; unset means pick by size.  A card whose int8 mma is missing should answer probe_mma_layout()
-            // instead, once that is wired in.
-            static const char* mma_env = std::getenv("STRATA_KV_MMA");
-            const int mma_choice = mma_env ? std::atoi(mma_env) : -1;
-            // a card without the int8 mma steps (HIP, or a PTX version below 8.0) takes the dp4a tiers instead:
-            // STRATA_KV_MMA cannot force it there, since the kernel would not load
-            const bool use_mma = int8_tensor_cores() && dim == 256 && mma_choice != 0 &&
-                                     (mma_choice > 0 || keys <= 16384);
-            const auto mgo = [&](auto kernel) {
-                const unsigned warps =
-                    grid(size_t(keys), SCORE_KEYS) * grid(size_t(c * per), 16) * kv_heads;   // a warp: 8 keys x 16
-                kernel<<<grid(warps, SCORE_WARPS), threads, 0, cs(stream)>>>(
-                    q8, k, score, keys, n_head, kv_heads, (long long) pos, first, c, scale, window, ring, last, at);
-            };
-            static const char* reg_env = std::getenv("STRATA_KV_REG");
-            const bool use_reg = !reg_env || std::atoi(reg_env) != 0;
-            if (use_mma) mgo(attn_score_mma_int8_kernel<256 / WARP>);
-            else if (use_reg && dim == 256 && per % 8 == 0) reg(attn_score_reg_int8_kernel<8, 256 / WARP>);
-            else if (use_reg && dim == 256 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 256 / WARP>);
-            else if (use_reg && dim == 128 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 128 / WARP>);
-            else if (use_reg && dim == 512 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 512 / WARP>);
-            else if (dim == 128) go(attn_score_int8_kernel<128 / WARP>);
-            else if (dim == 256) go(attn_score_int8_kernel<256 / WARP>);
-            else if (dim == 512) go(attn_score_int8_kernel<512 / WARP>);
-            // a head narrower than a warp: 8 lanes own it, a lane's run is 8 codes (two dp4a steps, inside one
-            // 32-value block), and the warp's 32 lanes cover the group's four queries in one round
-            else if (dim == 64) go(attn_score_int8_kernel<8, 8>);
-            else throw std::invalid_argument("attend_int8: a head is 64, 128, 256 or 512 values");
-        }
-        // the weights in place: attn_value_kernel reads them from the scores' buffer, so no transposed copy
-        attn_softmax_kernel<<<dim3(n_head, c), 256, 0, cs(stream)>>>(score, keys, (long long) pos, first, c,
-                                                                     window, last, at, nullptr, per, nullptr);
-        {
-            const int dims = grid(dim, VALUE_DIMS), blocks = grid(c * per, VALUE_QUERIES);
-            attn_value_kernel<<<dim3(kv_heads * dims, blocks), VALUE_DIMS * VALUE_SHARES, 0, cs(stream)>>>(
-                score, (const half*) v_h, out, keys, dim, n_head, kv_heads, (long long) pos, first, c, window, ring,
-                last, at);
-        }
-    }
+}  // namespace
+
+void attend_int8(const float* q, KvInt8 q8, KvInt8 k, KvInt8 v, int64_t pos, int rows, float* score, int chunk,
+                 float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window, int ring,
+                 bool whole, const long long* at, int room) {
+    attend_int8_with_values(q, q8, k, pos, rows, score, chunk, out, dim, n_head, kv_heads, scale, stream, window, ring,
+                            whole, at, room, [&](int dims, int blocks, int first, int c, int keys, long long last) {
+                                attn_value_int8_kernel<<<dim3(kv_heads * dims, blocks), VALUE_DIMS * VALUE_SHARES, 0,
+                                                         cs(stream)>>>(
+                                    score, v, out, keys, dim, n_head, kv_heads, (long long) pos, first, c, window, ring,
+                                    last, at);
+                            });
+}
+
+void attend_int8_mixed(const float* q, KvInt8 q8, KvInt8 k, const uint16_t* v_h, int64_t pos, int rows, float* score,
+                       int chunk, float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window,
+                       int ring, bool whole, const long long* at, int room) {
+    attend_int8_with_values(q, q8, k, pos, rows, score, chunk, out, dim, n_head, kv_heads, scale, stream, window, ring,
+                            whole, at, room, [&](int dims, int blocks, int first, int c, int keys, long long last) {
+                                attn_value_kernel<<<dim3(kv_heads * dims, blocks), VALUE_DIMS * VALUE_SHARES, 0,
+                                                    cs(stream)>>>(
+                                    score, (const half*) v_h, out, keys, dim, n_head, kv_heads, (long long) pos, first,
+                                    c, window, ring, last, at);
+                            });
+}
+
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+static inline void ck_k8v5_launch(const char* what) {
+    if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess)
+        throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
+}
+#endif
+
+void wht256_rows(float* x, int n_chunks, void* stream) {
+    if (n_chunks <= 0) return;
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    wht256_rows_kernel<<<n_chunks, 32, 0, cs(stream)>>>(x, n_chunks);
+    ck_k8v5_launch("wht256_rows");
+#else
+    (void) x;
+    (void) stream;
+    throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
+}
+
+void store_q5_1(const float* x, void* cache, int kv_heads, int dim, int64_t pos, int rows, void* stream) {
+    if (rows <= 0) return;
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    const int per_row = kv_heads * (dim / 32);
+    const size_t total = (size_t) rows * (size_t) per_row;
+    store_q5_1_kernel<<<grid(total, 8), 256, 0, cs(stream)>>>(x, (block_q5_1_kv*) cache, per_row, pos, rows);
+    ck_k8v5_launch("store_q5_1");
+#else
+    (void) x;
+    (void) cache;
+    (void) kv_heads;
+    (void) dim;
+    (void) pos;
+    (void) stream;
+    throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
+}
+
+void store_q5_1_at(const float* x, void* cache, int kv_heads, int dim, int rows, const long long* at, int ring,
+                   void* stream) {
+    if (rows <= 0) return;
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    const int per_row = kv_heads * (dim / 32);
+    const size_t total = (size_t) rows * (size_t) per_row;
+    store_q5_1_at_kernel<<<grid(total, 8), 256, 0, cs(stream)>>>(x, (block_q5_1_kv*) cache, per_row, rows, at, ring);
+    ck_k8v5_launch("store_q5_1_at");
+#else
+    (void) x;
+    (void) cache;
+    (void) kv_heads;
+    (void) dim;
+    (void) at;
+    (void) ring;
+    (void) stream;
+    throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
+}
+
+void dequant_q5_1_to_f16(const void* src, uint16_t* dst, int64_t n_blocks, void* stream) {
+    if (n_blocks <= 0) return;
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    dequant_q5_1_to_f16_kernel<<<grid((size_t) n_blocks, 8), 256, 0, cs(stream)>>>(
+        (const block_q5_1_kv*) src, reinterpret_cast<half*>(dst), n_blocks);
+    ck_k8v5_launch("dequant_q5_1_to_f16");
+#else
+    (void) src;
+    (void) dst;
+    (void) stream;
+    throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
+}
+
+void attend_k8v5(const float* q, KvInt8 q8, KvInt8 k, const void* v_q5, int64_t pos, int rows, float* score,
+                 int chunk, float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window,
+                 int ring, bool whole, const long long* at, int room) {
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    attend_int8_with_values(
+        q, q8, k, pos, rows, score, chunk, out, dim, n_head, kv_heads, scale, stream, window, ring, whole, at, room,
+        [&](int dims, int blocks, int first, int c, int keys, long long last) {
+            attn_value_q5_1_kernel<<<dim3(kv_heads * dims, blocks), VALUE_DIMS * VALUE_SHARES, 0, cs(stream)>>>(
+                score, (const block_q5_1_kv*) v_q5, out, keys, dim, n_head, kv_heads, (long long) pos, first, c, window,
+                ring, last, at);
+        });
+#else
+    (void) q; (void) q8; (void) k; (void) v_q5; (void) pos; (void) rows; (void) score; (void) chunk; (void) out;
+    (void) dim; (void) n_head; (void) kv_heads; (void) scale; (void) stream; (void) window; (void) ring; (void) whole;
+    (void) at; (void) room;
+    throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
 }
 
 namespace {
@@ -5190,21 +5237,23 @@ void probe_mma_speed(double* mma_ms, double* dp4a_ms) {
 void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint16_t* vcache, int64_t pos, int rows,
                   float* score, size_t score_floats, float* work, float* out, int dim, int n_head, int kv_heads,
                   float scale, void* stream, int window, int ring, bool whole, Kvq8 kq8, Kvq8 vq8, uint16_t* kwork,
-                  uint16_t* vwork, size_t work_halves, const float* sinks, float* ml_out, const AttnBias* bias) {
+                  uint16_t* vwork, size_t work_halves, const float* sinks, float* ml_out, const AttnBias* bias,
+                  const void* v_q5) {
     const int per = n_head / kv_heads, width = kv_heads * dim;
     if (bias && (bias->n_rel < 1 || bias->n_rel > 64 || !bias->r || !bias->sink || !bias->table))
         throw std::invalid_argument("attend_batch: a bias has 1 to 64 values a head, a sink a head and a table");
     // The fp16-only dim==64 fast path reads the fp16 caches, which are null under q8 (a q8 cache is load-restricted
     // to qwen35moe's head_dim 128, so it never reaches here); guard explicitly so it is provably not taken for q8.
     if (dim == 64 && per == 4 && window == 0 && ring == 0 && !whole && !sinks && !ml_out && kq8.codes == nullptr &&
-        vq8.codes == nullptr && !bias &&
+        vq8.codes == nullptr && v_q5 == nullptr && !bias &&
         tensor_cores()) {
         attn_flash64_kernel<<<dim3(grid(rows, FLASH_TOKENS), kv_heads), FLASH_TOKENS / 4 * WARP, 0, cs(stream)>>>(
             q, (const half*) kcache, (const half*) vcache, out, rows, n_head, kv_heads, (long long) pos,
             scale * 1.44269504f);
         return;
     }
-    if (dim == 128 && per == 8 && !whole && !ml_out && kq8.codes == nullptr && vq8.codes == nullptr && !bias &&
+    if (dim == 128 && per == 8 && !whole && !ml_out && kq8.codes == nullptr && vq8.codes == nullptr && v_q5 == nullptr &&
+        !bias &&
         kernels_ptx() >= 80) {
         // the device's own setting: asked on whichever card the call is for
         const cudaError_t e =
@@ -5217,7 +5266,7 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
         return;
     }
     if (dim == 256 && (per == 8 || per == 16) && window == 0 && ring == 0 && !whole && !sinks && kq8.codes == nullptr &&
-        vq8.codes == nullptr && !bias && kernels_ptx() >= 80) {
+        vq8.codes == nullptr && v_q5 == nullptr && !bias && kernels_ptx() >= 80) {
         const auto k = per == 8 ? attn_flash256_kernel<8> : attn_flash256_kernel<16>;
         const cudaError_t e = cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, FLASH256_SMEM);
         if (e != cudaSuccess)
@@ -5231,7 +5280,7 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     const cublasHandle_t h = (cublasHandle_t) blas;
     const float one = 1.0f, zero = 0.0f;
     const long long last = whole ? pos + rows - 1 : -1;
-    const bool kq = kq8.codes != nullptr, vq = vq8.codes != nullptr;
+    const bool kq = kq8.codes != nullptr, vq = vq8.codes != nullptr || v_q5 != nullptr;
     // the rows a q8 workspace holds: a block of keys larger than this is split into more products
     const int work_rows = width > 0 ? (int) std::min<size_t>(work_halves / (size_t) width, (size_t) INT_MAX) : 0;
     if (kq && (kwork == nullptr || work_rows < 1))
@@ -5356,7 +5405,10 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                 dequant_q8_kernel<<<dim3(grid(width, 256), m), 256, 0, cs(stream)>>>(
                     kq8.codes, kq8.scales, (half*) kwork, width, row, kq8.rs ? kq8.rs : size_t(width),
                     kq8.ss ? kq8.ss : (kq8.rs ? kq8.rs : size_t(width)) >> 5);
-            if (vq)
+            if (v_q5)
+                dequant_q5_1_to_f16((const uint8_t*) v_q5 + size_t(row) * (width / 32) * kQ5_1BlockBytes, vwork,
+                                    int64_t(m) * (width / 32), stream);
+            else if (vq)
                 dequant_q8_kernel<<<dim3(grid(width, 256), m), 256, 0, cs(stream)>>>(
                     vq8.codes, vq8.scales, (half*) vwork, width, row, vq8.rs ? vq8.rs : size_t(width),
                     vq8.ss ? vq8.ss : (vq8.rs ? vq8.rs : size_t(width)) >> 5);

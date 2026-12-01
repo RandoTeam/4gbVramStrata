@@ -458,6 +458,14 @@ if(STRATA_BUILD_POLY AND STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA
                                                 ${_strata_gpu_runtime_target} Threads::Threads)
     add_test(NAME fourgbvram_bell_test COMMAND fourgbvram_bell_test)
     set_tests_properties(fourgbvram_bell_test PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(fourgbvram_kv_k8v5_test src/fourgbvram/kv_k8v5_test.cu src/fourgbvram/kernels.cu)
+    target_include_directories(fourgbvram_kv_k8v5_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+                                                          ${_strata_gpu_include_directories})
+    target_link_libraries(fourgbvram_kv_k8v5_test PRIVATE strata_kernels ${_strata_gpu_blas_target}
+                                                   ${_strata_gpu_runtime_target})
+    add_test(NAME fourgbvram_kv_k8v5_test COMMAND fourgbvram_kv_k8v5_test)
+    set_tests_properties(fourgbvram_kv_k8v5_test PROPERTIES SKIP_RETURN_CODE 77)
   endif()
   # a token's attention products in one launch (native_mmvq_mixed(), native_mmvq_many()) against native_mmvq() a
   # matrix, bit for bit, on random blocks (no model); CUDA only, needs a card

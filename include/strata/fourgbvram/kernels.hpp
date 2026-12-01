@@ -480,7 +480,8 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                   float* score, size_t score_floats, float* work, float* out, int dim, int n_head, int kv_heads,
                   float scale, void* stream, int window = 0, int ring = 0, bool whole = false, Kvq8 kq8 = {},
                   Kvq8 vq8 = {}, uint16_t* kwork = nullptr, uint16_t* vwork = nullptr, size_t work_halves = 0,
-                  const float* sinks = nullptr, float* ml_out = nullptr, const AttnBias* bias = nullptr);
+                  const float* sinks = nullptr, float* ml_out = nullptr, const AttnBias* bias = nullptr,
+                  const void* v_q5 = nullptr);
 /// attend() over int8 caches (store_int8): the same attention, the same order of products and sums.  `q8` is scratch
 /// in the same form for this call's queries (rows * n_head * dim / kQ8_0Values blocks of codes, and as many
 /// deltas).  A score is a dp4a of a lane's own run of codes - the query's against the key's, both 4-aligned - and
@@ -497,6 +498,20 @@ void attend_int8_mixed(const float* q, KvInt8 q8, KvInt8 k, const uint16_t* v_h,
                        float* score, int chunk, float* out, int dim, int n_head, int kv_heads, float scale,
                        void* stream, int window = 0, int ring = 0, bool whole = false,
                        const long long* at = nullptr, int room = 0);
+/// Asymmetric Q5_1 KV block size in bytes (32 values: 2B scale d + 2B min m + 4B qh + 16B qs).
+constexpr size_t kQ5_1BlockBytes = 24;
+/// In-place 256-point normalized Walsh-Hadamard transform over `n_chunks` contiguous 256-float vectors. CUDA only.
+void wht256_rows(float* x, int n_chunks, void* stream);
+/// Quantize and store rows of V into asymmetric Q5_1 KV cache (`n_kv * dim / 32` blocks per row). CUDA only.
+void store_q5_1(const float* x, void* cache, int kv_heads, int dim, int64_t pos, int rows, void* stream);
+void store_q5_1_at(const float* x, void* cache, int kv_heads, int dim, int rows, const long long* at, int ring,
+                   void* stream);
+/// Dequantize `n_blocks` contiguous Q5_1 KV blocks into fp16 halves. CUDA only.
+void dequant_q5_1_to_f16(const void* src, uint16_t* dst, int64_t n_blocks, void* stream);
+/// attend() with Q8_0 rotated K (`k`) and Q5_1 rotated V (`v_q5`), --kv k8v5. CUDA only.
+void attend_k8v5(const float* q, KvInt8 q8, KvInt8 k, const void* v_q5, int64_t pos, int rows, float* score,
+                 int chunk, float* out, int dim, int n_head, int kv_heads, float scale, void* stream, int window = 0,
+                 int ring = 0, bool whole = false, const long long* at = nullptr, int room = 0);
 /// x = cap * tanh(x / cap).
 void softcap(float* x, size_t n, float cap, void* stream);
 /// The first of the largest of n logits and the softmax's probability of it, summed without the logits more than

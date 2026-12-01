@@ -2142,6 +2142,16 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
     if (name != "gemma4" && (o.kv_format == KvFmt::kInt8 || o.kv_format == KvFmt::kInt8K))
         throw std::runtime_error("--kv int8 and --kv int8k are Gemma 4's; for a qwen35moe or kolibri1 model use "
                                  "--kv q8_0 (this is a '" + name + "' model)");
+    if (o.kv_format == KvFmt::kK8V5) {
+#if defined(STRATA_GPU_METAL) || defined(STRATA_USE_HIP)
+        throw std::runtime_error("--kv k8v5 requires CUDA");
+#endif
+        if (name != "gemma4" && !qwen35)
+            throw std::runtime_error("--kv k8v5 is supported for gemma4 and qwen35moe models; this is a '" + name +
+                                     "' model");
+        if (o.kv_resident > 0)
+            throw std::runtime_error("--kv k8v5 does not support --kv-resident");
+    }
     // route_cached(): the engine's is qwen35moe's router (softmax weights); Inkling 2 has its own
     if (o.cache_bias > 0.f && !qwen35 && !inkling)
         throw std::runtime_error("--cache-bias is supported for qwen35moe and Inkling 2 models; this is a '" + name +

@@ -57,7 +57,7 @@ struct KvFull : std::runtime_error {
 /// so a model has one or the other rather than a choice between them.  Auto is resolved from model
 /// geometry before allocation on Metal; other backends default to fp16.  q4_0 is 4-bit block_q4_0.  fp8 is Inkling
 /// 2's: E4M3 codes and a float scale a head and row.
-enum class KvFmt { kAuto = -1, kFp16 = 0, kQ8_0 = 1, kInt8 = 2, kInt8K = 3, kQ4_0 = 4, kFp8 = 5 };
+enum class KvFmt { kAuto = -1, kFp16 = 0, kQ8_0 = 1, kInt8 = 2, kInt8K = 3, kQ4_0 = 4, kFp8 = 5, kK8V5 = 6 };
 
 struct Options {
 #if defined(STRATA_GPU_METAL)
@@ -287,6 +287,7 @@ public:
     /// (both sides, or the keys' side alone under int8k).
     bool int8() const { return opt_.kv_format == KvFmt::kInt8 || opt_.kv_format == KvFmt::kInt8K; }
     bool int8k() const { return opt_.kv_format == KvFmt::kInt8K; }
+    bool k8v5() const { return opt_.kv_format == KvFmt::kK8V5; }
 
     /// Forget the sequence.
     void reset();

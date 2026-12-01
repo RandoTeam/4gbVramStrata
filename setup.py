@@ -6648,12 +6648,15 @@ def fourgbvram_verdict(d, ram, vram_gb, hip, windows=False) -> str:
 # --kv for a model of strata-fourgbvram (docs/Q8_KV.md): the formats its architecture's attention caches have beside
 # fp16, the default.  The other engine's own are STRATA_KV.
 FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot", "inkling"),
-                 "int8": ("gemma4",), "int8k": ("gemma4",), "fp8": ("inkling",)}
+                 "int8": ("gemma4",), "int8k": ("gemma4",), "fp8": ("inkling",),
+                 "k8v5": ("gemma4", "qwen36", "ornith", "ornith122", "tiel")}
 FP8_KV_MIN_ARCH = 80   # --kv fp8 needs an NVIDIA card from Ampere on (src/fourgbvram/inkling2.cpp); not on AMD
 
 
 def fourgbvram_kv_card(kv, gpu, hip) -> bool:
-    """Whether this card can hold the attention caches as `kv`: all but fp8 can anywhere strata-fourgbvram runs them."""
+    """Whether this card can hold the attention caches as `kv`: all but fp8/k8v5 can anywhere strata-fourgbvram runs them."""
+    if kv == "k8v5":
+        return not hip
     if kv != "fp8":
         return True
     try:
