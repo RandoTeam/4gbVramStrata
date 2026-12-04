@@ -30,7 +30,7 @@ contains `blk.40` (MTP) as well. The PLE table is shard 2, 11.520 GB.
 | PLE per-layer small tensors | 42,106,880 | 0.042 | `blk.*.ple_*` |
 | PLE table | 11,520,258,048 | 11.520 | IQ4_NL, shard 2 |
 | MTP block `blk.40` (in shard 1) | 593,886,208 | 0.594 | 0.554 experts + 0.031 dense + 0.009 nextn |
-| **Original shard 1 + PLE** | **36,239,364,384** | **36.239** | the 36.2 GB row in PolyStrata's table |
+| **Original shard 1 + PLE** | **36,239,364,384** | **36.239** | the 36.2 GB row in 4gbVramStrata's table |
 
 Pack (`packs/qwen4-35b-a3b`, 2.7 GB): `dense.bin` 0.810 GB, `mtp/rt` 2.007 GB, tokenizer ~9.1 MB,
 profiles/traces ~0.2 MB. The pack does not copy the experts; `native_experts.txt` points into the GGUF.

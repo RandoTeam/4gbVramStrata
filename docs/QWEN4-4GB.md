@@ -34,7 +34,7 @@ build-dev/strata-fourgbvram   # untouched: Clover, Gemma 4, Inkling 2 Mini, Hy-M
 ```
 
 A source copy would duplicate more than a hundred files and make future donor syncs
-(Strata/PolyStrata) impractical. The build/artifact split gives the same isolation without
+(Strata/4gbVramStrata) impractical. The build/artifact split gives the same isolation without
 a source fork.
 
 ## 2. Baseline and Phase 1 artifacts
