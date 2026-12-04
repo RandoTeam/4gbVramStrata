@@ -25,6 +25,7 @@ int main() {
     // 2. Tiny-cache (< 25%) adapt_swaps dampening
     constexpr int64_t kTotal = 48 * 512;  // 24,576
     CHECK(low_vram_adapt_swaps(96, false, 0, kTotal) == 0);        // 0-slot 4 GB mode
+    CHECK(low_vram_adapt_swaps(96, false, 240, kTotal) == 0);      // < 3.125% (4 GB RTX 3050 tiny cache)
     CHECK(low_vram_adapt_swaps(96, false, 1400, kTotal) == 16);    // 5.7% (8 GB RTX 3070)
     CHECK(low_vram_adapt_swaps(96, false, 2560, kTotal) == 16);    // 10.4% (12 GB RTX 4070 Ti / 5070)
     CHECK(low_vram_adapt_swaps(96, false, 4500, kTotal) == 32);    // 18.3% (16 GB)

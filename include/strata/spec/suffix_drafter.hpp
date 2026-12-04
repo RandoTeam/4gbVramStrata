@@ -53,12 +53,14 @@ private:
     static void push(Slot* s, size_t end);
     uint64_t key_at(size_t end) const;
     uint64_t long_key_at(size_t end) const;
+    uint64_t bigram_key_at(size_t end) const;
 
     int min_match_, max_match_;
     std::vector<int32_t> hist_;
     static constexpr uint32_t kLongBit = 1u << 31;
-    std::vector<Slot> table_, long_;
-    std::vector<uint32_t> dirty_;   // the slots in use (long table flagged), so a reset clears only those
+    static constexpr uint32_t kBigramBit = 1u << 30;
+    std::vector<Slot> table_, long_, bigram_;
+    std::vector<uint32_t> dirty_;   // the slots in use (long/bigram tables flagged), so a reset clears only those
     size_t mask_ = 0;
     int last_match_ = 0;
 };

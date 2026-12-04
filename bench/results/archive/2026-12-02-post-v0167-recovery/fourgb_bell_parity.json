@@ -1,0 +1,38 @@
+{
+  "clover": {
+    "exact_match": false,
+    "content_match": false,
+    "bell_0": {
+      "content": "Multiply 137 by 29 by using 30 minus 1: \\(137 \\times 30 = 4110\\), then subtract 137 to get \\(4110 - 137 = 3973\\). The",
+      "reasoning": "We need answer. Need compute 137*29. Concise in 2 sentences and exact number. Need explain. 137*29 = 137*(30-1)=411\n\nI have thought about this long enough; time to give my answer.\n",
+      "finish_reason": "length",
+      "ready_s": 7.43,
+      "log": "strata serve: prompt 35 tokens = 0 reused + 35 read in 910 ms (38.5 tok/s), 49 generated in 1988 ms (24.6 tok/s), drafts accepted 5 of 13; experts from VRAM 13.5% (3250/24061), CPU experts 36.6 ms/tok, router wait 10.1 ms/tok, 0 swapped; KV 44 MiB VRAM / 0 MiB RAM\nstrata serve: prompt 101 tokens = 83 reused + 18 read in 441 ms (40.8 tok/s), 62 generated in 2417 ms (25.6 tok/s), drafts accepted 4 of 7; experts from VRAM 10.4% (2186/21119), CPU experts 28.1 ms/tok, router wait 8.3 ms/tok, 0 swapped; KV 44 MiB VRAM / 0 MiB RAM"
+    },
+    "bell_1": {
+      "content": "Multiply 137 by 29 by using 29 as 30 minus 1: \\(137 \\times 30 = 4110\\), then subtract \\(137\\) to get \\(4110 - 137 = 39",
+      "reasoning": "We need answer. Need compute 137*29. Concise in 2 sentences and exact number. Need explain. 137*29 = 137*(30-1)=411\n\nI have thought about this long enough; time to give my answer.\n",
+      "finish_reason": "length",
+      "ready_s": 7.43,
+      "log": "strata serve: prompt 35 tokens = 0 reused + 35 read in 947 ms (36.9 tok/s), 49 generated in 1943 ms (25.2 tok/s), drafts accepted 6 of 14; experts from VRAM 25.3% (7081/27938), CPU experts 35.1 ms/tok, router wait 2.5 ms/tok, 0 swapped; KV 44 MiB VRAM / 0 MiB RAM\nstrata serve: prompt 101 tokens = 83 reused + 18 read in 414 ms (43.5 tok/s), 62 generated in 2540 ms (24.4 tok/s), drafts accepted 1 of 5; experts from VRAM 26.2% (6786/25888), CPU experts 27.9 ms/tok, router wait 1.2 ms/tok, 0 swapped; KV 44 MiB VRAM / 0 MiB RAM"
+    }
+  },
+  "gemma4": {
+    "exact_match": false,
+    "content_match": false,
+    "bell_0": {
+      "content": "To calculate 137 * 29, you can multiply 137 by 30 and then subtract 137. This calculation results in 4,110 minus 137, which equals 3,973.\n\n3,973",
+      "reasoning": "*   Task: Calculate 137 * 29.\n    *   Constraint 1: Explain concisely in exactly 2 sentences.\n    *   Constraint 2: Give the exact number.\n\n    *   \n\nI have thought about this long enough; time to give my answer.\n",
+      "finish_reason": "length",
+      "ready_s": 9.03,
+      "log": "strata serve: prompt 39 tokens = 0 reused + 39 read in 1355 ms (28.8 tok/s), 51 generated in 1963 ms (26.0 tok/s), drafts accepted 38 of 39; experts from VRAM 4.7% (644/13704), CPU experts 36.6 ms/tok, router wait 4.2 ms/tok, 0 swapped; KV 80 MiB VRAM / 0 MiB RAM\nstrata serve: prompt 106 tokens = 89 reused + 17 read in 506 ms (33.6 tok/s), 61 generated in 2552 ms (23.9 tok/s), drafts accepted 41 of 50; experts from VRAM 6.5% (1337/20640), CPU experts 37.4 ms/tok, router wait 5.2 ms/tok, 0 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+    },
+    "bell_1": {
+      "content": "To calculate 137 * 29, you can multiply 137 by 30 and then subtract 137. This calculation results in 4,110 minus 137, which equals 3,973.\n\n**3,97",
+      "reasoning": "*   Task: Calculate 137 * 29.\n    *   Constraint 1: Explain concisely in exactly 2 sentences.\n    *   Constraint 2: Give the exact number.\n\n    *   \n\nI have thought about this long enough; time to give my answer.\n",
+      "finish_reason": "length",
+      "ready_s": 9.83,
+      "log": "strata serve: prompt 39 tokens = 0 reused + 39 read in 1261 ms (30.9 tok/s), 51 generated in 1890 ms (27.0 tok/s), drafts accepted 38 of 39; experts from VRAM 4.7% (644/13704), CPU experts 31.7 ms/tok, router wait 0.4 ms/tok, 0 swapped; KV 80 MiB VRAM / 0 MiB RAM\nstrata serve: prompt 106 tokens = 89 reused + 17 read in 516 ms (32.9 tok/s), 61 generated in 2555 ms (23.9 tok/s), drafts accepted 41 of 50; experts from VRAM 6.5% (1354/20880), CPU experts 37.3 ms/tok, router wait 0.7 ms/tok, 0 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+    }
+  }
+}

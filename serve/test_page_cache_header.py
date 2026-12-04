@@ -54,6 +54,17 @@ class PageCacheHeaders(unittest.TestCase):
             body = answer.read().decode("utf-8", "replace")
         self.assertIn("<title>4gbVramStrata</title>", body)
 
+    def test_stale_service_worker_is_unregistered(self):
+        """Foreign service workers left on this port (e.g. llama.cpp WebUI) get a self-unregistering worker."""
+        for path in ("/service-worker.js", "/sw.js"):
+            with self.subTest(path=path):
+                with urllib.request.urlopen(self.base + path, timeout=10) as answer:
+                    self.assertEqual(answer.status, 200)
+                    self.assertEqual(answer.headers.get("Cache-Control"), "no-store")
+                    self.assertIn("application/javascript", answer.headers.get("Content-Type") or "")
+                    body = answer.read().decode("utf-8", "replace")
+                self.assertIn("self.registration.unregister()", body)
+
 
 if __name__ == "__main__":
     unittest.main()

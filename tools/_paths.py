@@ -26,3 +26,10 @@ def add_gguf_py() -> None:
     p = gguf_py()
     if p not in sys.path:
         sys.path.insert(0, p)
+
+
+def gguf_lib():
+    """llama.cpp's gguf-py, with the names the Qwen4 pack tools use (GGUFReader, GGUFWriter, GGUFValueType, quants)."""
+    add_gguf_py()
+    import gguf
+    return gguf

@@ -17,7 +17,19 @@ struct LockResult {
     bool ok = false;
     uint64_t locked_bytes = 0;   ///< may be less than requested; the rest stays pageable
     std::string note;            ///< what was done or why it failed, for the startup print
+    std::vector<std::pair<void*, uint64_t>> locked_ranges;  ///< exact page-aligned locked extents (coalesced)
 };
+
+/// Align [p, p + bytes) outward to page_size boundaries; overflow-safe.
+inline std::pair<uintptr_t, uint64_t> page_align_range(const void* p, uint64_t bytes, uint64_t page_size) {
+    if (p == nullptr || bytes == 0) return {0, 0};
+    const uintptr_t pg = page_size > 0 ? (uintptr_t) page_size : 4096;
+    const uintptr_t start = (uintptr_t) p;
+    const uintptr_t lo = start & ~(pg - 1);
+    const uintptr_t raw_end = start + (uintptr_t) bytes;
+    const uintptr_t hi = (raw_end < start) ? (~(pg - 1)) : ((raw_end + pg - 1) & ~(pg - 1));
+    return {lo, hi > lo ? (uint64_t) (hi - lo) : 0};
+}
 
 /// Lock [p, p + bytes) into physical memory. Partial success is reported, not hidden.
 LockResult lock_resident(void* p, uint64_t bytes);

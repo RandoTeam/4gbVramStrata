@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import unittest
 import unittest.mock
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from serve.frontend import ChatTemplate, OutputParser  # noqa: E402
-from serve.server import ByteTokenizer, MockEngine, Service, serve  # noqa: E402
+from serve.frontend import ChatTemplate, OutputParser, ends_in_a_quote  # noqa: E402
+from serve.server import QUOTE_CONTINUE_MAX, ByteTokenizer, MockEngine, Service, serve  # noqa: E402
 from serve.test_server import CTX, UnfinishedToolCall  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,6 +184,82 @@ class OverHttp(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+
+class QuotedStringThinkEndAndFence(unittest.TestCase):
+    def test_quoted_string_holds_think_end_while_line_end_closes(self):
+        thought = ('Test B2b earlier: "plan\\n<tool_call>\\nand then write the name\\n</think>'
+                   '\\n\\nanswer" -> held.\n\n')
+        text = thought + "the real end follows\n</think>\n\nanswer"
+        for width in (1, 7, 100_000):
+            with self.subTest(width=width):
+                evs = run(text, width)
+                self.assertEqual(joined(evs, "reasoning"), thought + "the real end follows\n")
+                self.assertEqual(joined(evs, "content"), "answer")
+        for line in ("Let me check what's there.", 'He said "hello', "It's done, isn't it."):
+            for width in (1, 7, 100_000):
+                with self.subTest(line=line[:20], width=width):
+                    evs = run(line + "</think>\n\nanswer", width)
+                    self.assertEqual(joined(evs, "reasoning"), line)
+                    self.assertEqual(joined(evs, "content"), "answer")
+
+    def test_fence_opened_in_thinking_pairs_with_close_in_content(self):
+        text = ("looking at the loop\n```python\nif t in self.stop_ids:\n</think>\n    break\n```\n\n"
+                "That is how it ends.\n\n" + CALL)
+        for width in (1, 7, 100_000):
+            with self.subTest(width=width):
+                evs = run(text, width, tools=TOOLS, thinking=True, stream_tools=True)
+                self.assertEqual([e.call.name for e in evs if e.kind == "tool_call"], ["read_file"])
+
+
+class _RecordingMockEngine(MockEngine):
+    def __init__(self, tokenizer, script, max_context=4096):
+        super().__init__(tokenizer, script, max_context=max_context)
+        self.requests = []
+
+    def generate(self, ids, max_new, sampling, cancel, embeddings=None):
+        self.requests.append(list(ids))
+        yield from super().generate(ids, max_new, sampling, cancel, embeddings=embeddings)
+
+
+class MarkerInAQuote(unittest.TestCase):
+    def test_ends_in_a_quote_cases(self):
+        for body, want in (("it extracts `", True), ("it extracts `<|im_end|>", False), ("it extracts `x`", False),
+                           ("a fence:\n```", False), ('he said "', True), ('he said "yes"', False),
+                           ("it is '", True), ("it is 'x'", False), ("", False), ("plain answer", False)):
+            with self.subTest(body=body[-20:]):
+                p = OutputParser(thinking=False)
+                p.feed(body)
+                self.assertEqual(ends_in_a_quote(p), want)
+
+    def test_reply_continues_after_quoted_stop_marker_and_caps(self):
+        tok = ByteTokenizer()
+        engine = _RecordingMockEngine(tok, ["the answer is `", "` closes the mention. Done."], max_context=4096)
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        svc.answer_room = 0
+        evs, done = [], {}
+        for kind, x in svc.run(tok.encode("hi"), False, [], 400, {}, threading.Event()):
+            if kind == "event":
+                evs.append(x)
+            elif kind == "done":
+                done = x
+        text = "".join(e.text or "" for e in evs if e.kind == "content")
+        self.assertEqual(len(engine.requests), 2)
+        self.assertEqual(text, "the answer is `<|im_end|>` closes the mention. Done.")
+        self.assertEqual(done["finish"], "stop")
+        marker_as_text = tok.encode("<|im_end|>", parse_special=False)
+        self.assertEqual(engine.requests[1][-len(marker_as_text) - 1:], tok.encode("`", parse_special=False) + marker_as_text)
+
+        capped_engine = _RecordingMockEngine(tok, "it is `", max_context=4096)
+        capped_svc = Service(capped_engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        capped_svc.answer_room = 0
+        capped_done = {}
+        with unittest.mock.patch("serve.server.ends_in_a_quote", return_value=True):
+            for kind, x in capped_svc.run(tok.encode("hi"), False, [], 2000, {}, threading.Event()):
+                if kind == "done":
+                    capped_done = x
+        self.assertEqual(len(capped_engine.requests), QUOTE_CONTINUE_MAX + 1)
+        self.assertEqual(capped_done["finish"], "stop")
 
 
 if __name__ == "__main__":

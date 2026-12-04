@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "tag": "qwen4-35b-a3b-phase2-tools",
+  "created": "2026-12-04",
+  "commit": "63028f5dd90946bee3a2929417107183bded0067",
+  "worktree": {
+    "dirty": true,
+    "modified_files": 77,
+    "diff_sha256": "3a11e6740c7c9f30e108bc15c46117e705145f7aceb14d35bf8b9f86ccbab81d",
+    "shortstat": "77 files changed, 4658 insertions(+), 912 deletions(-)"
+  },
+  "target_model": {
+    "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "quant": "UD-Q4_K_XL",
+    "parts": {
+      "trunk": {
+        "file": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "bytes": 24719106144,
+        "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"
+      },
+      "ple": {
+        "file": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      },
+      "mtp": {
+        "file": "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+        "bytes": 2006805984,
+        "sha256": "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89"
+      }
+    },
+    "status": "downloaded_and_packed",
+    "root": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b",
+    "trunk_view": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/qwen4-trunk40.gguf",
+    "pack": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-35b-a3b",
+    "mtp_rt": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-35b-a3b/mtp/rt"
+  },
+  "artifacts": {
+    "build-dev/strata": {
+      "geometry": "flash_next",
+      "version": "0.1.67",
+      "sha256": "005c7b5b19981e1ee9da4eef0af126759232f6395fe3f63ecdf688d7adf86ce9",
+      "note": "rebuilt after the G1/G2 nextn and compress_ratios patch; still flash_next"
+    },
+    "build-dev/strata-qwen4": {
+      "geometry": "q4_lite",
+      "version": "0.1.67",
+      "sha256": "f9f8ef6fa4d6052fce94beb6ad6e09287523131c49da66c22f1a5e08d26a5f58",
+      "note": "rebuilt after the same patch; copied by tools/build_qwen4.sh"
+    },
+    "build-dev/strata-qwen4-prompt-gate-fix": {
+      "geometry": "q4_lite",
+      "version": "0.1.67",
+      "sha256": "675dba9851af2e40da1195b29dacdf6bbf41500e6361e6c42134b305e3a144f0",
+      "note": "2026-12-04: split_q/gate_attn use kCompiledGeometry (16x256) instead of hardcoded 24x256; token ids unchanged on 14-token, 1.9K and 28.6K prompts; removes the tail overrun past m.attn_h"
+    },
+    "build-dev/strata-fourgbvram": {
+      "sha256": "354be8073969f4f855f957042cc201462fd3e8a74a1027453d3767c94f1c3498",
+      "note": "untouched"
+    },
+    "engine-fourgbvram/strata-fourgbvram": {
+      "sha256": "c35a23c3aa37a7124123590ebdc9c1e2ac383aef267a0492dea162ec37162d53",
+      "note": "frozen v0.1.67 release, untouched"
+    }
+  },
+  "implemented": [
+    "tools/qwen4_split_gguf.py + tools/test_qwen4_split_gguf.py (PR #7774): trunk 40, merged tensors split, PLE/MTP left out",
+    "tools/mtp_qwen4_rt.py (PR #7774/#7786): blk.40 -> drafter runtime",
+    "tools/strata_tokenizer.py: pre=qwen4 with qwen35 split + ignore_merges (PR #7774); local round-trip tests",
+    "tools/iq_pack.py: merged-tensor guard and blk.40 excluded from native_experts.txt (PR #7774)",
+    "tools/make_profile.py --n-layer 40 (PR #7774)",
+    "tools/_paths.py: gguf_lib() for the pack tools",
+    "include/strata/core/family_layout.hpp + include/strata/artifact/gguf_reader.hpp: qwen4exp nextn_predict_layers, trunk subtraction, 40/41-entry compress_ratios, n_mtp not a compiled-shape difference (PR #7774/#7790)",
+    "tests/core/qwen4_nextn_test.cpp + CMakeLists.txt: synthetic 41-block/40-trunk/1-MTP test"
+  ],
+  "first_real_run": {
+    "date": "2026-12-04",
+    "binary": "build-dev/strata-qwen4",
+    "binary_sha256": "f9f8ef6fa4d6052fce94beb6ad6e09287523131c49da66c22f1a5e08d26a5f58",
+    "geometry": "q4_lite",
+    "model": "unsloth/Qwen4-35B-A3B-GGUF UD-Q4_K_XL @ 85a51187",
+    "settings": "--resident-budget-gib 18 --ple-io direct --prefill 256 --spec 2 --max-context 8192",
+    "prompt": "ChatML, 14 tokens: What is the capital of France?",
+    "output_prefix": "<think>The user is asking a simple factual question: \"What is the capital of France?\" The answer is Paris. I",
+    "generated": 8,
+    "decode_tok_s": 4.24,
+    "prefill_tok_s": 18.13,
+    "ttft_s": 21.19,
+    "resident_ram_gib": 16.58,
+    "vram_expert_slots": 58,
+    "file_blob_reads": 800,
+    "mtp_smoke": "loads/runs, 0/21 drafts accepted, 2.06 tok/s; the 0/21 belongs to the suffix drafter, not MTP; the Q8_0 MTP needs ~3.9 GiB VRAM and does not fit, so the base path is the baseline"
+  },
+  "tuning_runs_2026_12_04": {
+    "status": "exploratory single runs, 8 generated tokens, desktop running; not publication numbers",
+    "binary": "build-dev/strata-qwen4",
+    "binary_sha256": "f9f8ef6fa4d6052fce94beb6ad6e09287523131c49da66c22f1a5e08d26a5f58",
+    "common": "--spec 2 --ple-io direct --gpu 0, UD-Q4_K_XL pack",
+    "prompts": {
+      "short": "ChatML, 14 tokens: What is the capital of France?",
+      "long": "/tmp/opencode/qwen4-prompt-1900.tokens, 1893 tokens"
+    },
+    "rows": [
+      {
+        "name": "18g-8k-short",
+        "context": 8192,
+        "resident_budget_gib": 18,
+        "resident_gib": 16.58,
+        "vram_slots": 58,
+        "vram_reserve_mib": 480,
+        "prefill_chunk": 256,
+        "prompt": "short",
+        "prefill_tok_s": 18.13,
+        "decode_tok_s": 4.24,
+        "ttft_s": 21.19,
+        "file_blob_reads": 800,
+        "log": "/tmp/opencode/qwen4-18g-run.log"
+      },
+      {
+        "name": "18g-8k-long",
+        "context": 8192,
+        "resident_budget_gib": 18,
+        "resident_gib": 18.0,
+        "vram_slots": 35,
+        "vram_reserve_mib": 480,
+        "prefill_chunk": 512,
+        "expert_cache": 32,
+        "prompt": "long",
+        "prefill_tok_s": 264.56,
+        "decode_tok_s": 5.43,
+        "ttft_s": 29.29,
+        "file_blob_reads": 455,
+        "read_ms_per_round": 115.4,
+        "log": "/tmp/opencode/qwen4-1900-cache32.log"
+      },
+      {
+        "name": "20g-8k-short",
+        "context": 8192,
+        "resident_budget_gib": 20,
+        "resident_gib": 19.81,
+        "vram_slots": 58,
+        "vram_reserve_mib": 480,
+        "prefill_chunk": 256,
+        "prompt": "short",
+        "prefill_tok_s": 21.33,
+        "decode_tok_s": 12.94,
+        "ttft_s": 22.38,
+        "file_blob_reads": 0,
+        "env": "STRATA_RESIDENT_HEADROOM_GIB=1.5",
+        "log": "/tmp/opencode/qwen4-20g.log"
+      },
+      {
+        "name": "18g-32k-long",
+        "context": 32768,
+        "resident_budget_gib": 18,
+        "resident_gib": 18.0,
+        "vram_slots": 16,
+        "vram_reserve_mib": 240,
+        "kv_resident": 4096,
+        "lookup_max_t": 4,
+        "expert_cache": 16,
+        "prefill_chunk": 512,
+        "prompt": "long",
+        "prefill_tok_s": 269.34,
+        "decode_tok_s": 5.2,
+        "ttft_s": 26.61,
+        "file_blob_reads": 463,
+        "read_ms_per_round": 117.5,
+        "log": "/tmp/opencode/qwen4-32k-1900.log"
+      },
+      {
+        "name": "20g-32k-long",
+        "context": 32768,
+        "resident_budget_gib": 20,
+        "resident_gib": 19.89,
+        "vram_slots": 19,
+        "vram_reserve_mib": 240,
+        "kv_resident": 4096,
+        "kv_cells_total": 32768,
+        "kv_pinned_ram_gib": 0.63,
+        "lookup_max_t": 4,
+        "expert_cache": 16,
+        "prefill_chunk": 512,
+        "prompt": "long",
+        "prefill_tok_s": 187.81,
+        "decode_tok_s": 9.85,
+        "ttft_s": 31.26,
+        "file_blob_reads": 0,
+        "env": "STRATA_RESIDENT_HEADROOM_GIB=1.5",
+        "log": "/tmp/opencode/qwen4-32k-20g.log"
+      },
+      {
+        "name": "18g-32k-short",
+        "context": 32768,
+        "resident_budget_gib": 18,
+        "resident_gib": 18.0,
+        "vram_slots": 16,
+        "vram_reserve_mib": 240,
+        "kv_resident": 4096,
+        "lookup_max_t": 4,
+        "expert_cache": 16,
+        "prefill_chunk": 512,
+        "prompt": "short",
+        "prefill_tok_s": 20.87,
+        "decode_tok_s": 5.89,
+        "ttft_s": 23.12,
+        "log": "/tmp/opencode/qwen4-32k-tuned.log"
+      }
+    ],
+    "conclusions": [
+      "Pinning all experts (20 GiB) removes the file tier: 8K decode 4.24 -> 12.94 tok/s, 32K decode 5.20 -> 9.85 tok/s",
+      "20 GiB leaves 2.2 GiB free, so the default CPU prefill share is not armed: 32K prefill 269 -> 188 tok/s",
+      "--prefill auto still picks 1024 and fails; --prefill 512 works",
+      "auto KV at 32K allocates 8192 cells and leaves no room for the 51 MiB verify arena"
+    ]
+  },
+  "needle_32k_2026_12_04": {
+    "status": "preliminary, one run per depth, desktop running; --stop-eos omitted so output continued after the answer",
+    "binary_sha256": "f9f8ef6fa4d6052fce94beb6ad6e09287523131c49da66c22f1a5e08d26a5f58",
+    "settings": "--max-context 32768 --max-new 64/160 --resident-budget-gib 20 --ple-io direct --spec 2 --prefill 512 --vram-reserve-mib 240 --kv-resident 4096 --lookup-max-t 0 --expert-cache 16 --suffix-draft 0, STRATA_RESIDENT_HEADROOM_GIB=1.5",
+    "prompt": "ChatML, 28.6K-token haystack from repo text, code word inserted at depth, empty <think> block so the answer is direct",
+    "rows": [
+      {"depth": 0, "prompt_tokens": 28651, "prefill_tok_s": 155.88, "prefill_s": 183.8, "decode_tok_s": 11.42, "word": "velvet-velvet-562", "found": true, "log": "/tmp/opencode/qwen4-needle/depth000.log"},
+      {"depth": 50, "prompt_tokens": 28653, "prefill_tok_s": 156.45, "prefill_s": 183.1, "decode_tok_s": 11.78, "word": "saffron-harbor-923", "found": true, "log": "/tmp/opencode/qwen4-needle/depth050.log"},
+      {"depth": 100, "prompt_tokens": 28651, "prefill_tok_s": 156.52, "prefill_s": 183.1, "decode_tok_s": 11.82, "word": "ember-harbor-196", "found": true, "log": "/tmp/opencode/qwen4-needle/depth100.log"}
+    ],
+    "result": "3/3 found, beginning/middle/end of a 28.6K-token prompt",
+    "note": "decode here is faster than the 1.9K/32K tuning row (11.4-11.8 vs 9.85 tok/s); the difference is --lookup-max-t 4 in that row, whose lookup rounds accepted 0 drafts. Candidate quiet A/B."
+  },
+  "prompt_gate_fix_2026_12_04": {
+    "file": "src/prefill/kernels.cu",
+    "change": "split_q_kernel/gate_attn_kernel use kCompiledGeometry.n_head and head_dim; flash_next keeps 24x256, q4_lite uses 16x256",
+    "evidence": "gdb breakpoint at strata::prefill::gate_attn on the q4_lite 14-token prefill: T=14, ld16=0; the old host launch used 0x1800 (6144) and the kernel wrote T*24*256 into a T*16*256 buffer",
+    "why_outputs_were_unchanged": "24*256 = 1.5*(16*256) and Qf is 2*16*256 = 8192 per token, so the old 24-head linear walk aliases exactly onto the correct 16-head sequence for the first 4096 elements of each token; only the tail overrun differed",
+    "parity": "old and fixed binaries produced identical token ids on 14-token (32 generated), 1.9K (32 generated), and 28.6K needle depth 50 (64 generated); STRATA_QSA_FUSE_NR=0 was identical as well",
+    "artifact_sha256": "675dba9851af2e40da1195b29dacdf6bbf41500e6361e6c42134b305e3a144f0",
+    "logs": "/tmp/opencode/qwen4-oldgate-1900.log, /tmp/opencode/qwen4-fixed-1900.log, /tmp/opencode/qwen4-needle/depth050-oldgate.log"
+  },
+  "audit_2026_12_04": {
+    "confirmed_correct": [
+      "q4_lite metadata: 2048 hidden, 40 trunk + 1 MTP, 16/2 heads, head_dim 256, 32 GDN value heads, 256/8 experts, FF 512, HC rank 256, indexer 4x128 top-k 2048",
+      "pack expert blobs match native_fmt(..., 2048, 512, ...); output.weight is Q6_K [2048, 248320]",
+      "CPU pool derives H/FF/NE from kCompiledGeometry; Basalt #1279's 2560 stride is not present",
+      "QSA decode G=8 and GDN 32 value heads are runtime-generic in the q4_lite path",
+      "verify checks k=8; prefill checks N/HC/LR/K; the expert source rejects 41-layer/512-expert layouts"
+    ],
+    "open": [
+      "G12 PLE eos_token_id is compiled (248044); the current file matches, a variant would not",
+      "G15 native router 256/8 exists but every caller gates on 512/10; only reachable with --native-router after wiring",
+      "geometry_from_gguf seeds from ModelGeometry{}; an omitted optional key can pass the guard and fail later; seed from kCompiledGeometry",
+      "Q6_K output head is priced as 176 B/256 (Q5_K) in generate.cpp while the file uses 210 B/256",
+      "native_flash_attn and qsa_pattn remain 12-head/G=12 opt-in paths and fail closed on q4_lite",
+      "serve dialect still maps qwen4exp to Qwen3.8-Flash-Next"
+    ]
+  },
+  "validated": {
+    "qwen4_nextn_test_flash_next": "pass (manual g++ build): 40 trunk/1 MTP read, flash_next refuses the 40-layer shape by name, 40/41 ratios accepted, 39 refused",
+    "qwen4_nextn_test_q4_lite": "pass (ctest in build-qwen4-tests, CPU): 40 trunk/1 MTP read, q4_lite accepts the shape, 40/41 ratios accepted, 39 refused",
+    "tools.test_qwen4_split_gguf": "1 test, OK: metadata cut and byte-exact row splits",
+    "tools.test_strata_tokenizer": "21 tests, OK (.venv/bin/python): includes Qwen4IgnoreMerges 3/3",
+    "tools.test_iq_pack": "24 tests, OK",
+    "builds": "build-qwen4/strata and build-dev/strata both link; --geometry flash_next / q4_lite"
+  },
+  "pending": [
+    "G3: per-layer attention.head_count arrays for qwen4exp (no donor PR found; do not implement yet)",
+    "G12: PLE eos_token_id from metadata (default 248044 for Flash-Next)",
+    "G15: wire the native router 256/8 (kernel exists at native_router.cu:236; callers still gate on 512/10) and parity-test it",
+    "geometry_from_gguf: seed optional keys from kCompiledGeometry so an omitted expert_shared_feed_forward_length cannot pass the guard and fail at startup",
+    "Q6_K output head: change the 176 B/256 reservation to 210 B/256 and check whether NativeHead::host_ is set on 4 GB",
+    "serve dialect: qwen4exp display name, sampling defaults and catalog entry; needed before the 22-prompt API gate",
+    "MTP on 4 GB: Q8_0 sidecar needs ~3.9 GiB and does not load; evaluate the IQ4_NL pack plus Qwen4 draft vocabulary (Strata #7786/#1263)",
+    "quiet interleaved A/B: 18 vs 20 GiB, --suffix-draft 0, --lookup-max-t 0, --pool-workers 6 --host-core sibling, --prefill 512 vs auto",
+    "32K needle 3/3 at 28.6K done; quiet repeats and the 22-prompt quality gate are still owed before any published speed number"
+  ]
+}

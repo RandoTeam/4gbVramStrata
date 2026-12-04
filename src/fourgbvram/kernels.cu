@@ -2708,9 +2708,9 @@ attn_flash128_kernel(const float* __restrict__ q, const half* __restrict__ kcach
 #endif
 }
 
-// attend_batch() for heads of 256 values in groups of G = 8 or 16 (Qwen3.6's, Clover's, Ornith's), causal, from
-// position 0, as attn_flash128_kernel goes: a warp has 16 rows of queries, two tokens' 8 heads or one token's 16, and
-// the keys go 32 at a time, so that a row's 128 sums and its queries stay in the registers.
+// attend_batch() for heads of 256 values in groups of G = 2, 8 or 16 (Gemma 4 SWA, Qwen3.6, Clover, Ornith),
+// with optional sliding window over a ring buffer, as attn_flash128_kernel goes: a warp has 16 rows of queries,
+// and the keys go 32 at a time, so that a row's 128 sums and its queries stay in the registers.
 #if STRATA_FOURGBVRAM_MMA
 __device__ __forceinline__ float fast_exp2(float x) {
     float y;
@@ -2720,7 +2720,7 @@ __device__ __forceinline__ float fast_exp2(float x) {
 #endif
 
 constexpr int FLASH256_WARPS = 4;
-template <int G> constexpr int kFlash256Tokens = G == 8 ? 2 * FLASH256_WARPS : FLASH256_WARPS;
+template <int G> constexpr int kFlash256Tokens = (16 / G) * FLASH256_WARPS;
 constexpr int FLASH256_KEYS = 32, FLASH256_ROW = 256 + 8;
 // one buffer of keys and one of values: the next keys come in while the values are multiplied, and the next values
 // while the scores are, so that two blocks fit an SM (each takes all the registers it may)
@@ -2729,7 +2729,8 @@ constexpr int FLASH256_SMEM = 2 * FLASH256_KEYS * FLASH256_ROW * int(sizeof(half
 template <int G>
 __global__ void __launch_bounds__(FLASH256_WARPS * WARP, 2)
 attn_flash256_kernel(const float* __restrict__ q, const half* __restrict__ kcache, const half* __restrict__ vcache,
-                     float* __restrict__ out, int rows, int n_head, int kv_heads, long long pos, float scale_log2) {
+                     float* __restrict__ out, int rows, int n_head, int kv_heads, long long pos, float scale_log2,
+                     int window, int ring) {
 #if STRATA_FOURGBVRAM_MMA
     constexpr int DIM = 256, KEYS = FLASH256_KEYS, ROW = FLASH256_ROW, TOKENS = kFlash256Tokens<G>;
     extern __shared__ __align__(16) half flash_sm[];
@@ -2739,9 +2740,9 @@ attn_flash256_kernel(const float* __restrict__ q, const half* __restrict__ kcach
     const int g = blockIdx.y, t0 = (gridDim.x - 1 - blockIdx.x) * TOKENS;
     const int lane = threadIdx.x % WARP, w = threadIdx.x / WARP;
     const int gid = lane / 4, tig = lane % 4;
-    // the thread's rows gid and gid + 8: a head of two tokens, or two heads of one token
-    const int tok[2] = {G == 8 ? t0 + 2 * w : t0 + w, G == 8 ? t0 + 2 * w + 1 : t0 + w};
-    const int head[2] = {g * G + gid, G == 8 ? g * G + gid : g * G + gid + 8};
+    // the thread's rows (w*16 + gid) and (w*16 + gid + 8) across (token, head)
+    const int tok[2] = {t0 + (16 / G) * w + gid / G, t0 + (16 / G) * w + (gid + 8) / G};
+    const int head[2] = {g * G + gid % G, g * G + (gid + 8) % G};
     uint32_t qa[DIM / 16][4];   // a block of 16 values a step, in log2 units
     for (int k = 0; k < DIM / 16; ++k)
         for (int i = 0; i < 2; ++i)
@@ -2754,20 +2755,24 @@ attn_flash256_kernel(const float* __restrict__ q, const half* __restrict__ kcach
             }
     float o[DIM / 8][4], m[2] = {-INFINITY, -INFINITY}, l[2] = {0.0f, 0.0f};
     for (int n = 0; n < DIM / 8; ++n) o[n][0] = o[n][1] = o[n][2] = o[n][3] = 0.0f;
-    const long long hi = pos + min(t0 + TOKENS, rows);   // the block's tokens attend positions [0, hi)
+    // the block's tokens attend positions [lo, hi): from the first one's window to the last one
+    const long long hi = pos + min(t0 + TOKENS, rows);
+    const long long lo = window > 0 ? max(0LL, pos + t0 - window + 1) : 0;
+    const long long first = lo / KEYS * KEYS;
     const auto fetch = [&](half(*dst)[ROW], const half* src, long long k0) {
         for (int i = threadIdx.x; i < KEYS * DIM / 8; i += FLASH256_WARPS * WARP) {
             const int r = i / (DIM / 8), c = 8 * (i % (DIM / 8));
             const long long key = k0 + r;
-            const bool whole = key < hi;   // the others are zeros, which no weight reads
-            flash_copy(&dst[r][c], src + (whole ? (size_t(key) * kv_heads + g) * DIM + c : 0), whole);
+            const bool whole = key >= lo && key < hi;   // the others are zeros, which no weight reads
+            const size_t at = whole ? (size_t(ring > 0 ? key % ring : key) * kv_heads + g) * DIM + c : 0;
+            flash_copy(&dst[r][c], src + at, whole);
         }
         flash_commit();
     };
     // the groups in flight, oldest first: the keys of this step, then its values
-    fetch(ks, kcache, 0);
-    fetch(vs, vcache, 0);
-    for (long long k0 = 0; k0 < hi; k0 += KEYS) {
+    fetch(ks, kcache, first);
+    fetch(vs, vcache, first);
+    for (long long k0 = first; k0 < hi; k0 += KEYS) {
         const bool more = k0 + KEYS < hi;
         flash_wait<1>();   // the keys
         __syncthreads();
@@ -2783,14 +2788,17 @@ attn_flash256_kernel(const float* __restrict__ q, const half* __restrict__ kcach
         }
         __syncthreads();   // every warp has read the keys
         if (more) fetch(ks, kcache, k0 + KEYS);
-        const bool edge = k0 + KEYS > pos + t0;   // the block's first token sees none of the keys past it
+        const bool edge = k0 + KEYS > pos + t0 || (window > 0 && k0 <= hi - 1 - window);
         float f[2];
         for (int i = 0; i < 2; ++i) {
             const long long own = pos + tok[i];
             float mx = -INFINITY;
             for (int n = 0; n < KEYS / 8; ++n)
                 for (int j = 2 * i; j < 2 * i + 2; ++j) {
-                    if (edge && k0 + 8 * n + 2 * tig + j % 2 > own) s[n][j] = -INFINITY;
+                    if (edge) {
+                        const long long key = k0 + 8 * n + 2 * tig + j % 2;
+                        if (key > own || (window > 0 && key <= own - window)) s[n][j] = -INFINITY;
+                    }
                     mx = fmaxf(mx, s[n][j]);
                 }
             mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
@@ -2840,8 +2848,193 @@ attn_flash256_kernel(const float* __restrict__ q, const half* __restrict__ kcach
     }
 #else
     (void) q, (void) kcache, (void) vcache, (void) out, (void) rows, (void) n_head, (void) kv_heads, (void) pos,
-        (void) scale_log2;   // never launched without the tensor cores
+        (void) scale_log2, (void) window, (void) ring;   // never launched without the tensor cores
 #endif
+}
+
+// attend_batch() for heads of 512 values in groups of G = 8 (Gemma 4 full layers): two warp-pairs cover
+// 4 tokens x 8 heads per CTA, with each warp of a pair holding 256 dimensions of Q and O in registers so all
+// 192 matrix registers fit without stack spill at 2 blocks/SM.
+constexpr int FLASH512_WARPS = 4;
+constexpr int FLASH512_TOKENS = 4;
+constexpr int FLASH512_KEYS = 16, FLASH512_ROW = 512 + 8;
+constexpr int FLASH512_SMEM = 2 * FLASH512_KEYS * FLASH512_ROW * int(sizeof(half)) +
+                              2 * 2 * WARP * int(sizeof(float4)) + 2 * WARP * int(sizeof(uint4)) +
+                              2 * 16 * int(sizeof(float));
+
+__global__ void __launch_bounds__(FLASH512_WARPS * WARP, 2)
+attn_flash512_kernel(const float* __restrict__ q, const half* __restrict__ kcache, const half* __restrict__ vcache,
+                     float* __restrict__ out, int rows, int n_head, int kv_heads, long long pos, float scale_log2,
+                     int window, int ring) {
+#if STRATA_FOURGBVRAM_MMA
+    constexpr int DIM = 512, G = 8, KEYS = FLASH512_KEYS, ROW = FLASH512_ROW, TOKENS = FLASH512_TOKENS;
+    extern __shared__ __align__(16) half flash_sm[];
+    half(*ks)[ROW] = reinterpret_cast<half(*)[ROW]>(flash_sm);
+    half(*vs)[ROW] = reinterpret_cast<half(*)[ROW]>(flash_sm + KEYS * ROW);
+    float4(*s_hi)[2][WARP] = reinterpret_cast<float4(*)[2][WARP]>(flash_sm + 2 * KEYS * ROW);
+    uint4(*p_sm)[WARP] = reinterpret_cast<uint4(*)[WARP]>(s_hi + 2);
+    float(*f_sm)[16] = reinterpret_cast<float(*)[16]>(p_sm + 2);
+    const int g = blockIdx.y, t0 = (gridDim.x - 1 - blockIdx.x) * TOKENS;
+    const int lane = threadIdx.x % WARP, w = threadIdx.x / WARP;
+    const int pair = w >> 1, half_d = w & 1, d0 = half_d * 256;
+    const int gid = lane / 4, tig = lane % 4;
+    const int tok[2] = {t0 + 2 * pair, t0 + 2 * pair + 1};
+    const int head = g * G + gid;
+    uint32_t qa[256 / 16][4];
+    for (int k = 0; k < 256 / 16; ++k)
+        for (int i = 0; i < 2; ++i)
+            for (int hi = 0; hi < 2; ++hi) {
+                float2 x = make_float2(0.0f, 0.0f);
+                if (tok[i] < rows)
+                    x = *reinterpret_cast<const float2*>(q + (size_t(tok[i]) * n_head + head) * DIM + d0 + 16 * k +
+                                                         8 * hi + 2 * tig);
+                qa[k][i + 2 * hi] = half2_bits(x.x * scale_log2, x.y * scale_log2);
+            }
+    float o[256 / 8][4], m[2] = {-INFINITY, -INFINITY}, l[2] = {0.0f, 0.0f};
+    for (int n = 0; n < 256 / 8; ++n) o[n][0] = o[n][1] = o[n][2] = o[n][3] = 0.0f;
+    const long long hi = pos + min(t0 + TOKENS, rows);
+    const long long lo = window > 0 ? max(0LL, pos + t0 - window + 1) : 0;
+    const long long first = lo / KEYS * KEYS;
+    const auto fetch = [&](half(*dst)[ROW], const half* src, long long k0) {
+        for (int i = threadIdx.x; i < KEYS * DIM / 8; i += FLASH512_WARPS * WARP) {
+            const int r = i / (DIM / 8), c = 8 * (i % (DIM / 8));
+            const long long key = k0 + r;
+            const bool whole = key >= lo && key < hi;
+            const size_t at = whole ? (size_t(ring > 0 ? key % ring : key) * kv_heads + g) * DIM + c : 0;
+            flash_copy(&dst[r][c], src + at, whole);
+        }
+        flash_commit();
+    };
+    fetch(ks, kcache, first);
+    fetch(vs, vcache, first);
+    for (long long k0 = first; k0 < hi; k0 += KEYS) {
+        const bool more = k0 + KEYS < hi;
+        flash_wait<1>();
+        __syncthreads();
+        float s[KEYS / 8][4];
+        for (int n = 0; n < KEYS / 8; ++n) {
+            s[n][0] = s[n][1] = s[n][2] = s[n][3] = 0.0f;
+            for (int k = 0; k < 256 / 16; k += 2) {
+                uint32_t b[4];
+                ldmatrix_x4(b, &ks[8 * n + lane % 8][d0 + 16 * k + 8 * (lane / 8)], false);
+                mma16816(s[n], qa[k], b);
+                mma16816(s[n], qa[k + 1], b + 2);
+            }
+        }
+        if (half_d == 1) {
+            s_hi[pair][0][lane] = make_float4(s[0][0], s[0][1], s[0][2], s[0][3]);
+            s_hi[pair][1][lane] = make_float4(s[1][0], s[1][1], s[1][2], s[1][3]);
+        }
+        __syncthreads();   // ks read is complete AND s_hi is visible to half_d == 0
+        if (more) fetch(ks, kcache, k0 + KEYS);
+        float f[2] = {1.0f, 1.0f};
+        uint32_t pa[4];
+        if (half_d == 0) {
+            const float4 h0 = s_hi[pair][0][lane], h1 = s_hi[pair][1][lane];
+            s[0][0] += h0.x;
+            s[0][1] += h0.y;
+            s[0][2] += h0.z;
+            s[0][3] += h0.w;
+            s[1][0] += h1.x;
+            s[1][1] += h1.y;
+            s[1][2] += h1.z;
+            s[1][3] += h1.w;
+            const bool edge = k0 + KEYS > pos + t0 || (window > 0 && k0 <= hi - 1 - window);
+            for (int i = 0; i < 2; ++i) {
+                const long long own = pos + tok[i];
+                float mx = -INFINITY;
+                for (int n = 0; n < KEYS / 8; ++n)
+                    for (int j = 2 * i; j < 2 * i + 2; ++j) {
+                        if (edge) {
+                            const long long key = k0 + 8 * n + 2 * tig + j % 2;
+                            if (key > own || (window > 0 && key <= own - window)) s[n][j] = -INFINITY;
+                        }
+                        mx = fmaxf(mx, s[n][j]);
+                    }
+                mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
+                mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 2));
+                const float now = fmaxf(m[i], mx), base = now == -INFINITY ? 0.0f : now;
+                f[i] = fast_exp2(m[i] - base);
+                m[i] = now;
+                l[i] *= f[i];
+                for (int n = 0; n < KEYS / 8; ++n)
+                    for (int j = 2 * i; j < 2 * i + 2; ++j) {
+                        s[n][j] = fast_exp2(s[n][j] - base);
+                        l[i] += s[n][j];
+                    }
+            }
+            pa[0] = half2_bits(s[0][0], s[0][1]);
+            pa[1] = half2_bits(s[0][2], s[0][3]);
+            pa[2] = half2_bits(s[1][0], s[1][1]);
+            pa[3] = half2_bits(s[1][2], s[1][3]);
+            p_sm[pair][lane] = make_uint4(pa[0], pa[1], pa[2], pa[3]);
+            if (tig == 0) {
+                f_sm[pair][gid] = f[0];
+                f_sm[pair][gid + 8] = f[1];
+            }
+        }
+        __syncthreads();
+        if (half_d == 1) {
+            const uint4 p4 = p_sm[pair][lane];
+            pa[0] = p4.x;
+            pa[1] = p4.y;
+            pa[2] = p4.z;
+            pa[3] = p4.w;
+            f[0] = f_sm[pair][gid];
+            f[1] = f_sm[pair][gid + 8];
+        }
+        if (!__all_sync(0xffffffffu, f[0] == 1.0f && f[1] == 1.0f))
+            for (int n = 0; n < 256 / 8; ++n) {
+                o[n][0] *= f[0];
+                o[n][1] *= f[0];
+                o[n][2] *= f[1];
+                o[n][3] *= f[1];
+            }
+        if (more) flash_wait<1>();
+        else flash_wait<0>();
+        __syncthreads();
+        for (int n = 0; n < 256 / 8; n += 2) {
+            uint32_t b[4];
+            ldmatrix_x4(b, &vs[lane % 8 + 8 * (lane / 8 % 2)][d0 + 8 * n + 8 * (lane / 16)], true);
+            mma16816(o[n], pa, b);
+            mma16816(o[n + 1], pa, b + 2);
+        }
+        __syncthreads();
+        if (more) fetch(vs, vcache, k0 + KEYS);
+    }
+    if (half_d == 0) {
+        for (int i = 0; i < 2; ++i) {
+            l[i] += __shfl_xor_sync(0xffffffffu, l[i], 1);
+            l[i] += __shfl_xor_sync(0xffffffffu, l[i], 2);
+        }
+        if (tig == 0) {
+            f_sm[pair][gid] = l[0];
+            f_sm[pair][gid + 8] = l[1];
+        }
+    }
+    __syncthreads();
+    if (half_d == 1) {
+        l[0] = f_sm[pair][gid];
+        l[1] = f_sm[pair][gid + 8];
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (tok[i] >= rows) continue;
+        float* y = out + (size_t(tok[i]) * n_head + head) * DIM + d0 + 2 * tig;
+        for (int n = 0; n < 256 / 8; ++n)
+            *reinterpret_cast<float2*>(y + 8 * n) = make_float2(o[n][2 * i] / l[i], o[n][2 * i + 1] / l[i]);
+    }
+#else
+    (void) q, (void) kcache, (void) vcache, (void) out, (void) rows, (void) n_head, (void) kv_heads, (void) pos,
+        (void) scale_log2, (void) window, (void) ring;
+#endif
+}
+
+bool flash_attn_enabled() {
+    static const bool on = [] {
+        const char* e = std::getenv("STRATA_FLASH_ATTN");
+        return !(e && e[0] == '0' && e[1] == '\0');
+    }();
+    return on;
 }
 
 __global__ void softcap_kernel(float* x, size_t n, float cap) {
@@ -5238,14 +5431,18 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                   float* score, size_t score_floats, float* work, float* out, int dim, int n_head, int kv_heads,
                   float scale, void* stream, int window, int ring, bool whole, Kvq8 kq8, Kvq8 vq8, uint16_t* kwork,
                   uint16_t* vwork, size_t work_halves, const float* sinks, float* ml_out, const AttnBias* bias,
-                  const void* v_q5) {
+                  const void* v_q5, int64_t host_k_from, int64_t host_v_from) {
     const int per = n_head / kv_heads, width = kv_heads * dim;
     if (bias && (bias->n_rel < 1 || bias->n_rel > 64 || !bias->r || !bias->sink || !bias->table))
         throw std::invalid_argument("attend_batch: a bias has 1 to 64 values a head, a sink a head and a table");
+    const int64_t end_row = pos + rows;
+    const bool host_kv = kq8.codes == nullptr && vq8.codes == nullptr && v_q5 == nullptr &&
+                         (end_row > host_k_from || end_row > host_v_from ||
+                          (ring > 0 && (host_k_from < ring || host_v_from < ring)));
     // The fp16-only dim==64 fast path reads the fp16 caches, which are null under q8 (a q8 cache is load-restricted
     // to qwen35moe's head_dim 128, so it never reaches here); guard explicitly so it is provably not taken for q8.
     if (dim == 64 && per == 4 && window == 0 && ring == 0 && !whole && !sinks && !ml_out && kq8.codes == nullptr &&
-        vq8.codes == nullptr && v_q5 == nullptr && !bias &&
+        vq8.codes == nullptr && v_q5 == nullptr && !bias && !host_kv &&
         tensor_cores()) {
         attn_flash64_kernel<<<dim3(grid(rows, FLASH_TOKENS), kv_heads), FLASH_TOKENS / 4 * WARP, 0, cs(stream)>>>(
             q, (const half*) kcache, (const half*) vcache, out, rows, n_head, kv_heads, (long long) pos,
@@ -5253,7 +5450,7 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
         return;
     }
     if (dim == 128 && per == 8 && !whole && !ml_out && kq8.codes == nullptr && vq8.codes == nullptr && v_q5 == nullptr &&
-        !bias &&
+        !bias && !host_kv &&
         kernels_ptx() >= 80) {
         // the device's own setting: asked on whichever card the call is for
         const cudaError_t e =
@@ -5265,16 +5462,33 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
             scale * 1.44269504f, window, ring, sinks);
         return;
     }
-    if (dim == 256 && (per == 8 || per == 16) && window == 0 && ring == 0 && !whole && !sinks && kq8.codes == nullptr &&
-        vq8.codes == nullptr && v_q5 == nullptr && !bias && kernels_ptx() >= 80) {
-        const auto k = per == 8 ? attn_flash256_kernel<8> : attn_flash256_kernel<16>;
+    if (dim == 256 && (per == 2 || per == 8 || per == 16) && !whole && !sinks && !ml_out &&
+        kq8.codes == nullptr && vq8.codes == nullptr && v_q5 == nullptr && !bias && !host_kv && kernels_ptx() >= 80 &&
+        flash_attn_enabled()) {
+        const auto k = per == 2 ? attn_flash256_kernel<2>
+                     : per == 8 ? attn_flash256_kernel<8>
+                                : attn_flash256_kernel<16>;
         const cudaError_t e = cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, FLASH256_SMEM);
         if (e != cudaSuccess)
             throw std::runtime_error(std::string("attend_batch: shared memory: ") + cudaGetErrorString(e));
-        const int tokens = per == 8 ? kFlash256Tokens<8> : kFlash256Tokens<16>;
+        const int tokens = per == 2 ? kFlash256Tokens<2>
+                         : per == 8 ? kFlash256Tokens<8>
+                                    : kFlash256Tokens<16>;
         k<<<dim3(grid(rows, tokens), kv_heads), FLASH256_WARPS * WARP, FLASH256_SMEM, cs(stream)>>>(
             q, (const half*) kcache, (const half*) vcache, out, rows, n_head, kv_heads, (long long) pos,
-            scale * 1.44269504f);
+            scale * 1.44269504f, window, ring);
+        return;
+    }
+    if (dim == 512 && per == 8 && !whole && !sinks && !ml_out && kq8.codes == nullptr && vq8.codes == nullptr &&
+        v_q5 == nullptr && !bias && !host_kv && kernels_ptx() >= 80 && flash_attn_enabled() &&
+        (pos + rows <= 3072 || (rows < 128 && pos < 2048) || (window > 0 && window <= 2048))) {
+        const cudaError_t e =
+            cudaFuncSetAttribute(attn_flash512_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, FLASH512_SMEM);
+        if (e != cudaSuccess)
+            throw std::runtime_error(std::string("attend_batch: shared memory: ") + cudaGetErrorString(e));
+        attn_flash512_kernel<<<dim3(grid(rows, FLASH512_TOKENS), kv_heads), FLASH512_WARPS * WARP, FLASH512_SMEM, cs(stream)>>>(
+            q, (const half*) kcache, (const half*) vcache, out, rows, n_head, kv_heads, (long long) pos,
+            scale * 1.44269504f, window, ring);
         return;
     }
     const cublasHandle_t h = (cublasHandle_t) blas;
@@ -5315,15 +5529,41 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     const bool own = false;
     const bool f32 = false;
     const int work_rows_f = 0;
-    const size_t cells = score_floats / 3 * 2;
+#endif
+    const bool stage_host_fp16 = !f32 && !own && !kq && !vq &&
+                                 (host_k_from < INT64_MAX || host_v_from < INT64_MAX);
+    size_t stage_floats = 0;
+    int stage_rows = 0;
+    half* kv_stage = nullptr;
+    if (stage_host_fp16 && width > 0) {
+        // Reserve up to 1 MiB (262,144 floats = 524,288 halves, capped at 25% of score_, 16-byte aligned)
+        // at the tail of score_, reused sequentially for K (before Q*K^T) and V (before P*V).
+        const size_t want_floats = std::min<size_t>(score_floats / 4, size_t(256) * 1024) & ~size_t(3);
+        const int cap_rows = (int) std::min<size_t>((want_floats * 2) / (size_t) width, (size_t) INT_MAX);
+        if (cap_rows >= 64) {
+            stage_floats = want_floats;
+            stage_rows = cap_rows & ~15;
+            const size_t stage_off = (score_floats - stage_floats) & ~size_t(3);
+            stage_floats = score_floats - stage_off;
+            kv_stage = reinterpret_cast<half*>(score + stage_off);
+        }
+    }
+    const size_t score_avail = score_floats - stage_floats;
+#if defined(STRATA_USE_HIP)
+    const size_t cells = f32 ? cells_f : score_avail / 3 * 2;
+    float* weight32 = score + cells;
+    float* qg32 = score + 2 * cells;   // the grouped queries as floats, in the scratch past the scores and weights
+#else
+    const size_t cells = score_avail / 3 * 2;
 #endif
     if (bias && (own || f32)) throw std::invalid_argument("attend_batch: a bias is not taken on the FP32 products");
     half* weight = (half*) (score + cells);
+    const size_t res_limit = kv_stage ? kAttendResults * 2 : kAttendResults;
     for (int first = 0, c = 0; first < rows; first += c) {
         // every token left, unless a grid's 65535 rows or the scratch for one row's scores is less, or the results
-        // would outgrow kAttendResults: every block of rows reads and writes them all again (og)
+        // would outgrow res_limit: every block of rows reads and writes them all again (og)
         c = (int) std::min({size_t(rows - first), size_t(65535 / n_head), cells / n_head,
-                            std::max<size_t>(16, kAttendResults / (size_t(n_head) * dim * sizeof(float)))});
+                            std::max<size_t>(16, res_limit / (size_t(n_head) * dim * sizeof(float)))});
         const long long p0 = pos + first;   // the chunk's first position, and the first row its tokens read
         const long long lo0 = window > 0 && p0 >= window ? p0 - window + 1 : 0;
         const int n_keys = int((whole ? last : p0 + c - 1) - lo0) + 1;
@@ -5353,6 +5593,7 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
             const long long row = ring > 0 ? (lo0 + k0) % ring : lo0 + k0;
             m = (int) std::min<long long>(std::min(block, n_keys - k0), ring > 0 ? ring - row : n_keys);
             if (!own && (kq || vq) && m > (f32 ? work_rows_f : work_rows)) m = f32 ? work_rows_f : work_rows;   // the workspace's rows cap the block
+            if (stage_rows > 0 && m > stage_rows) m = stage_rows;
 #if defined(STRATA_USE_HIP)
             // a product whose leading dimension is a multiple of 1024 runs the values' FP32 product at half its speed
             if (own) {
@@ -5413,7 +5654,13 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                     vq8.codes, vq8.scales, (half*) vwork, width, row, vq8.rs ? vq8.rs : size_t(width),
                     vq8.ss ? vq8.ss : (vq8.rs ? vq8.rs : size_t(width)) >> 5);
             const half* krow = kq ? (const half*) kwork : (const half*) kcache + size_t(row) * width;
-            const half* vrow = vq ? (const half*) vwork : (const half*) vcache + size_t(row) * width;
+            if (kv_stage && !kq && row + m > host_k_from) {
+                const cudaError_t e = cudaMemcpyAsync(kv_stage, krow, size_t(m) * width * sizeof(half),
+                                                      cudaMemcpyDeviceToDevice, cs(stream));
+                if (e != cudaSuccess)
+                    throw std::runtime_error(std::string("attend_batch: stage k: ") + cudaGetErrorString(e));
+                krow = kv_stage;
+            }
             // A product a group: its heads' queries of every token of the chunk against the group's keys.  cuBLAS
             // reads the cache's rows as the transpose, and the groups' keys lie `dim` apart in a row.
             blas_ck(cublasGemmStridedBatchedEx(h, CUBLAS_OP_T, CUBLAS_OP_N, m, (int) cols, dim, &scale,
@@ -5427,6 +5674,14 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                                                                          n_head);
             if (k0 > 0)
                 attn_scale_kernel<<<dim3(grid(dim, 256), c * n_head), 256, 0, cs(stream)>>>(og, shrink, dim, false);
+            const half* vrow = vq ? (const half*) vwork : (const half*) vcache + size_t(row) * width;
+            if (kv_stage && !vq && row + m > host_v_from) {
+                const cudaError_t e = cudaMemcpyAsync(kv_stage, vrow, size_t(m) * width * sizeof(half),
+                                                      cudaMemcpyDeviceToDevice, cs(stream));
+                if (e != cudaSuccess)
+                    throw std::runtime_error(std::string("attend_batch: stage v: ") + cudaGetErrorString(e));
+                vrow = kv_stage;
+            }
             blas_ck(cublasGemmStridedBatchedEx(h, CUBLAS_OP_N, CUBLAS_OP_N, dim, (int) cols, m, &one,
                                                vrow, CUDA_R_16F, width, dim,
                                                weight, CUDA_R_16F, m, cols * m, k0 > 0 ? &one : &zero, og, CUDA_R_32F,

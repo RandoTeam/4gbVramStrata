@@ -1,0 +1,158 @@
+[
+  {
+    "arm": "arm1_base_io0",
+    "ready_s": 29.51,
+    "startup": {
+      "file_tier": [
+        "strata generate: the file tier reads through the file cache (22.3 GiB available, 19.0 GiB of it still to be taken by the RAM copy, 12.6 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.30 GB/s, cached-path reads 1.24 GB/s (1.85x): the file cache stays)",
+        "strata generate: the file tier reads through the file cache (re-checked with the RAM copy built (16.31 GiB): 3.8 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 15.3 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.30 GB/s, cached-path reads 1.24 GB/s (1.85x): the file cache stays)"
+      ],
+      "startup_unbuffered": "strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 5 ms)",
+      "ram_budget": "FileExpertSource: RAM budget 16.31 GiB: 12477 of the 31.34 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files",
+      "lend_region": "FileExpertSource: the prompt path's lend region: 189 of its 189 slots keep their experts in RAM too (0.24 GiB of the budget's remaining 0.24 GiB)",
+      "complement_ready": "FileExpertSource: mapped pinned cache complement ready: resident 16.31 GiB, pinned 16.31 GiB in 18 s; 16.31 GiB page-locked after taking the pages in steps;",
+      "startup_end": "strata generate: the startup reads are done: direct startup handles closed (15 ms)",
+      "prompt_direct": "strata generate: the prompt path's expert reads go unbuffered (O_DIRECT split prefill; STRATA_PROMPT_DIRECT=0 disables)"
+    },
+    "requests": [
+      {
+        "elapsed_s": 153.4,
+        "ttft_s": 7.53,
+        "content": "```html\n<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\" />\n  <title>Вечерняя комната в советской брежневке — Three.js</title>\n\n  <style>\n    html, body {\n      margin: 0;\n      padding: 0;\n      width: 100%;\n      height: 100%;\n      overflow: hidden;\n      background: #0b1016;\n      font-family: Arial, sans-serif;\n      color: #e8e8e8;\n    }\n\n    #canvas-wrap {\n      position: fixed;\n      inset: 0;\n    }\n\n    #hud {\n      position: fixed;\n      left: 12px;\n      top: 12px;\n      z-index: 20;\n      display: flex;\n      gap: 8px;\n      flex-wrap: wrap;\n      pointer-events: auto;\n    }\n\n    #hud button {\n      border: 1px solid rgba(255, 255, 255, 0.22);\n      background: rgba(18, 24, 32, 0.72);\n      color: #f3f3f3;\n      padding: 8px 12px;\n      border-radius: 8px;\n      font-size: 13px;\n      cursor: pointer;\n    }\n\n    #hud button:hover {\n      background: rgba(32, 42, 54, 0.82);\n    }\n\n    #hint {\n      position: fixed;\n      left: 12px;\n      bottom: 12px;\n      z-index: 20;\n      padding: 10px 12px;\n      border-radius: 8px;\n      background: rgba(18, 24, 32, 0.72);\n      border: 1px",
+        "reasoning": "We need answer user in Russian with final HTML code block. Need produce fully working single HTML file with Three.js importmap. Need ensure no errors. Need think carefully architecture.\n\nWe need create autonomous HTML file. Need include Three.js via importmap: <script type=\"module\"> import * as THREE from 'three'; maybe importmap:\n<script type=\"importmap\">\n{\"imports\":{\"three\":\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js\"}}\n</script>\nNeed no external CSS? inline styles.\n\nNeed implement scene: Soviet apartment room first-person. Procedural textures via canvas for each texture. Room geometry: floor, ceiling, walls, baseboards, door opening. Window with glass frame, sill, radiator, curtains animated semi-transparent. Furniture: sofa with armrests cushions, coffee table with chairs, wardrobe with doors handles, shelves with colored books, wall carpet with ornament, old TV on cabinet with flickering screen, ceiling chandelier, wall switch near door. Details: wall clock moving hand, kettle cup on table, newspaper book. Outside: night sky, silhouettes panel houses, street lamp warm glow, falling snow particles Points. Lighting: cold window light and warm chandelier, PCFSoftShadowMap. Chandelier on initially. Controls: WASD/arrows, pointer lock and fallback drag. Touch joystick left + view area right. E toggles light near switch. HUD buttons no inline onclick: Reset, Pause/Resume, Quality Low/Med/High. Collision AABB Box3 with walls and large furniture sliding along walls.\n\nNeed ensure code no this. inside functions module. No THREE.Box. No texture.wrap.repeat. Use THREE.Box3. Textures lifecycle: create canvas textures, maybe dispose on quality? Could just create once. Need resize handler.\n\nNeed robust pointer lock fallback. Need avoid errors with pointer lock unsupported. Need mobile touch.\n\nNeed design coordinates. Let's define room dimensions: width X 6, depth Z 5, height Y 2.8. Origin center floor? Let's set floor at y=0, room from x=-3 to 3, z=-2.5 to 2.5. Camera eye height 1.6. Player position start maybe (0,1.6,0). Walls: front/back/left/right. Door opening on one wall, say right wall x=3? Need switch near door. Window on left wall x=-3 maybe.\n\nI have thought about this long enough; time to give my answer.\n",
+        "chunk_count": 969,
+        "engine_log": "strata serve: 44 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 768 to the config's args, or lower --max-context.\nstrata prefill: layer-major (layers 0..48): 870 tokens in 1 super-chunk(s) of up to 1024 (R in pinned RAM, 44 MiB VRAM free before), 16600 expert blobs streamed (22947.8 MB), 7 resident, 1058 expert groups (0 on the FP16 path, 1058 fused); 6567 ms (host: enqueueing the attention halves 366, the experts 6201: waiting for the attention halves 2210, the routing tables 9)\nstrata serve: PCIe share: the CPU pool takes 75 us per missed expert (18.4 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.25 (was 0.20; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: prompt 875 tokens = 0 reused + 875 read in 7397 ms (118.3 tok/s), 513 generated in 51642 ms (9.9 tok/s), drafts accepted 8 of 18, 1 checkpoints\nstrata serve: decode expert cache hit rate: 3.7% (7484 hits / 203705 lookups); 47335 more read by the GPU over PCIe or from another GPU (18.9% of all 251040 routed)\nstrata serve: resident RAM: 16.31 GiB of experts in RAM, 0 exchanged with the VRAM tier, 88859 blob reads from the file\nstrata serve: expert tiers: GPU 7484 hits this request; since the start RAM 168161 blobs, files 88859 blobs 128993.1 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 46793.0 MB from storage (54695 major faults) for 128993.1 MB of expert reads\nstrata serve: KV streaming: 99.77% of 1786980 block reads hit VRAM, 16.8 MiB read from RAM\nstrata serve: suffix drafts: 11 windows, 8 of 18 drafts accepted\nstrata serve: prompt 1405 tokens = 1387 reused + 18 read in 1179 ms (15.3 tok/s), 494 generated in 93151 ms (5.3 tok/s), drafts accepted 79 of 158, 1 checkpoints\nstrata serve: decode expert cache hit rate: 1.5% (3328 hits / 224882 lookups); 50158 more read by the GPU over PCIe or from another GPU (18.2% of all 275040 routed)\nstrata serve: resident RAM: 16.31 GiB of experts in RAM, 0 exchanged with the VRAM tier, 233655 blob reads from the file\nstrata serve: expert tiers: GPU 3328 hits this request; since the start RAM 272185 blobs, files 233655 blobs 327908.0 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 52561.7 MB from storage (190253 major faults) for 198914.9 MB of expert reads\nstrata serve: KV streaming: 99.88% of 4715532 block reads hit VRAM, 23.0 MiB read from RAM\nstrata serve: suffix drafts: 75 windows, 79 of 158 drafts accepted",
+        "telemetry": {
+          "overflow_count": 0,
+          "free_vram_start_mib": 44,
+          "segments": 2,
+          "prompt_tokens": 875,
+          "prompt_reused": 0,
+          "prompt_read": 875,
+          "prefill_ms": 7397,
+          "prefill_tok_s": 118.3,
+          "generated_tokens": 1007,
+          "decode_ms": 144793,
+          "decode_tok_s": 6.95,
+          "drafts": "87/176",
+          "gpu_hit_pct": 2.5,
+          "kv_vram_hit_pct": 99.88,
+          "kv_blocks_read": 6502512,
+          "kv_ram_read_mib": 39.8,
+          "os_read_mb": 99354.7,
+          "major_faults": 244948,
+          "expert_read_mb": 327908.0,
+          "os_read_mb_per_tok": 98.66,
+          "page_cache_hit_pct": 69.7
+        },
+        "name": "ru_html_short",
+        "first_half_tps": 9.87,
+        "second_half_tps": 5.01
+      }
+    ]
+  },
+  {
+    "arm": "arm2_base_ram_adapt",
+    "ready_s": 29.49,
+    "startup": {
+      "file_tier": [
+        "strata generate: the file tier reads through the file cache (22.3 GiB available, 19.0 GiB of it still to be taken by the RAM copy, 12.6 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.29 GB/s, cached-path reads 1.24 GB/s (1.84x): the file cache stays)",
+        "strata generate: the file tier reads through the file cache (re-checked with the RAM copy built (16.26 GiB): 4.0 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 15.4 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 20% of the read set, direct reads 2.29 GB/s, cached-path reads 1.24 GB/s (1.84x): the file cache stays)"
+      ],
+      "startup_unbuffered": "strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 5 ms)",
+      "ram_budget": "FileExpertSource: RAM budget 16.26 GiB: 12442 of the 31.34 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files",
+      "lend_region": "FileExpertSource: the prompt path's lend region: 189 of its 189 slots keep their experts in RAM too (0.24 GiB of the budget's remaining 0.24 GiB)",
+      "complement_ready": "FileExpertSource: mapped pinned cache complement ready: resident 16.26 GiB, pinned 16.26 GiB in 18 s; 16.26 GiB page-locked after taking the pages in steps;",
+      "startup_end": "strata generate: the startup reads are done: direct startup handles closed (6 ms)",
+      "prompt_direct": "strata generate: the prompt path's expert reads go unbuffered (O_DIRECT split prefill; STRATA_PROMPT_DIRECT=0 disables)"
+    },
+    "requests": [
+      {
+        "elapsed_s": 140.26,
+        "ttft_s": 7.48,
+        "content": "```html\n<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\" />\n  <title>Вечерняя комната в советской брежневке — Three.js</title>\n\n  <style>\n    html,\n    body {\n      margin: 0;\n      padding: 0;\n      width: 100%;\n      height: 100%;\n      overflow: hidden;\n      background: #0b1016;\n      font-family: \"Segoe UI\", Arial, sans-serif;\n      color: #e8e8e8;\n    }\n\n    #canvas-wrap {\n      position: fixed;\n      inset: 0;\n    }\n\n    canvas {\n      display: block;\n      width: 100%;\n      height: 100%;\n    }\n\n    #hud {\n      position: fixed;\n      left: 12px;\n      top: 12px;\n      display: flex;\n      gap: 8px;\n      flex-wrap: wrap;\n      z-index: 20;\n      pointer-events: none;\n    }\n\n    #hud button {\n      pointer-events: auto;\n      border: 1px solid rgba(255, 255, 255, 0.22);\n      background: rgba(18, 24, 32, 0.72);\n      color: #f3f3f3;\n      padding: 8px 12px;\n      border-radius: 8px;\n      font-size: 13px;\n      cursor: pointer;\n      transition: background 0.15s ease, border-color 0.15s ease;\n    }\n\n    #hud button:hover {\n      background: rgba(32, 42, 54, 0.82);\n      border-color: rgba(255, 255, 255, 0.35",
+        "reasoning": "We need answer user in Russian with final HTML code block. Need produce fully working single HTML file with Three.js importmap. Need ensure no errors. Need think carefully architecture.\n\nWe need create autonomous HTML file. Need include Three.js via importmap: <script type=\"module\"> import * as THREE from 'three'; maybe importmap:\n<script type=\"importmap\">\n{\"imports\":{\"three\":\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js\"}}\n</script>\nNeed no inline onclick. Buttons with addEventListener.\n\nNeed implement scene: Soviet apartment room first-person. Procedural textures via canvas for each texture. Room: floor wood/linoleum, ceiling, baseboards, four walls with vintage pattern wallpaper. Door opening on one wall. Window with glass frame, windowsill, radiator, two semi-transparent curtains animated. Furniture: sofa with armrests cushions, coffee table with chairs, wardrobe with doors handles, shelves with colored books, wall carpet with ornament, old TV on cabinet with flickering screen, ceiling chandelier, wall switch near door. Details: wall clock with moving hand, kettle and cup on table, newspaper and book. Outside: night sky, silhouettes panel houses, street lamp warm glow, falling snow particles. Lighting: cold window light and warm chandelier, PCFSoftShadowMap. Chandelier on at start. Controls: WASD/arrows, pointer lock and fallback drag. Touch joystick left + view area right. E toggles light near switch. HUD compact buttons no inline onclick. Collisions AABB Box3 with walls and furniture, sliding along walls. Quality Low/Med/High pixelRatio and shadows. Code no this in functions, no THREE.Box, no texture.wrap.repeat. Need texture lifecycle maybe dispose? Could create textures and set wrapS/T. Need resize handler.\n\nNeed ensure Three.js 0.160 API. Use THREE.CanvasTexture. For shadows: renderer.shadowMap.enabled = true; type PCFSoftShadowMap. Quality changes maybe shadowMap.enabled? For low maybe disable shadows? But requirement PCFSoftShadowMap. Could set quality: low pixelRatio 0.5 shadows false? But says with PCFSoftShadowMap. Maybe low shadows disabled? It says Quality changes pixelRatio and shadows. Could set shadowMap.enabled = quality != 'Low'; type PCFSoftShadowMap. But if disabled, no shadows. Fine.\n\nNeed collision: AABB player capsule? Use\n\nI have thought about this long enough; time to give my answer.\n",
+        "chunk_count": 970,
+        "engine_log": "strata serve: 44 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 768 to the config's args, or lower --max-context.\nstrata prefill: layer-major (layers 0..48): 870 tokens in 1 super-chunk(s) of up to 1024 (R in pinned RAM, 44 MiB VRAM free before), 16600 expert blobs streamed (22947.8 MB), 7 resident, 1058 expert groups (0 on the FP16 path, 1058 fused); 6574 ms (host: enqueueing the attention halves 359, the experts 6215: waiting for the attention halves 2230, the routing tables 9)\nstrata serve: PCIe share: the CPU pool takes 76 us per missed expert (18.1 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.25 (was 0.20; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: prompt 875 tokens = 0 reused + 875 read in 7363 ms (118.8 tok/s), 513 generated in 52601 ms (9.8 tok/s), drafts accepted 15 of 39, 1 checkpoints\nstrata serve: decode expert cache hit rate: 4.4% (9280 hits / 212392 lookups); 45368 more read by the GPU over PCIe or from another GPU (17.6% of all 257760 routed)\nstrata serve: resident RAM: 16.26 GiB of experts in RAM, 0 exchanged with the VRAM tier, 52474 blob reads from the file\nstrata serve: resident RAM (STRATA_RAM_ADAPT2): 572 promotions read on the I/O thread, 585 installed, 0 skipped at the install (0 of them: the GPU tier took one of the pair)\nstrata serve: resident RAM: 585 experts moved in in place of unused ones, 13 of them out of a stage buffer (STRATA_RAM_ADAPT)\nstrata serve: expert tiers: GPU 9280 hits this request; since the start RAM 206186 blobs, files 52474 blobs 80139.1 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 46733.2 MB from storage (55203 major faults) for 80139.1 MB of expert reads\nstrata serve: KV streaming: 99.77% of 1843392 block reads hit VRAM, 16.8 MiB read from RAM\nstrata serve: suffix drafts: 21 windows, 15 of 39 drafts accepted\nstrata serve: prompt 1405 tokens = 1387 reused + 18 read in 1053 ms (17.1 tok/s), 494 generated in 79218 ms (6.2 tok/s), drafts accepted 66 of 120, 1 checkpoints\nstrata serve: decode expert cache hit rate: 1.6% (3398 hits / 210839 lookups); 52201 more read by the GPU over PCIe or from another GPU (19.8% of all 263040 routed)\nstrata serve: resident RAM: 16.26 GiB of experts in RAM, 0 exchanged with the VRAM tier, 141429 blob reads from the file\nstrata serve: resident RAM (STRATA_RAM_ADAPT2): 1078 promotions read on the I/O thread, 1087 installed, 0 skipped at the install (0 of them: the GPU tier took one of the pair)\nstrata serve: resident RAM: 1087 experts moved in in place of unused ones, 13 of them out of a stage buffer (STRATA_RAM_ADAPT)\nstrata serve: expert tiers: GPU 3398 hits this request; since the start RAM 362559 blobs, files 141429 blobs 202102.7 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 38113.6 MB from storage (132394 major faults) for 121963.6 MB of expert reads\nstrata serve: KV streaming: 99.88% of 4638060 block reads hit VRAM, 23.0 MiB read from RAM\nstrata serve: suffix drafts: 66 windows, 66 of 120 drafts accepted",
+        "telemetry": {
+          "overflow_count": 0,
+          "free_vram_start_mib": 44,
+          "segments": 2,
+          "prompt_tokens": 875,
+          "prompt_reused": 0,
+          "prompt_read": 875,
+          "prefill_ms": 7363,
+          "prefill_tok_s": 118.8,
+          "generated_tokens": 1007,
+          "decode_ms": 131819,
+          "decode_tok_s": 7.64,
+          "drafts": "81/159",
+          "gpu_hit_pct": 3.0,
+          "kv_vram_hit_pct": 99.88,
+          "kv_blocks_read": 6481452,
+          "kv_ram_read_mib": 39.8,
+          "os_read_mb": 84846.8,
+          "major_faults": 187597,
+          "expert_read_mb": 202102.7,
+          "os_read_mb_per_tok": 84.26,
+          "page_cache_hit_pct": 58.0
+        },
+        "name": "ru_html_short",
+        "first_half_tps": 9.71,
+        "second_half_tps": 5.86
+      }
+    ]
+  },
+  {
+    "arm": "arm3_base_io1",
+    "ready_s": 29.69,
+    "startup": {
+      "file_tier": [
+        "strata generate: the file tier reads through the file cache (22.4 GiB available, 19.0 GiB of it still to be taken by the RAM copy, 12.6 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 19% of the read set, direct reads 2.31 GB/s, cached-path reads 1.23 GB/s (1.88x): the file cache stays)",
+        "strata generate: the file tier reads through the file cache (re-checked with the RAM copy built (16.39 GiB): 3.9 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 15.3 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 19% of the read set, direct reads 2.31 GB/s, cached-path reads 1.23 GB/s (1.88x): the file cache stays)"
+      ],
+      "startup_unbuffered": "strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 5 ms)",
+      "ram_budget": "FileExpertSource: RAM budget 16.39 GiB: 12540 of the 31.34 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files",
+      "lend_region": "FileExpertSource: the prompt path's lend region: 189 of its 189 slots keep their experts in RAM too (0.24 GiB of the budget's remaining 0.24 GiB)",
+      "complement_ready": "FileExpertSource: mapped pinned cache complement ready: resident 16.39 GiB, pinned 16.39 GiB in 18 s; 16.39 GiB page-locked after taking the pages in steps;",
+      "startup_end": "strata generate: the startup reads are done: direct startup handles closed (6 ms)",
+      "prompt_direct": "strata generate: the prompt path's expert reads go unbuffered (O_DIRECT split prefill; STRATA_PROMPT_DIRECT=0 disables)"
+    },
+    "requests": [
+      {
+        "elapsed_s": 131.88,
+        "ttft_s": 7.44,
+        "content": "Ниже — полностью автономный HTML-файл. Он содержит интерактивную 3D-сцену советской «брежневки» от первого лица на Three.js: процедурные текстуры, мебель, окно, снег за окном, люстру, выключатель, столкновения, HUD, PointerLock + fallback, сенсорное управление и переключение качества.\n\n```html\n<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\" />\n  <title>Вечерняя комната в советской брежневке — Three.js</title>\n\n  <style>\n    :root {\n      --bg: #0b1016;\n      --panel: rgba(18, 24, 32, 0.72);\n      --panel-border: rgba(255, 255, 255, 0.12);\n      --text: #e8f1f8;\n      --muted: #93a4b5;\n      --accent: #f4c56b;\n      --danger: #ff6b6b;\n      --ok: #74d394;\n    }\n\n    * {\n      box-sizing: border-box;\n    }\n\n    html,\n    body {\n      margin: 0;\n      height: 100%;\n      overflow: hidden;\n      background: var(--bg);\n      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;\n      color: var(--text);\n    }\n\n    #canvas-wrap {\n      position: fixed;\n      inset: 0;\n    }\n\n    canvas {\n      display: block;\n      width: 100%;\n      height: 100%;\n    }\n\n    #hud {\n      position: fixed;\n      left: 12px;\n      top: 12px;\n      z-index: 20;\n      display: flex;\n      gap:",
+        "reasoning": "We need answer user in Russian with final HTML code block. Need produce fully working single HTML file with Three.js importmap. Need ensure no errors. Need think carefully architecture.\n\nWe need create autonomous HTML file. Need include styles, markup, JS module. Use three@0.160.0 build/three.module.js via importmap. Need no inline onclick. Need HUD buttons. Need first-person controls WASD, pointer lock fallback drag, touch joystick. Collision AABB Box3. Light toggle E near switch. Pause/resume. Quality low/med/high pixel ratio and shadows. Procedural textures canvas for each texture. Room geometry: floor, ceiling, baseboards, four walls with vintage pattern wallpaper. Door opening on one wall. Window with glass frame, sill, radiator, two semi-transparent curtains animated. Furniture: sofa with armrests cushions, coffee table with chairs, wardrobe with doors handles, shelves with colored books, wall carpet with ornament, old TV on cabinet with flickering screen, ceiling chandelier, wall switch near door. Details: wall clock moving hand, kettle cup on table, newspaper book. Outside: night sky, panel buildings silhouettes, street lamp warm glow, falling snow particles Points. Lighting contrast cold window and warm chandelier soft shadows PCFSoftShadowMap. Chandelier on at start.\n\nNeed code robust. Need avoid this. inside functions. Need no THREE.Box. Use Box3. Textures: canvas textures. Need maybe use THREE.CanvasTexture. Need set repeat? For wallpaper maybe use texture.repeat = new THREE.Vector2(...). Need not texture.wrap.repeat. Need lifecycle: dispose textures? Could create and store. Need resize handler. Need animation loop with pause. Need collision.\n\nNeed decide coordinate system. Room dimensions maybe 6 x 4 x 3? Let's define room width X = 6, depth Z = 4, height Y = 3. Origin at center floor? Simpler: floor at y=0, room x in [-3,3], z in [-2,2], ceiling y=3. Camera eye height 1.6. Player position x,z. Collision AABB: player radius maybe 0.35, height 1.7. Use Box3 for furniture and walls. Need sliding along walls: move candidate, if collides, try axis separately.\n\nWalls: four walls. Door opening on one wall. Need geometry with opening. Could build wall as boxes with hole? For collision, use wall\n\nI have thought about this long enough; time to give my answer.\n",
+        "chunk_count": 976,
+        "engine_log": "strata serve: 44 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 768 to the config's args, or lower --max-context.\nstrata prefill: layer-major (layers 0..48): 870 tokens in 1 super-chunk(s) of up to 1024 (R in pinned RAM, 44 MiB VRAM free before), 16600 expert blobs streamed (22947.8 MB), 7 resident, 1058 expert groups (0 on the FP16 path, 1058 fused); 6526 ms (host: enqueueing the attention halves 369, the experts 6157: waiting for the attention halves 2220, the routing tables 8)\nstrata serve: PCIe share: the CPU pool takes 80 us per missed expert (17.3 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.25 (was 0.20; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: prompt 875 tokens = 0 reused + 875 read in 7311 ms (119.7 tok/s), 513 generated in 50031 ms (10.3 tok/s), drafts accepted 13 of 24, 1 checkpoints\nstrata serve: decode expert cache hit rate: 3.8% (7702 hits / 204160 lookups); 47360 more read by the GPU over PCIe or from another GPU (18.8% of all 251520 routed)\nstrata serve: resident RAM: 16.39 GiB of experts in RAM, 0 exchanged with the VRAM tier, 86606 blob reads from the file\nstrata serve: expert tiers: GPU 7702 hits this request; since the start RAM 169319 blobs, files 86606 blobs 126449.5 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 45356.9 MB from storage (49334 major faults) for 126449.5 MB of expert reads; page cache held 109607.2 MB at the read, not 7299.6 MB; io prefetch: 207 read ahead (378.8 MB by pread), 109 used, 98 unused, 53 skipped (cached), 0 dropped; decode waited 19121.5 ms in 14375 fetches; decode gate: cache room 0.12 of the experts, read-ahead used 53%, page cache held 98% of the decode's reads (EWMA), closed, closed in 506 windows so far, 1 flips; read ahead 286.2 MB, 150.7 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)\nstrata serve: KV streaming: 99.77% of 1792812 block reads hit VRAM, 16.8 MiB read from RAM\nstrata serve: suffix drafts: 10 windows, 13 of 24 drafts accepted\nstrata serve: prompt 1405 tokens = 1387 reused + 18 read in 1186 ms (15.2 tok/s), 494 generated in 73325 ms (6.7 tok/s), drafts accepted 42 of 105, 1 checkpoints\nstrata serve: decode expert cache hit rate: 1.6% (3517 hits / 218072 lookups); 49288 more read by the GPU over PCIe or from another GPU (18.4% of all 267360 routed)\nstrata serve: resident RAM: 16.39 GiB of experts in RAM, 0 exchanged with the VRAM tier, 219079 blob reads from the file\nstrata serve: expert tiers: GPU 3517 hits this request; since the start RAM 286286 blobs, files 219079 blobs 307527.3 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 37464.2 MB from storage (132137 major faults) for 181077.8 MB of expert reads; page cache held 160679.4 MB at the read, not 20398.4 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 44186.9 ms in 32891 fetches; decode gate: cache room 0.12 of the experts, read-ahead used 53%, page cache held 92% of the decode's reads (EWMA), closed, closed in 961 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)\nstrata serve: KV streaming: 99.88% of 4632276 block reads hit VRAM, 23.0 MiB read from RAM\nstrata serve: suffix drafts: 49 windows, 42 of 105 drafts accepted",
+        "telemetry": {
+          "overflow_count": 0,
+          "free_vram_start_mib": 44,
+          "segments": 2,
+          "prompt_tokens": 875,
+          "prompt_reused": 0,
+          "prompt_read": 875,
+          "prefill_ms": 7311,
+          "prefill_tok_s": 119.7,
+          "generated_tokens": 1007,
+          "decode_ms": 123356,
+          "decode_tok_s": 8.16,
+          "drafts": "55/129",
+          "gpu_hit_pct": 2.7,
+          "kv_vram_hit_pct": 99.88,
+          "kv_blocks_read": 6425088,
+          "kv_ram_read_mib": 39.8,
+          "os_read_mb": 82821.1,
+          "major_faults": 181471,
+          "expert_read_mb": 307527.3,
+          "os_read_mb_per_tok": 82.25,
+          "page_cache_hit_pct": 73.1
+        },
+        "name": "ru_html_short",
+        "first_half_tps": 10.17,
+        "second_half_tps": 6.38
+      }
+    ]
+  }
+]

@@ -106,6 +106,40 @@ jobs:
           ./build/${{ env.STRATA_TARGET }} 2>&1 | head -3
           test -x ./build/${{ env.STRATA_TARGET }}
 
+  geometry-compile:
+    name: Geometry compile (${{ matrix.geometry }}, CUDA 13, sm_86)
+    # The second shape build: the default `strata` must stay flash_next (Qwen3.8), while
+    # q4_lite is the Qwen4-35B-A3B shape. Both must link the same full executable.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container: nvidia/cuda:13.0.2-devel-ubuntu24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        geometry: [flash_next, q4_lite]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build git ca-certificates
+      - name: Configure (${{ matrix.geometry }})
+        run: |
+          cmake -S . -B build-${{ matrix.geometry }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSTRATA_ENABLE_CUDA=ON \
+            -DSTRATA_ENABLE_HIP=OFF \
+            -DSTRATA_BUILD_POLY=OFF \
+            -DSTRATA_BUILD_TESTS=OFF \
+            -DSTRATA_GEOMETRY=${{ matrix.geometry }} \
+            -DCMAKE_CUDA_ARCHITECTURES=86-real \
+            -DSTRATA_Q6K_EXPERTS=ON \
+            -DSTRATA_NATIVE_EXPERTS=ON \
+            -DSTRATA_OWN_CPU_QUANT=ON
+      - name: Build strata
+        run: cmake --build build-${{ matrix.geometry }} --target strata --parallel 4
+      - name: It reports the geometry it was compiled for
+        run: test "$(./build-${{ matrix.geometry }}/strata --geometry)" = "${{ matrix.geometry }}"
+
   cuda12:
     name: CUDA 12 (sm_60, sm_61, sm_70, sm_86 — the Pascal/Volta path)
     runs-on: ubuntu-24.04

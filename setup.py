@@ -97,6 +97,7 @@ HF_REVISIONS = {
     "unsloth/Ornith-1.5-122B-GGUF": "3842d003341507c216295c6f28dfcd30349925c6",                          # 2026-10-20
     "ornith-ai/Ornith-1.5-122B": "dfa07bab90e90746ffbfc0b0cba3126eb9265de2",                              # 2026-10-20
     "bartowski/GrootTeam_Groot-19B-A3B-261023-GGUF": "0025df0d03fb385344394f4e5afd73ce47da0680",
+    "tencent/Hy-MT3-30B-A3B-GGUF": "f42e8581c94e4d1b2259d6171fa199a7fae56edd",
 }
 
 
@@ -951,6 +952,28 @@ FAMILIES = {
                              (32785752352, "43bdc1b0cb764b5531d320816fb6004245256a414bfd55f1fdb69e3db42eaa57"),
                              "mmproj-F16.gguf":
                              (908724544, "39db176176a904b101f5173a4f03e785990f9279f94ab373c4fd629ae7011817")}},
+    # Hy-MT3 30B-A3B (llama.cpp arch "hy_v3", Issue #28): Tencent Hunyuan translation-specialized 30B/3B-active MoE
+    # (48 layers, full GQA attention with Q/K RMS norm and NeoX RoPE, no image encoder).  IQ2 is 13.1 GB (~16 GB of RAM
+    # beside an 8 GB card); Q4_K_M is 19.5 GB (taken unasked with 15 GB extra headroom, ~48+ GB PCs).
+    "hymt3": {"title": "Hy-MT3 30B-A3B", "by": "Tencent Hunyuan",
+              "about": "on the strata-fourgbvram engine: one NVIDIA card, Linux or Windows; a 19.5 GB file (IQ2 13.1 GB), "
+                       "~23 GB of RAM beside an 8 GB card (~16 GB at IQ2); three sizes, no images",
+              "hf": hf("tencent/Hy-MT3-30B-A3B-GGUF"), "file": "Hy-MT3-30B-A3B-{q}.gguf", "shards": 1,
+              "tag": "hymt3-", "name": "hy-mt3-30b-a3b", "engine": "fourgbvram", "vision": False,
+              "row_bytes": 98304, "batch_gb": 0.4, "batch_from_gb": 7.5,
+              "models": {"Q4_K_M": {"about": "4-bit K-quant experts (default with >= 48 GB RAM)",
+                                    "download_gb": 19.5, "ram_gb": 23, "arena_gb": 17.5, "vram_beside_gb": 3.5,
+                                    "pick_extra_gb": 15},
+                         "IQ2": {"about": "2-bit i-quant experts: least RAM, 16-32 GB laptops",
+                                 "download_gb": 13.1, "ram_gb": 16, "arena_gb": 11.2, "vram_beside_gb": 3.1},
+                         "Q8_0": {"about": "8-bit throughout: closest to BF16",
+                                  "download_gb": 32.8, "ram_gb": 36, "arena_gb": 30.8, "vram_beside_gb": 3.9}},
+              "sha256": {"Hy-MT3-30B-A3B-Q4_K_M.gguf":
+                         (19502694048, "6e301af0e6d374ff16953dd61665c53e2993ef0b439e2d5ee28f1b6f6570bfea"),
+                         "Hy-MT3-30B-A3B-IQ2.gguf":
+                         (13083836064, "a45671c85a31bfd42bed1c020e5468ab4f5137451a32fc0654d66ed356a92817"),
+                         "Hy-MT3-30B-A3B-Q8_0.gguf":
+                         (32791821792, "c4254b824fb707f2d253deda4f86d390c3cc9247f0e98ac3ed01f10298c28d25")}},
 }
 MMPROJ = "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
 # Qwen3.6-35B-A3B (GGUF architecture qwen35moe), Unsloth's GGUFs with the MTP block: a family with an engine path of its
@@ -2380,6 +2403,11 @@ def gguf_dir_shards(folder: Path, fam: dict, model: str) -> list[Path]:
     first = folder / model_file(fam, model, 1)
     if not first.exists():
         found = sorted(p for p in folder.glob("*-00001-of-*.gguf") if SHARD_NAME.search(p.name))
+        # (not another family's catalog shards, and for a family with sizes of its own ("models": Inkling 2, Hy-MT3, ...),
+        # no catalog file at all: another family's UD-Q4_K_XL shards are not this family's single-file quant)
+        other = lambda p: (c := gguf_choice(p.name)) is not None and (
+            "models" in fam or c[1] != model and c[1].lower() == model.lower())   # noqa: E731
+        found = [p for p in found if not other(p)]
         mine = [p for p in found if model.lower() in p.name.lower()]
         pick = mine if mine else found
         if len(pick) == 1:
@@ -2486,7 +2514,7 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False) -> None:
 # code by; the families not listed are qwen35moe
 FOURGBVRAM_GGUF_ARCHS = {"glm": ("glm5-next", "glm5next"), "deepseek": ("deepseek4",), "lfm25": ("lfm2moe",),
                    "gemma4": ("gemma4",), "flint": ("flint",), "kolibri": ("kolibri1",), "clover": ("clover_moe",),
-                   "inkling": ("inkling2_loop", "inkling2")}
+                   "inkling": ("inkling2_loop", "inkling2"), "hymt3": ("hy_v3",)}
 
 
 def gguf_arch(s: Path) -> str:
@@ -6650,7 +6678,7 @@ def fourgbvram_verdict(d, ram, vram_gb, hip, windows=False) -> str:
 
 # --kv for a model of strata-fourgbvram (docs/Q8_KV.md): the formats its architecture's attention caches have beside
 # fp16, the default.  The other engine's own are STRATA_KV.
-FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot", "inkling"),
+FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot", "inkling", "hymt3"),
                  "int8": ("gemma4",), "int8k": ("gemma4",), "fp8": ("inkling",),
                  "k8v5": ("gemma4", "qwen36", "ornith", "ornith122", "tiel")}
 FP8_KV_MIN_ARCH = 80   # --kv fp8 needs an NVIDIA card from Ampere on (src/fourgbvram/inkling2.cpp); not on AMD
@@ -8120,7 +8148,7 @@ def main() -> int:
                          "DeepSeek V4 Flash, lfm25 = LFM2.5-24B-A2B, flint = Flint 40B-A2.5B, qwen36 = "
                          "Qwen3.6-35B-A3B on strata-fourgbvram, clover = Clover-35B-A3B-Preview, ornith = "
                          "Ornith 1.5, gemma4 = Gemma 4 26B-A4B, tiel = Tiel Coder 35B-A3B, minicpmv = MiniCPM-V 4.7 "
-                         "35B-A3B, ornith122 = Ornith 1.5 122B (docs/BACKENDS.md), qwen36-strata = Qwen3.6-35B-A3B on the Strata project's "
+                         "35B-A3B, ornith122 = Ornith 1.5 122B (docs/BACKENDS.md), hymt3 = Hy-MT3 30B-A3B, qwen36-strata = Qwen3.6-35B-A3B on the Strata project's "
                          "own engine (UD-Q4_K_XL and up, 32 GB of RAM or more; pictures with --vision, several "
                          "requests at once with --parallel; docs/QWEN36.md)")
     ap.add_argument("--model", choices=list(dict.fromkeys(
@@ -8138,7 +8166,7 @@ def main() -> int:
                     help="KV cache precision above 8K context: int8 (default), q4_0 (half the memory, a little less "
                          "precise) or k8v4 (hybrid: INT8 K + 4-bit V, 816 B/cell). For a model of strata-fourgbvram "
                          "(docs/Q8_KV.md): q8_0 (half the KV cache's VRAM: Qwen3.6, Ornith, Tiel Coder, MiniCPM-V, "
-                         "Kolibri, Flint, LFM2.5), int8 or int8k (Gemma 4), k8v5 (opt-in WHT-256 Q8 K + Q5_1 V on "
+                         "Kolibri, Flint, Hy-MT3, LFM2.5), int8 or int8k (Gemma 4), k8v5 (opt-in WHT-256 Q8 K + Q5_1 V on "
                          "CUDA: Gemma 4, Qwen3.5), fp16 (the default)")
     ap.add_argument("--vision", choices=["yes", "no", "none", "gpu", "cpu"],
                     help="let the model read images (yes = the encoder on the GPU)")

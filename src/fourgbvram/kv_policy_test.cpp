@@ -133,6 +133,33 @@ int test_plan_kv_growth() {
     return 0;
 }
 
+int test_max_kv_promote_bytes() {
+    // kHost never promotes host KV back into VRAM
+    CHECK(max_kv_promote_bytes(KvPolicy::kHost, 650 * MiB, 160 * MiB, 130 * MiB, 450 * MiB, 64 * MiB, 144 * MiB) ==
+          0);
+    // Zero host KV bytes yields 0
+    CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, 650 * MiB, 160 * MiB, 130 * MiB, 450 * MiB, 64 * MiB, 0) == 0);
+    // Gemma 4 31K case: plenty of headroom above protect + reserve -> promotes full 144 MiB
+    CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, 650 * MiB, 160 * MiB, 130 * MiB, 450 * MiB, 64 * MiB, 144 * MiB) ==
+          144 * MiB);
+    // Prompt-reclaim clamp: total = 560 MiB, protect = 450 MiB, reserve = 64 MiB -> keep = 514 MiB -> 46 MiB
+    CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, 400 * MiB, 160 * MiB, 130 * MiB, 450 * MiB, 64 * MiB, 144 * MiB) ==
+          46 * MiB);
+    // Explicit expert floor clamp: total = 1200 MiB, floor = 1100 MiB > prompt_need, reserve = 64 MiB -> 36 MiB
+    CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, 400 * MiB, 800 * MiB, 1100 * MiB, 300 * MiB, 64 * MiB, 144 * MiB) ==
+          36 * MiB);
+    // total <= keep -> 0
+    CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, 200 * MiB, 250 * MiB, 130 * MiB, 450 * MiB, 64 * MiB, 144 * MiB) ==
+          0);
+    // Overflow saturation: no unsigned wraparound
+    {
+        const size_t lim = std::numeric_limits<size_t>::max();
+        CHECK(max_kv_promote_bytes(KvPolicy::kHybrid, lim - 10, 200 * MiB, 130 * MiB, lim - 5, 64 * MiB, 144 * MiB) ==
+              0);
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -140,6 +167,7 @@ int main() {
     if (test_expert_floor() != 0) return 1;
     if (test_max_piece_cut_and_shrink_invariant() != 0) return 1;
     if (test_plan_kv_growth() != 0) return 1;
+    if (test_max_kv_promote_bytes() != 0) return 1;
     std::printf("kv_policy_test: %d checks passed\n", g_checks);
     return 0;
 }

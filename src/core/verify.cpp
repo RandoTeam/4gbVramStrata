@@ -2554,12 +2554,19 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                             qsa_block_topk(scores_ + (size_t) first * max_blocks_, step_ + first * kStepCount, m, max_blocks_,
                                            cap_, s, sel_ + (size_t) first * cap_, cs);
                         }
-                        qsa_kv_resolve(sx, *g_, sel_ + (size_t) first * cap_, step_ + first * kStepCount, m, cap_, cs);
+                        const int max_pages_per_q = (int) ((cap_ + s.page_size - 1) / s.page_size + 1);
+                        const int max_q = sx.kv_mode == 1 ? std::max<int>(1, (int) (sx.n_slots / max_pages_per_q)) : m;
                         const QsaAttnPools px = qsa_attn_pools(sx);
-                        qsa_decode_attn_batch(qcur_ + first * NH * HD, px, sel_ + (size_t) first * cap_,
-                                              step_ + first * kStepCount, cap_, s,
-                                              attn_scratch_ + (size_t) first * attn_scratch_floats_,
-                                              attn_ + first * NH * HD, m, cs);
+                        for (int sub = 0; sub < m; sub += max_q) {
+                            const int sub_m = std::min(m - sub, max_q);
+                            qsa_kv_resolve(sx, *g_, sel_ + (size_t) (first + sub) * cap_,
+                                           step_ + (first + sub) * kStepCount, sub_m, cap_, cs);
+                            qsa_decode_attn_batch(qcur_ + (first + sub) * NH * HD, px,
+                                                  sel_ + (size_t) (first + sub) * cap_,
+                                                  step_ + (first + sub) * kStepCount, cap_, s,
+                                                  attn_scratch_ + (size_t) (first + sub) * attn_scratch_floats_,
+                                                  attn_ + (first + sub) * NH * HD, sub_m, cs);
+                        }
                     }
                 } else {
                 if (!sidem) idx_select(cs);
@@ -2572,21 +2579,31 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                     return false;
                 }
                 stamp(l, 11, grp);
-                // KV streaming: the n selections' blocks resident (device-side, inside the graph)
-                qsa_kv_resolve(st, *g_, sel_ + (size_t) tb * cap_, step_ + tb * kStepCount, n, cap_, cs);
-                stamp(l, 12, grp);
+                // KV streaming: the n selections' blocks resident (device-side, inside the graph), sub-chunked so a
+                // window's blocks fit the layer's resident slots when kv_mode == 1.
                 if (qbr) join(0);   // the query, for attention
                 const QsaAttnPools pools = qsa_attn_pools(st);
+                const int max_pages_per_q = (int) ((cap_ + s.page_size - 1) / s.page_size + 1);
+                const int max_q = st.kv_mode == 1 ? std::max<int>(1, (int) (st.n_slots / max_pages_per_q)) : (int) n;
                 // STRATA_QSA_SPLIT_ATTN=1: the split tensor-core attention where it applies (int8 KV, sm_80+)
                 static const bool split_attn = [] { const char* v = std::getenv("STRATA_QSA_SPLIT_ATTN"); return v != nullptr && std::atoi(v) != 0; }();
-                if (!(split_attn && qsa_decode_attn_split(qcur_ + tb * NH * HD, pools, sel_ + (size_t) tb * cap_,
-                                                          step_ + tb * kStepCount, cap_, s,
-                                                          attn_scratch_ + (size_t) tb * attn_scratch_floats_,
-                                                          (uint64_t) n * (uint64_t) attn_scratch_floats_, attn_ + tb * NH * HD, n, cs)))
-                {
-                strata::dispatch::notef("qsa layer: decode attention batch kernels (split tensor-core attention off or declined) kv_rot=%ld", (long) st.kv_rot);
-                qsa_decode_attn_batch(qcur_ + tb * NH * HD, pools, sel_ + (size_t) tb * cap_, step_ + tb * kStepCount, cap_,
-                                      s, attn_scratch_ + (size_t) tb * attn_scratch_floats_, attn_ + tb * NH * HD, n, cs);
+                for (int off = 0; off < (int) n; off += max_q) {
+                    const int m = std::min((int) n - off, max_q);
+                    qsa_kv_resolve(st, *g_, sel_ + (size_t) (tb + off) * cap_, step_ + (tb + off) * kStepCount, m, cap_, cs);
+                    if (off == 0) stamp(l, 12, grp);
+                    if (!(split_attn && qsa_decode_attn_split(qcur_ + (tb + off) * NH * HD, pools,
+                                                              sel_ + (size_t) (tb + off) * cap_,
+                                                              step_ + (tb + off) * kStepCount, cap_, s,
+                                                              attn_scratch_ + (size_t) (tb + off) * attn_scratch_floats_,
+                                                              (uint64_t) m * (uint64_t) attn_scratch_floats_,
+                                                              attn_ + (tb + off) * NH * HD, m, cs)))
+                    {
+                        strata::dispatch::notef("qsa layer: decode attention batch kernels (split tensor-core attention off or declined) kv_rot=%ld", (long) st.kv_rot);
+                        qsa_decode_attn_batch(qcur_ + (tb + off) * NH * HD, pools, sel_ + (size_t) (tb + off) * cap_,
+                                              step_ + (tb + off) * kStepCount, cap_, s,
+                                              attn_scratch_ + (size_t) (tb + off) * attn_scratch_floats_,
+                                              attn_ + (tb + off) * NH * HD, m, cs);
+                    }
                 }
                 }
                 stamp(l, 13, grp);

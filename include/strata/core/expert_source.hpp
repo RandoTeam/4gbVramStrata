@@ -294,6 +294,7 @@ public:
     virtual bool read_ahead_open() const { return true; }
     /// 0.2.0: the source the Linux file-tier defaults apply to (the GGUF read in place); STRATA_COLD_OVERLAP's default
     virtual bool linux_file_defaults() const { return false; }
+    virtual int default_cold_mode() const { return linux_file_defaults() ? 4 : 0; }
     /// 149-cold STRATA_COLD_OVERLAP=3: the last prefetch_begin left this expert unstaged because the page cache holds
     /// all of it (the GGUF read in place): its gate, up and down rows in the mapping.  False: ask `blob`.
     virtual bool zc_roles(int64_t layer, int64_t expert, const uint8_t** p) { (void) layer; (void) expert; (void) p; return false; }
@@ -309,6 +310,8 @@ public:
     virtual bool wants_scores() const { return false; }
     /// Whether `warm` does anything (the predictor is not run otherwise).
     virtual bool warms() const { return false; }
+    /// Whether the prompt stager uses O_DIRECT batched reads (open_prompt_direct) without blocking page-cache decode.
+    virtual bool prompt_direct() const { return false; }
 protected:
     /// What model_inputs() returns; set by a source's open().
     void record_inputs(const std::string& pack_experts, const std::string& gguf,
@@ -925,6 +928,7 @@ public:
     /// decode's choice: re-routed experts come back from it), the prompt path's batched stager reads (copy_blobs) go
     /// unbuffered instead - the same bytes, read in merged O_DIRECT requests.  False when not opened (and why).
     bool open_prompt_direct(std::string& why);
+    bool prompt_direct() const override { return !pdirect_.empty(); }
     /// pp-opt (Windows, experts.bin, unbuffered): close the mapped view once startup no longer needs it.  NTFS runs
     /// the unbuffered reads of a mapped file one at a time - on a PCIe 4 NVMe (WD SN580) 2 MiB reads at queue depth
     /// 32 measured 2.35 GB/s with experts.bin mapped and 3.57 GB/s without.  After this every file read goes through
@@ -998,7 +1002,7 @@ public:
     bool io_sched() const { return io_sched_; }
     bool wants_scores() const override { return io_sched_ && io_pf_; }
     /// Not when the reads are unbuffered: the warmed pages would be read through the file cache, a second time.
-    bool warms() const override { return (!role_ptr_.empty() || io_pf_) && direct_.empty(); }
+    bool warms() const override { return (!role_ptr_.empty() || io_pf_) && (direct_.empty() || startup_ub_); }
     /// Of the blobs the file tier read for the decode, how many had been warmed for their layer beforehand.
     int64_t warmed_hits() const { return warm_hits_.load(std::memory_order_relaxed); }
     int64_t warmed() const { return warm_count_.load(std::memory_order_relaxed); }
@@ -1080,6 +1084,7 @@ public:
     bool read_ahead_open() const override { return gate_open(); }
 #if defined(__linux__)
     bool linux_file_defaults() const override { return !role_ptr_.empty(); }   // the GGUF in place only (measured)
+    int default_cold_mode() const override { return linux_file_defaults() ? 4 : 0; }
 #endif
     /// 0.2.1: io prefetch + the decode gate by default also for an experts.bin pack (zero-copy is moot there: its blob is one
     /// contiguous range the kernels already read from the mapping; the COLD_OVERLAP default stays with the GGUF in place).

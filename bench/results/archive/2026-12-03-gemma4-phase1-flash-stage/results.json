@@ -1,0 +1,392 @@
+{
+  "timestamp": "2026-12-02T23:37:06+00:00",
+  "git_commit": "63028f5dd",
+  "cpu_governor": "powersave",
+  "exe_sha256": "70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652",
+  "models": [
+    {
+      "key": "gemma4",
+      "name": "Gemma 4 26B-A4B QAT-UD-Q4_K_XL",
+      "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652",
+      "port": 8090,
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 40,
+        "ram_available_mib": 25563,
+        "loadavg": "3.40 3.22 3.20 1/1431 2362221"
+      },
+      "ready_s": 9.03,
+      "startup": {
+        "kv_policy": "[strata] 2026-12-03 02:37:07 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt --draft-model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
+        "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
+        "loaded": "strata-fourgbvram: loaded in 6.7 s; 162 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "kind": "prompt_txt",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 8.51,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1921,
+            "completion_tokens": 128,
+            "total_tokens": 2049,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 0,
+            "prompt_read": 1921,
+            "prefill_ms": 4456,
+            "prefill_tok_s": 431.1,
+            "generated_tokens": 128,
+            "decode_ms": 4032,
+            "decode_tok_s": 31.75,
+            "drafts": "97/110",
+            "gpu_hit_pct": 52.8,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4456 ms (431.1 tok/s), 128 generated in 4032 ms (31.7 tok/s), drafts accepted 97 of 110; experts from VRAM 52.8% (18258/34560), CPU experts 21.0 ms/tok, router wait 37.0 ms/tok, 582 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "kind": "prompt_txt_warm",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 3.76,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1921,
+            "completion_tokens": 128,
+            "total_tokens": 2049,
+            "prompt_tokens_details": {
+              "cached_tokens": 1920
+            }
+          },
+          "content_preview": "",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 1920,
+            "prompt_read": 1,
+            "prefill_ms": 80,
+            "prefill_tok_s": 12.5,
+            "generated_tokens": 128,
+            "decode_ms": 3677,
+            "decode_tok_s": 34.81,
+            "drafts": "92/100",
+            "gpu_hit_pct": 56.6,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 80 ms (12.5 tok/s), 128 generated in 3677 ms (34.8 tok/s), drafts accepted 92 of 100; experts from VRAM 56.6% (18465/32640), CPU experts 18.7 ms/tok, router wait 5.8 ms/tok, 12 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "ctx_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 22.12,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4109,
+            "completion_tokens": 491,
+            "total_tokens": 4600,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4109,
+            "prompt_reused": 0,
+            "prompt_read": 4109,
+            "prefill_ms": 6810,
+            "prefill_tok_s": 603.4,
+            "generated_tokens": 491,
+            "decode_ms": 15283,
+            "decode_tok_s": 32.13,
+            "drafts": "349/407",
+            "gpu_hit_pct": 52.6,
+            "kv_vram_mib": 160,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 4109 tokens = 0 reused + 4109 read in 6810 ms (603.4 tok/s), 491 generated in 15283 ms (32.1 tok/s), drafts accepted 349 of 407; experts from VRAM 52.6% (70965/134880), CPU experts 20.5 ms/tok, router wait 16.3 ms/tok, 646 swapped; KV 160 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3"
+        },
+        {
+          "id": "ctx_16k",
+          "kind": "needle",
+          "target": 16384,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 34.73,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 16387,
+            "completion_tokens": 348,
+            "total_tokens": 16735,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 16387,
+            "prompt_reused": 0,
+            "prompt_read": 16387,
+            "prefill_ms": 23355,
+            "prefill_tok_s": 701.7,
+            "generated_tokens": 348,
+            "decode_ms": 11143,
+            "decode_tok_s": 31.23,
+            "drafts": "252/269",
+            "gpu_hit_pct": 52.8,
+            "kv_vram_mib": 400,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 16387 tokens = 0 reused + 16387 read in 23355 ms (701.7 tok/s), 348 generated in 11143 ms (31.2 tok/s), drafts accepted 252 of 269; experts from VRAM 52.8% (46659/88320), CPU experts 19.9 ms/tok, router wait 64.4 ms/tok, 383 swapped; KV 400 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 216 MiB of KV cache from RAM to VRAM (KV 400 MiB VRAM / 0 MiB RAM) in 89.9 ms"
+          ],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3"
+        },
+        {
+          "id": "ctx_31k",
+          "kind": "needle",
+          "target": 30800,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 76.52,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 30807,
+            "completion_tokens": 310,
+            "total_tokens": 31117,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30807,
+            "prompt_reused": 0,
+            "prompt_read": 30807,
+            "prefill_ms": 65126,
+            "prefill_tok_s": 473.0,
+            "generated_tokens": 310,
+            "decode_ms": 10922,
+            "decode_tok_s": 28.38,
+            "drafts": "224/257",
+            "gpu_hit_pct": 49.3,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 30807 tokens = 0 reused + 30807 read in 65126 ms (473.0 tok/s), 310 generated in 10922 ms (28.4 tok/s), drafts accepted 224 of 257; experts from VRAM 49.3% (40971/83040), CPU experts 21.4 ms/tok, router wait 206.6 ms/tok, 250 swapped; KV 640 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 184 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 84.4 ms"
+          ],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3"
+        },
+        {
+          "id": "ctx_31k_turn2_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 25.18,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4111,
+            "completion_tokens": 486,
+            "total_tokens": 4597,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4111,
+            "prompt_reused": 0,
+            "prompt_read": 4111,
+            "prefill_ms": 9814,
+            "prefill_tok_s": 418.9,
+            "generated_tokens": 486,
+            "decode_ms": 15364,
+            "decode_tok_s": 31.63,
+            "drafts": "350/377",
+            "gpu_hit_pct": 47.1,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 4111 tokens = 0 reused + 4111 read in 9814 ms (418.9 tok/s), 486 generated in 15364 ms (31.6 tok/s), drafts accepted 350 of 377; experts from VRAM 47.1% (59662/126720), CPU experts 21.5 ms/tok, router wait 21.6 ms/tok, 355 swapped; KV 640 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3"
+        }
+      ]
+    },
+    {
+      "key": "clover",
+      "name": "Clover-35B-A3B APEX-I-NANOPLUS",
+      "config": "strata-clover-apex-i-nanoplus.json",
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652",
+      "port": 8080,
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 47,
+        "ram_available_mib": 25708,
+        "loadavg": "5.07 3.94 3.49 1/1434 2365404"
+      },
+      "ready_s": 10.51,
+      "startup": {
+        "kv_policy": "[strata] 2026-12-03 02:40:12 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt --conversation-cache-mib auto --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
+        "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
+        "loaded": "strata-fourgbvram: loaded in 8.7 s; 897 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
+      },
+      "depths": [
+        {
+          "id": "ctx_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 18.57,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 4115,
+            "completion_tokens": 512,
+            "total_tokens": 4627,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4115,
+            "prompt_reused": 0,
+            "prompt_read": 4115,
+            "prefill_ms": 6006,
+            "prefill_tok_s": 685.1,
+            "generated_tokens": 512,
+            "decode_ms": 12552,
+            "decode_tok_s": 40.79,
+            "drafts": "157/232",
+            "gpu_hit_pct": 69.4,
+            "kv_vram_mib": 86,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 4115 tokens = 0 reused + 4115 read in 6006 ms (685.1 tok/s), 512 generated in 12552 ms (40.8 tok/s), drafts accepted 157 of 232; experts from VRAM 69.4% (116417/167782), CPU experts 10.1 ms/tok, router wait 18.1 ms/tok, 2385 swapped; KV 86 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "0/3",
+          "needles_any": "3/3"
+        },
+        {
+          "id": "ctx_31k",
+          "kind": "needle",
+          "target": 30800,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 46.88,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 30806,
+            "completion_tokens": 397,
+            "total_tokens": 31203,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "Based on the text provided:\n\n1. The calibration code for bay seven is **ZUBROVKA-7741**.\n2. The delivery slot for the north yard is **Thursday at 07:40**.\n3. The spare part number for the coolant pump is **SP-88213-K**.",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30806,
+            "prompt_reused": 0,
+            "prompt_read": 30806,
+            "prefill_ms": 35436,
+            "prefill_tok_s": 869.3,
+            "generated_tokens": 397,
+            "decode_ms": 11410,
+            "decode_tok_s": 34.79,
+            "drafts": "111/188",
+            "gpu_hit_pct": 65.8,
+            "kv_vram_mib": 340,
+            "kv_ram_mib": 0
+          },
+          "serve_lines": [
+            "strata serve: prompt 30806 tokens = 0 reused + 30806 read in 35436 ms (869.3 tok/s), 397 generated in 11410 ms (34.8 tok/s), drafts accepted 111 of 188; experts from VRAM 65.8% (85590/130146), CPU experts 11.2 ms/tok, router wait 94.0 ms/tok, 1436 swapped; KV 340 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3"
+        }
+      ]
+    }
+  ],
+  "post_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 48,
+    "ram_available_mib": 25986,
+    "loadavg": "4.42 4.05 3.57 5/1432 2366816"
+  }
+}

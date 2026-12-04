@@ -34,6 +34,8 @@ protected:
     void assign_scratch() override;
 #if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
     bool scratch_layouts() const override { return true; }
+    void score_cover(int64_t rows) override;
+    size_t score_trim(int64_t rows) override;
 #endif
     int widest() const override;
     int streams() const override { return 1; }
@@ -117,6 +119,14 @@ private:
     float softcap_ = 0;
     Dev freq_;         ///< the full layers' rotary frequency factors
     int chunk_ = 1;    ///< tokens the attention takes at a time
+    size_t score_floats_ = 0;
+    Mapped score_map_;
+    size_t score_mapped_ = 0, score_cap_floats_ = 0;
+    int kv_full_ = 0, chunk_few_ = 1;
+    size_t decode_score_need(int64_t rows) const;
+    size_t score_use_floats() const;
+    bool fdec_ = false, fdec_logged_ = false;
+    int64_t fdec_from_ = 4096;
 
     // device scratch
     float *qraw_ = nullptr, *q_ = nullptr, *kraw_ = nullptr, *k_ = nullptr, *vraw_ = nullptr, *v_ = nullptr,

@@ -114,6 +114,26 @@ int main() {
     // lock itself cannot be tested here.  The cases above still count; the test then reports "skipped" (exit 77) with the reason, not a failure.
     const bool lock_refused = !r.ok && r.locked_bytes == 0;
     int fail = (lock_refused ? 0 : !(r.ok && r.locked_bytes == bytes)) | fail_keeps;
+    if (r.ok && r.locked_ranges.empty()) {
+        std::printf("lock_resident: ok=1 but locked_ranges is empty\n");
+        fail = 1;
+    }
+    // Verify outward page_align_range helper
+    {
+        using strata::platform::page_align_range;
+        const auto z0 = page_align_range(nullptr, 100, 4096);
+        const auto z1 = page_align_range((void*) 0x1000, 0, 4096);
+        const auto exact = page_align_range((void*) 0x2000, 8192, 4096);
+        const auto two_pages = page_align_range((void*) 0x2005, 4097, 4096);
+        const auto three_pages = page_align_range((void*) 0x2fff, 4098, 4096);
+        if (z0.second != 0 || z1.second != 0 ||
+            exact.first != 0x2000 || exact.second != 8192 ||
+            two_pages.first != 0x2000 || two_pages.second != 8192 ||
+            three_pages.first != 0x2000 || three_pages.second != 12288) {
+            std::printf("page_align_range failed\n");
+            fail = 1;
+        }
+    }
 #if defined(_WIN32)
     PROCESS_MEMORY_COUNTERS pmc{};
     GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc);

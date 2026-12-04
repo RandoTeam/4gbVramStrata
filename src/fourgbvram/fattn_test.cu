@@ -40,8 +40,8 @@ namespace {
 
 using namespace strata::fourgbvram;
 
-constexpr int kDim = 256, kKvHeads = 2, kWidth = kKvHeads * kDim, kMaxRows = 131072, kBatch = 1024;
-int kHeads = 16;   // gqa16 selects 32; the existing group-8 geometry remains the default
+constexpr int kMaxRows = 131072, kBatch = 1024;
+int kDim = 256, kKvHeads = 2, kHeads = 16, kWidth = kKvHeads * kDim;   // d512/gqa16/flash_gemma4 adjust geometry
 constexpr size_t kScore = size_t(16) << 20;   // Qwen35's score_ (kScoreFloats)
 constexpr float kRoomBatch = 2e-2f, kRoomDoubles = 7.5e-3f;   // the bounds, as shares of the largest result (at least 1)
 
@@ -191,12 +191,13 @@ std::vector<double> exact(const Cache& K, const Cache& V, const float* qh, int g
 }
 
 int decode_main() {
-    constexpr int kRows = 172032, kMaxN = 9;
+    const int kRows = kDim == 512 ? 34000 : 172032;
+    constexpr int kMaxN = 9;
     std::mt19937 rng(11);
     std::normal_distribution<float> nd(0.f, 1.f);
     std::vector<float> q(size_t(kMaxN) * kHeads * kDim);
     for (float& x : q) x = 2.f * nd(rng);
-    const Cache K = make(rng, kRows), V = make(rng, kRows);
+    const Cache K = make(rng, (size_t) kRows), V = make(rng, (size_t) kRows);
     int8_t *kc = upload(K.codes), *vc = upload(V.codes);
     uint16_t *ks = upload(K.scales), *vs = upload(V.scales);
     const Kvq8 kq{kc, ks}, vq{vc, vs};
@@ -246,8 +247,12 @@ int decode_main() {
     };
     int bad = 0;
     struct Case { long long pos; int n; };
-    const Case cases[] = {{0, 1}, {5, 3}, {1022, 2}, {1023, 4}, {1024, 1}, {2047, 5}, {30000, 2},
-                          {120000, 3}, {140000, 1}, {140000, 3}, {170000, 4}, {170000, 6}, {170000, 9}};
+    const std::vector<Case> cases =
+        kDim == 512
+            ? std::vector<Case>{{0, 1}, {5, 3}, {1022, 2}, {1023, 4}, {1024, 1}, {2047, 5}, {4096, 4},
+                                {16384, 4}, {30800, 1}, {30800, 4}, {30800, 6}}
+            : std::vector<Case>{{0, 1}, {5, 3}, {1022, 2}, {1023, 4}, {1024, 1}, {2047, 5}, {30000, 2},
+                                {120000, 3}, {140000, 1}, {140000, 3}, {170000, 4}, {170000, 6}, {170000, 9}};
     for (const bool half_cache : {false, true})
     for (const Case& c : cases) {
         f16 = half_cache;
@@ -306,20 +311,147 @@ int decode_main() {
     return bad ? 1 : 0;
 }
 
+int flash_gemma4_main() {
+    std::mt19937 rng(17);
+    cublasHandle_t blas;
+    cublasCreate(&blas);
+    cublasSetMathMode(blas, CUBLAS_TENSOR_OP_MATH);
+    cudaEvent_t e0, e1;
+    cudaEventCreate(&e0), cudaEventCreate(&e1);
+
+    struct FlashCase {
+        long long pos;
+        int n;
+        long long host_from;
+        const char* label;
+    };
+    struct Geom {
+        const char* label;
+        int dim, n_head, kv_heads, window, ring;
+        size_t cache_rows;
+        std::vector<FlashCase> cases;
+    };
+    const Geom geoms[] = {
+        {"SWA d256 G2", 256, 16, 8, 1024, 2048, 2048,
+         {{0, 64, INT64_MAX, nullptr}, {0, 1024, INT64_MAX, nullptr}, {517, 1024, INT64_MAX, nullptr},
+          {1023, 1024, INT64_MAX, nullptr}, {2040, 1024, INT64_MAX, nullptr}, {30000, 1024, INT64_MAX, nullptr}}},
+        {"FULL d512 G8", 512, 16, 2, 0, 0, 31000,
+         {{0, 16, INT64_MAX, nullptr}, {0, 64, INT64_MAX, nullptr}, {0, 1024, INT64_MAX, nullptr},
+          {5, 37, INT64_MAX, nullptr}, {1023, 1024, INT64_MAX, nullptr}, {4096, 1024, INT64_MAX, nullptr},
+          {15360, 1024, INT64_MAX, nullptr}, {29776, 1024, INT64_MAX, nullptr},
+          {4096, 1024, 2048, "host-stage"}, {29776, 81, 0, "host-tail"}}},
+    };
+
+    int bad = 0;
+    for (const Geom& gm : geoms) {
+        kDim = gm.dim;
+        kHeads = gm.n_head;
+        kKvHeads = gm.kv_heads;
+        kWidth = kKvHeads * kDim;
+        const float scale = 1.0f;
+        Cache K = make(rng, gm.cache_rows), V = make(rng, gm.cache_rows);
+        K.fp16(), V.fp16();
+        std::vector<float> q(size_t(kBatch) * kHeads * kDim);
+        for (float& x : q) x = 0.25f * draw(rng);
+        uint16_t *kh = upload(K.halves), *vh = upload(V.halves);
+        float* dq = upload(q);
+        float *score, *awork, *out;
+        const size_t heads = size_t(kBatch) * kHeads * kDim;
+        cudaMalloc(&score, kScore * sizeof(float));
+        cudaMalloc(&awork, (heads + heads / 2 + 1 + 3 * size_t(kBatch) * kHeads) * sizeof(float));
+        cudaMalloc(&out, heads * sizeof(float));
+
+        for (const FlashCase& cs : gm.cases) {
+            const long long pos = cs.pos;
+            const int n = cs.n;
+            const size_t cells = size_t(n) * kHeads * kDim;
+            cudaMemset(out, 0, cells * sizeof(float));
+            attend_batch(blas, dq, kh, vh, pos, n, score, kScore, awork, out, kDim, kHeads, kKvHeads, scale, nullptr,
+                         gm.window, gm.ring, false, {}, {}, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr,
+                         cs.host_from, cs.host_from);
+            cudaEventRecord(e0);
+            for (int r = 0; r < 5; ++r)
+                attend_batch(blas, dq, kh, vh, pos, n, score, kScore, awork, out, kDim, kHeads, kKvHeads, scale,
+                             nullptr, gm.window, gm.ring, false, {}, {}, nullptr, nullptr, 0, nullptr, nullptr, nullptr,
+                             nullptr, cs.host_from, cs.host_from);
+            cudaEventRecord(e1);
+            cudaEventSynchronize(e1);
+            float ms = 0.f;
+            cudaEventElapsedTime(&ms, e0, e1);
+            ms /= 5.f;
+            if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
+                std::printf("FAIL %s pos %6lld rows %4d: CUDA %s\n", gm.label, pos, n, cudaGetErrorString(e));
+                ++bad;
+                continue;
+            }
+            const std::vector<float> got = download(out, cells);
+            float most_d = 0.f, big = 0.f;
+            bool finite = true;
+            for (size_t i = 0; i < cells; ++i) {
+                if (!std::isfinite(got[i])) finite = false;
+                big = std::max(big, std::fabs(got[i]));
+            }
+            for (int t : {0, 1, n / 2, n - 1}) {
+                if (t < 0 || t >= n) continue;
+                for (int h = 0; h < kHeads; ++h) {
+                    const int g = h / (kHeads / kKvHeads);
+                    const float* qh = q.data() + (size_t(t) * kHeads + h) * kDim;
+                    const long long own = pos + t;
+                    const long long lo = gm.window > 0 ? std::max(0LL, own - gm.window + 1) : 0;
+                    const long long m = own - lo + 1;
+                    std::vector<double> w((size_t) m);
+                    double top = -1e300, z = 0.0;
+                    for (long long i = 0; i < m; ++i) {
+                        const long long r = gm.ring > 0 ? (lo + i) % gm.ring : lo + i;
+                        double s = 0.0;
+                        for (int d = 0; d < kDim; ++d) s += (double) qh[d] * K.at((size_t) r, g * kDim + d);
+                        w[(size_t) i] = s * scale;
+                        top = std::max(top, w[(size_t) i]);
+                    }
+                    for (double& x : w) z += x = std::exp(x - top);
+                    for (int d = 0; d < kDim; ++d) {
+                        double o = 0.0;
+                        for (long long i = 0; i < m; ++i) {
+                            const long long r = gm.ring > 0 ? (lo + i) % gm.ring : lo + i;
+                            o += w[(size_t) i] * V.at((size_t) r, g * kDim + d);
+                        }
+                        o /= z;
+                        const size_t at = (size_t(t) * kHeads + h) * kDim + d;
+                        most_d = std::max(most_d, (float) std::fabs(got[at] - o));
+                    }
+                }
+            }
+            const float room = std::max(1.f, big);
+            const bool ok = finite && most_d <= 2e-2f * room;
+            bad += !ok;
+            std::printf("%s %s%s%s pos %6lld rows %4d: max_diff_fp64 %.2e (big %.2f); %.3f ms\n", ok ? "ok  " : "FAIL",
+                        gm.label, cs.label ? " " : "", cs.label ? cs.label : "", pos, n, most_d, big, ms);
+        }
+        cudaFree(kh), cudaFree(vh), cudaFree(dq), cudaFree(score), cudaFree(awork), cudaFree(out);
+    }
+    cublasDestroy(blas);
+    std::printf(bad ? "%d failed\n" : "all passed\n", bad);
+    return bad ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    bool decode = false;
+    bool decode = false, flash_gemma4 = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg(argv[i]);
         if (arg == "dec") decode = true;
         else if (arg == "gqa16") kHeads = 32;
+        else if (arg == "d512") kDim = 512;
+        else if (arg == "flash_gemma4") flash_gemma4 = true;
         else {
-            std::fprintf(stderr, "usage: fourgbvram_fattn_test [dec] [gqa16]\n");
+            std::fprintf(stderr, "usage: fourgbvram_fattn_test [dec] [gqa16] [d512] [flash_gemma4]\n");
             return 2;
         }
     }
-    std::printf("query heads %d, KV heads %d, group %d\n", kHeads, kKvHeads, kHeads / kKvHeads);
+    if (flash_gemma4) return flash_gemma4_main();
+    kWidth = kKvHeads * kDim;
+    std::printf("dim %d, query heads %d, KV heads %d, group %d\n", kDim, kHeads, kKvHeads, kHeads / kKvHeads);
     if (fattn_fits(kDim, 24, kKvHeads, kBatch, kScore) ||
         fdec_fits(kDim, 24, kKvHeads, 1024, kScore) ||
         fattn_fits(128, kHeads, kKvHeads, kBatch, kScore) ||
@@ -332,7 +464,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (decode) {
-        if (!fdec_fits(kDim, kHeads, kKvHeads, 172032, kScore)) {
+        if (!fdec_fits(kDim, kHeads, kKvHeads, kDim == 512 ? 32768 : 172032, kScore)) {
             std::printf("no decode kernel for this card\n");
             return 1;
         }

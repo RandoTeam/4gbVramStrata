@@ -147,6 +147,14 @@ void products(const Rows& t, int n, int nr, int m, float (*s)[kUses], const uint
     }
 }
 
+bool q4_batched_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("STRATA_Q4_0_BATCHED");
+        return !(v && v[0] == '0' && v[1] == '\0');
+    }();
+    return on;
+}
+
 }  // namespace
 
 CpuDotX4 cpu_dot_x4(int type) {
@@ -168,8 +176,10 @@ Workers::~Workers() {
 }
 
 void Workers::pin_to_topology() {
+    // Opt-in (STRATA_CPU_AFFINITY=1): pinning workers 1..N-1 while leaving calling thread 0 unpinned collides on
+    // 6C/12T SMT laptops when threads() == physical cores (measured +4.7 tok/s on Clover with affinity off).
     const char* env = std::getenv("STRATA_CPU_AFFINITY");
-    if (env != nullptr && env[0] == '0' && env[1] == '\0') return;
+    if (!(env != nullptr && env[0] == '1' && env[1] == '\0')) return;
 #ifdef __linux__
     cpu_set_t allowed;
     CPU_ZERO(&allowed);
@@ -507,19 +517,25 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
             const CpuExpert& e = experts[byp[i0]];
             const int r0 = (t % gu_tasks) * per, r1 = std::min(n_ff, r0 + per);
             const int nr_tot = r1 - r0;
-            bool handled_nvfp4 = false;
-            if (nr_tot > 0 && gu_type == (int) Q::Type::NVFP4 && u_type == (int) Q::Type::NVFP4) {
+            bool handled_batched = false;
+            const bool is_nvfp4_gu = gu_type == (int) Q::Type::NVFP4 && u_type == (int) Q::Type::NVFP4;
+            const bool is_q4_0_gu = q4_batched_on() && gu_type == (int) Q::Type::Q4_0 && u_type == (int) Q::Type::Q4_0;
+            if (nr_tot > 0 && (is_nvfp4_gu || is_q4_0_gu)) {
                 static thread_local std::vector<float> gbuf, ubuf;
                 gbuf.resize((size_t) kUses * (size_t) nr_tot);
                 ubuf.resize((size_t) kUses * (size_t) nr_tot);
-                handled_nvfp4 = true;
+                handled_batched = true;
                 for (int i = i0; i < i1;) {
                     const int m = std::min(kUses, i1 - i);
                     const void* as[kUses];
                     for (int k = 0; k < m; ++k) as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
-                    if (!Q::nvfp4_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
-                                          r0, r1)) {
-                        handled_nvfp4 = false;
+                    const bool ok = is_nvfp4_gu
+                        ? Q::nvfp4_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
+                                           r0, r1)
+                        : Q::q4_0_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
+                                          r0, r1);
+                    if (!ok) {
+                        handled_batched = false;
                         break;
                     }
                     for (int k = 0; k < m; ++k, ++i) {
@@ -535,7 +551,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
             // Four weight rows at a time (Rows::x4, a format's four-row kernel), the last few one by one.  The expert's
             // uses kUses at a time: where the format has a kernel for several activation rows (Rows::dots), a weight row
             // is decoded once for all of them.  Each product is the bits of its own.
-            if (!handled_nvfp4) {
+            if (!handled_batched) {
                 for (int r = r0; r < r1;) {
                     const int nr = r + 4 <= r1 ? 4 : 1;
                     const uint8_t* gate = e.gate + (size_t) r * gu_row;
@@ -588,8 +604,10 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
                 const int m = std::min(kUses, u1 - i);
                 const void* hqs[kUses];
                 for (int k = 0; k < m; ++k) hqs[k] = hqp + (size_t) byp[i + k] * h_bytes;
-                if (d_type == (int) Q::Type::NVFP4 &&
-                    Q::nvfp4_down_rows(td.arith, down_base, d_row, n_ff, hqs, m, dtmp.data(), r0, r1)) {
+                if ((d_type == (int) Q::Type::NVFP4 &&
+                     Q::nvfp4_down_rows(td.arith, down_base, d_row, n_ff, hqs, m, dtmp.data(), r0, r1)) ||
+                    (q4_batched_on() && d_type == (int) Q::Type::Q4_0 &&
+                     Q::q4_0_down_rows(td.arith, down_base, d_row, n_ff, hqs, m, dtmp.data(), r0, r1))) {
                     for (int k = 0; k < m; ++k)
                         std::memcpy(blk + (size_t) byp[i + k] * (size_t) nr, dtmp.data() + (size_t) k * (size_t) nr,
                                     (size_t) nr * sizeof(float));

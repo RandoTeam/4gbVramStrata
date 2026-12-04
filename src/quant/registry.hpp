@@ -42,6 +42,10 @@ bool avx2_nvfp4_gu_rows(const uint8_t* gate, size_t g_row, const uint8_t* up, si
                         const void* const* act, int nt, float* g_out, float* u_out, int r0, int r1) noexcept;
 bool avx2_nvfp4_down_rows(const uint8_t* down, size_t d_row, int n,
                           const void* const* act, int nt, float* out, int r0, int r1) noexcept;
+bool avx2_q4_0_gu_rows(const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                       const void* const* act, int nt, float* g_out, float* u_out, int r0, int r1) noexcept;
+bool avx2_q4_0_down_rows(const uint8_t* down, size_t d_row, int n,
+                         const void* const* act, int nt, float* out, int r0, int r1) noexcept;
 #endif
 
 #ifdef STRATA_QUANT_ARM_TIERS

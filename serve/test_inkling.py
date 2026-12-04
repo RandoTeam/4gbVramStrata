@@ -200,6 +200,22 @@ class ServiceForInkling(unittest.TestCase):
         self.assertEqual(said(evs, "content"), "Rome")
         self.assertNotIn("</think>", said(evs, "reasoning"))
 
+    def test_long_content_after_thinking_does_not_trigger_budget(self):
+        # Content tokens after <|content_thinking|> closes must not count against reasoning_budget_tokens.
+        long_text = "word " * 150 + "final"
+        reply = (
+            "<|message_model|><|content_thinking|>short plan" + END
+            + "<|message_model|><|content_text|>" + long_text + END + STOP
+        )
+        ids = self.svc.encode_prompt(self.chat, None, {})
+        self.svc.engine = MockEngine(self.tok, reply)
+        evs = [e for kind, e in self.svc.run(ids, True, None, 1024, {"reasoning_budget_tokens": 40}, threading.Event())
+               if kind == "event"]
+        written = self.tok.decode(self.svc.engine.last_prompt[len(ids):])
+        self.assertNotIn("I have thought about this long enough", written)
+        self.assertEqual(said(evs, "reasoning"), "short plan")
+        self.assertEqual(said(evs, "content"), long_text)
+
 
 if __name__ == "__main__":
     unittest.main()

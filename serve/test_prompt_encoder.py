@@ -78,6 +78,29 @@ class Units(unittest.TestCase):
         self.assertEqual(enc.encode(more, ()), tok.encode(more, True, ()))
         self.assertLessEqual(enc.last_reused, plain[0][0])
 
+    def test_exact_hit_and_known_prefix_reuse(self):
+        tok = ThinkTokenizer()
+        enc = PromptEncoder(tok)
+        base = "<|im_start|>user\n" + "quoted </think> here " * 20 + "<|im_end|>\n<|im_start|>assistant\n"
+        plain = tuple((i, i + 8) for i in range(len(base)) if base.startswith("</think>", i))
+        first = enc.encode(base, plain)
+        self.assertEqual(enc.last_reused, 0)
+        # Exact hit returns the full cached ids without partial fallback.
+        second = enc.encode(base, plain)
+        self.assertEqual(second, first)
+        self.assertEqual(enc.last_reused, len(base))
+        # Known prefix reuses the shared prefix up to a special boundary within shared_chars.
+        more = base + "follow up text<|im_end|>\n"
+        self.assertEqual(enc.encode_known_prefix(more, len(base), plain), tok.encode(more, True, plain))
+        self.assertGreater(enc.last_reused, len(base) // 2)
+        # Mismatched plain span inside shared prefix cannot reuse past the first differing span.
+        self.assertEqual(enc.encode_known_prefix(more, len(base), ()), tok.encode(more, True, ()))
+        self.assertLessEqual(enc.last_reused, plain[0][0])
+        # Prefix mismatch against stored entry falls back cleanly to encode().
+        unrelated = "<|im_start|>system\nunrelated prompt<|im_end|>\n"
+        self.assertEqual(enc.encode_known_prefix(unrelated, len(unrelated)), tok.encode(unrelated, True))
+        self.assertEqual(enc.last_reused, 0)
+
 
 class Served(unittest.TestCase):
     def test_quoted_think_across_turns(self):

@@ -1,0 +1,58 @@
+{
+  "arm": "qwen38_locked_needle",
+  "ready_s": 29.5,
+  "startup": {
+    "file_tier": [
+      "strata generate: the file tier reads through the file cache (22.3 GiB available, 19.0 GiB of it still to be taken by the RAM copy, 12.6 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 19% of the read set, direct reads 2.28 GB/s, cached-path reads 1.26 GB/s (1.80x): the file cache stays)",
+      "strata generate: the file tier reads through the file cache (re-checked with the RAM copy built (16.38 GiB): 3.8 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 15.3 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.28 GB/s, cached-path reads 1.26 GB/s (1.80x): the file cache stays)"
+    ],
+    "startup_unbuffered": "strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 6 ms)",
+    "ram_budget": "FileExpertSource: RAM budget 16.38 GiB: 12534 of the 31.34 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files",
+    "lend_region": "FileExpertSource: the prompt path's lend region: 189 of its 189 slots keep their experts in RAM too (0.24 GiB of the budget's remaining 0.24 GiB)",
+    "complement_ready": "FileExpertSource: mapped pinned cache complement ready: resident 16.38 GiB, pinned 16.38 GiB in 18 s; 16.38 GiB page-locked after taking the pages in steps;",
+    "startup_end": "strata generate: the startup reads are done: direct startup handles closed (12 ms)",
+    "prompt_direct": "strata generate: the prompt path's expert reads go unbuffered (O_DIRECT split prefill; STRATA_PROMPT_DIRECT=0 disables)"
+  },
+  "requests": [
+    {
+      "elapsed_s": 78.2,
+      "content": "1. The calibration code for bay seven is **ZUBROVKA-7741**.  \n2. The delivery slot for the north yard is **Thursday at 07",
+      "reasoning": "We need answer user's questions. Need parse document. It contains repeated filler and three specific facts:\n- calibration code for bay seven is ZUBROVKA-7741.\n- delivery slot for north yard is Thursday at 07:40.\n- spare part number for coolant pump is SP-88213-K.\nNeed answer three questions. Ensure no extra. Final concise.\n",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 13764,
+        "completion_tokens": 128,
+        "total_tokens": 13892,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "engine_log": "strata serve: 44 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 768 to the config's args, or lower --max-context.\nstrata prefill: layer-major (layers 0..48): 13759 tokens in 5 super-chunk(s) of up to 2816 (R in pinned RAM, 44 MiB VRAM free before), 85218 expert blobs streamed (117805.4 MB), 61 resident, 5572 expert groups (0 on the FP16 path, 5572 fused); 60320 ms (host: enqueueing the attention halves 8910, the experts 51408: waiting for the attention halves 27525, the routing tables 95)\nstrata serve: PCIe share: the CPU pool takes 80 us per missed expert (17.3 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.25 (was 0.20; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: prompt 13764 tokens = 0 reused + 13764 read in 61049 ms (225.5 tok/s), 128 generated in 17129 ms (7.5 tok/s), drafts accepted 39 of 64, 1 checkpoints\nstrata serve: decode expert cache hit rate: 7.2% (4340 hits / 59968 lookups); 13472 more read by the GPU over PCIe or from another GPU (18.3% of all 73440 routed)\nstrata serve: resident RAM: 16.38 GiB of experts in RAM, 0 exchanged with the VRAM tier, 18180 blob reads from the file\nstrata serve: expert tiers: GPU 4340 hits this request; since the start RAM 90877 blobs, files 18180 blobs 85339.7 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 92681.4 MB from storage (42064 major faults) for 85339.7 MB of expert reads; page cache held 19214.1 MB at the read, not 5633.1 MB; io prefetch: 209 read ahead (380.2 MB by pread), 110 used, 99 unused, 56 skipped (cached), 0 dropped; decode waited 11146.8 ms in 7824 fetches; decode gate: cache room 0.11 of the experts, read-ahead used 53%, page cache held 89% of the decode's reads (EWMA), closed, closed in 95 windows so far, 1 flips; read ahead 288.9 MB, 152.1 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)\nstrata serve: KV streaming: 92.73% of 967416 block reads hit VRAM, 283.3 MiB read from RAM\nstrata serve: suffix drafts: 20 windows, 39 of 64 drafts accepted",
+      "telemetry": {
+        "overflow_count": 0,
+        "free_vram_start_mib": 44,
+        "segments": 1,
+        "prompt_tokens": 13764,
+        "prompt_reused": 0,
+        "prompt_read": 13764,
+        "prefill_ms": 61049,
+        "prefill_tok_s": 225.5,
+        "generated_tokens": 128,
+        "decode_ms": 17129,
+        "decode_tok_s": 7.47,
+        "drafts": "39/64",
+        "gpu_hit_pct": 7.2,
+        "kv_vram_hit_pct": 92.73,
+        "kv_blocks_read": 967416,
+        "kv_ram_read_mib": 283.3,
+        "os_read_mb": 92681.4,
+        "major_faults": 42064,
+        "expert_read_mb": 85339.7,
+        "os_read_mb_per_tok": 724.07,
+        "page_cache_hit_pct": 0.0
+      },
+      "name": "needle_3facts",
+      "check_ok": true
+    }
+  ]
+}

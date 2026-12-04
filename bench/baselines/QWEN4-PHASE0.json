@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "tag": "qwen4-35b-a3b-phase0",
+  "created": "2026-12-04",
+  "commit": "63028f5dd90946bee3a2929417107183bded0067",
+  "worktree": {
+    "dirty": true,
+    "modified_files": 70,
+    "diff_sha256": "9fd9226de40260f9eae3e9a797a29cfc01ab21c1472b048855ed47d0dbad4426",
+    "shortstat": "70 files changed, 4543 insertions(+), 906 deletions(-)",
+    "note": "the build includes the uncommitted working tree; the diff hash identifies the source state"
+  },
+  "purpose": "Freeze the pre-Qwen4 artifacts before the separate q4_lite shape build. This file is additive: REGISTRY.json and HISTORY.jsonl are not edited.",
+  "host": {
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU (4096 MiB, sm_86)",
+    "cpu": "AMD Ryzen 5 5500U",
+    "ram_gib": 30.7,
+    "os": "Ubuntu 26.04",
+    "cuda": "13.3",
+    "nvcc": "/usr/local/cuda-13.3/bin/nvcc (V13.3.73, build cuda_13.3.r13.3/compiler.38244171_0)",
+    "host_cxx": "GNU 15.3.0",
+    "cmake": "4.4.3",
+    "ninja": "1.13.2.git.kitware.jobserver-pipe-1",
+    "build_type": "Release"
+  },
+  "artifacts": {
+    "engine-fourgbvram/strata-fourgbvram": {
+      "sha256": "c35a23c3aa37a7124123590ebdc9c1e2ac383aef267a0492dea162ec37162d53",
+      "role": "frozen v0.1.67 release; must not change"
+    },
+    "build-dev/strata-fourgbvram": {
+      "sha256": "354be8073969f4f855f957042cc201462fd3e8a74a1027453d3767c94f1c3498",
+      "role": "dev fourgbvram engine; must not change"
+    },
+    "build-dev/strata": {
+      "sha256": "e57b53e77c5f1fcf1fea0d4ebee586fa0d79a3ed2b3e36b58312a67de5570a43",
+      "geometry": "flash_next",
+      "version": "0.1.67",
+      "role": "existing Qwen3.8 engine; regression firewall"
+    }
+  },
+  "new_artifact": {
+    "path": "build-dev/strata-qwen4",
+    "geometry": "q4_lite",
+    "version": "0.1.67",
+    "sha256": "9046047242da8685bb187be7b280754b5171aecf448c44ab3e4b10f3cc144fb0",
+    "built": "2026-12-04",
+    "build_dir": "build-qwen4",
+    "build_flags": [
+      "STRATA_ENABLE_CUDA=ON",
+      "STRATA_BUILD_POLY=OFF",
+      "STRATA_BUILD_TESTS=OFF",
+      "STRATA_GEOMETRY=q4_lite",
+      "STRATA_Q6K_EXPERTS=ON",
+      "STRATA_NATIVE_EXPERTS=ON",
+      "STRATA_OWN_CPU_QUANT=ON",
+      "CMAKE_CUDA_ARCHITECTURES=86"
+    ],
+    "build_warnings_observed": 298,
+    "build_errors": 0,
+    "note": "Phase 1 build; the old build-dev/strata hash is unchanged. Warning count is this toolchain/source state, not an acceptance criterion."
+  }
+}

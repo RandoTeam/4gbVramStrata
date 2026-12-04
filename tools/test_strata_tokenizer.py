@@ -344,6 +344,28 @@ class PieceCache(unittest.TestCase):
         self.assertLessEqual(len(t._piece_ids), 5)
 
 
+class Qwen4IgnoreMerges(unittest.TestCase):
+    """pre 'qwen4' (Qwen4-35B-A3B): qwen35's split with ignore_merges on (PR #7774)."""
+
+    def test_whole_piece_wins_over_bpe(self):
+        tokens, merges = ["a", "b", "ab"], []
+        self.assertEqual(ST.Tokenizer(tokens, merges, pre="qwen4").encode("ab"), [2])
+        self.assertEqual(ST.Tokenizer(tokens, merges, pre="qwen35").encode("ab"), [0, 1])
+
+    def test_shortcut_precedes_merges_and_falls_back_to_bpe(self):
+        tokens, merges = ["a", "b", "ab"], ["a b"]
+        t = ST.Tokenizer(tokens, merges, pre="qwen4")
+        self.assertEqual(t.encode("ab"), [2])
+        self.assertEqual(t.encode("ba"), [1, 0])
+        self.assertEqual(t.encode("ab"), [2])
+
+    def test_roundtrip_mixed_probe(self):
+        tokens = ["a", "b", "c", "ab", "abc", ST.BYTE_TO_UNICODE[32], "x", "y"]
+        t = ST.Tokenizer(tokens, ["a b", "ab c"], pre="qwen4")
+        probe = "abc ab ba x y"
+        self.assertEqual(t.decode(t.encode(probe)), probe)
+
+
 class ByteCache(unittest.TestCase):
     def test_decode_before_encode_cold_and_warm(self):
         t = toy()

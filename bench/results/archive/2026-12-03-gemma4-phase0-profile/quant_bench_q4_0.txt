@@ -1,0 +1,18 @@
+=== quant_bench --type q4_0 --n 2816 --reps 7 ===
+quant_bench: contract avx2, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=2816, median of 7
+  q4_0     avx2_q4_0_q8_0             avx2    DRAM   7.74 GB/s   L2  10.99 GB/s
+=== quant_bench --type q4_0 --n 704 --reps 7 ===
+quant_bench: contract avx2, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=704, median of 7
+  q4_0     avx2_q4_0_q8_0             avx2    DRAM   6.85 GB/s   L2   9.43 GB/s
+=== quant_bench --type q4_0 --n 2816 --reps 7 --arith avx ===
+quant_bench: contract avx, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=2816, median of 7
+  q4_0     avx_q4_0_q8_0              avx     DRAM   5.42 GB/s   L2   6.34 GB/s
+=== quant_bench --type q4_0 --n 2816 --reps 7 --arith generic ===
+quant_bench: contract generic, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=2816, median of 7
+  q4_0     generic_q4_0_q8_0          scalar  DRAM   3.27 GB/s   L2   3.56 GB/s
+=== quant_bench --type q4_K --n 2816 --reps 7 ===
+quant_bench: contract avx2, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=2816, median of 7
+  q4_K     avx2_q4_K_q8_K             avx2    DRAM  11.37 GB/s   L2  19.20 GB/s
+=== quant_bench --type q8_0 --n 2816 --reps 7 ===
+quant_bench: contract avx2, best isa avx2, DRAM set 256 MB, L2 set 256 KB, n=2816, median of 7
+  q8_0     avx2_q8_0_q8_0             avx2    DRAM  10.52 GB/s   L2  25.42 GB/s

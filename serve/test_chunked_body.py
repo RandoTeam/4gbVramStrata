@@ -149,6 +149,40 @@ class ChunkedBody(unittest.TestCase):
         status, got = self.send(head, chunked(b"{}"))
         self.assertIn(status, (200, 409), got)
 
+    def test_malformed_chunked_body_closes_connection_and_blocks_smuggling(self):
+        smuggled_get = (
+            f"GET /health HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self.port}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii")
+        cases = [
+            ("chat_missing_crlf_after_data", "/v1/chat/completions", b"5\r\nhelloXX"),
+            ("chat_bad_hex_size", "/v1/chat/completions", b"ZZZZ\r\n"),
+            ("chat_bad_trailer", "/v1/chat/completions", b"0\r\nX-Foo: bar\n"),
+            ("unload_missing_crlf_after_data", "/unload", b"5\r\nhelloXX"),
+        ]
+        for label, path, bad_chunked in cases:
+            with self.subTest(label=label):
+                req = (
+                    f"POST {path} HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1:{self.port}\r\n"
+                    f"Content-Type: application/json\r\n"
+                    f"Transfer-Encoding: chunked\r\n\r\n"
+                ).encode("ascii") + bad_chunked + smuggled_get
+                with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                    s.sendall(req)
+                    chunks = []
+                    while True:
+                        data = s.recv(4096)
+                        if not data:
+                            break
+                        chunks.append(data)
+                raw = b"".join(chunks)
+                self.assertEqual(raw.count(b"HTTP/1."), 1, f"{label}: expected 1 response, got {raw!r}")
+                status = int(raw.split(b" ", 2)[1])
+                self.assertEqual(status, 400, raw)
+                self.assertNotIn(b'"status"', raw)
+
 
 if __name__ == "__main__":
     unittest.main()

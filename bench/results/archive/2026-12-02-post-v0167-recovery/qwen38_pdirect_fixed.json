@@ -1,0 +1,95 @@
+{
+  "arm": "qwen38_pdirect_fixed",
+  "ready_s": 29.31,
+  "startup": {
+    "file_tier": [
+      "strata generate: the file tier reads through the file cache (22.3 GiB available, 19.0 GiB of it still to be taken by the RAM copy, 12.6 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.26 GB/s, cached-path reads 1.23 GB/s (1.85x): the file cache stays)",
+      "strata generate: the file tier reads through the file cache (re-checked with the RAM copy built (16.26 GiB): 3.7 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 15.4 GiB of experts read from the files: the file cache can keep the ones that come back; the cache holds 18% of the read set, direct reads 2.26 GB/s, cached-path reads 1.23 GB/s (1.85x): the file cache stays)"
+    ],
+    "startup_unbuffered": "strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 6 ms)",
+    "ram_budget": "FileExpertSource: RAM budget 16.26 GiB: 12442 of the 31.34 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files",
+    "lend_region": "FileExpertSource: the prompt path's lend region: 189 of its 189 slots keep their experts in RAM too (0.24 GiB of the budget's remaining 0.24 GiB)",
+    "complement_ready": "FileExpertSource: mapped pinned cache complement ready: resident 16.26 GiB, pinned 16.26 GiB in 18 s; 16.26 GiB page-locked after taking the pages in steps;",
+    "startup_end": "strata generate: the startup reads are done: direct startup handles closed (11 ms)",
+    "prompt_direct": "strata generate: the prompt path's expert reads go unbuffered (O_DIRECT split prefill; STRATA_PROMPT_DIRECT=0 disables)"
+  },
+  "requests": [
+    {
+      "elapsed_s": 22.79,
+      "content": "",
+      "reasoning": "We need answer user's question in three sentences. Need use document as source. Need likely concise. Need ensure three sentences. Question: why speed of answer depends on predictability, and what draft head has to do with it. Need answer in own words. Three sentences.\n\nNeed maybe: Because answer generation is token-by-token but draft head guesses several next tokens; model verifies guesses in one pass. If text predictable, more guesses accepted, so several tokens produced per model pass, reducing per-token cost. If unpredictable, guesses rejected, only first kept, so more passes needed. Need exactly three sentences. Ensure no extra. Could be",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 1946,
+        "completion_tokens": 128,
+        "total_tokens": 2074,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "engine_log": "strata serve: 44 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 768 to the config's args, or lower --max-context.\nstrata prefill: layer-major (layers 0..48): 1941 tokens in 1 super-chunk(s) of up to 2048 (R in pinned RAM, 44 MiB VRAM free before), 17618 expert blobs streamed (24355.1 MB), 15 resident, 1127 expert groups (0 on the FP16 path, 1127 fused); 9422 ms (host: enqueueing the attention halves 1160, the experts 8262: waiting for the attention halves 4113, the routing tables 15)\nstrata serve: PCIe share: the CPU pool takes 74 us per missed expert (18.8 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.25 (was 0.20; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: PCIe share: the CPU pool takes 86 us per missed expert (16.1 GB/s of expert bytes), the link 6.7 GB/s -> pcie_frac 0.30 (was 0.25; --pcie-frac N fixes it, STRATA_PCIE_FRAC_DEFAULT=old keeps the start-up rule)\nstrata serve: prompt 1946 tokens = 0 reused + 1946 read in 10111 ms (192.5 tok/s), 128 generated in 12663 ms (10.1 tok/s), drafts accepted 2 of 6, 1 checkpoints\nstrata serve: decode expert cache hit rate: 8.5% (4368 hits / 51147 lookups); 12213 more read by the GPU over PCIe or from another GPU (19.3% of all 63360 routed)\nstrata serve: resident RAM: 16.26 GiB of experts in RAM, 0 exchanged with the VRAM tier, 8598 blob reads from the file\nstrata serve: expert tiers: GPU 4368 hits this request; since the start RAM 66996 blobs, files 8598 blobs 21157.6 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 36373.3 MB from storage (21185 major faults) for 21157.6 MB of expert reads\nstrata serve: KV streaming: 99.24% of 818640 block reads hit VRAM, 25.1 MiB read from RAM\nstrata serve: suffix drafts: 4 windows, 2 of 6 drafts accepted",
+      "telemetry": {
+        "overflow_count": 0,
+        "free_vram_start_mib": 44,
+        "segments": 1,
+        "prompt_tokens": 1946,
+        "prompt_reused": 0,
+        "prompt_read": 1946,
+        "prefill_ms": 10111,
+        "prefill_tok_s": 192.5,
+        "generated_tokens": 128,
+        "decode_ms": 12663,
+        "decode_tok_s": 10.11,
+        "drafts": "2/6",
+        "gpu_hit_pct": 8.5,
+        "kv_vram_hit_pct": 99.24,
+        "kv_blocks_read": 818640,
+        "kv_ram_read_mib": 25.1,
+        "os_read_mb": 36373.3,
+        "major_faults": 21185,
+        "expert_read_mb": 21157.6,
+        "os_read_mb_per_tok": 284.17,
+        "page_cache_hit_pct": 0.0
+      },
+      "name": "p1"
+    },
+    {
+      "elapsed_s": 10.44,
+      "content": "",
+      "reasoning": "We need answer user's question in three sentences. Need use document as source. Need likely concise. Need ensure three sentences. Question: why speed of answer depends on predictability, and what draft head has to do with it. Source: draft head guesses next few tokens; checking guesses costs one pass; when right answer moves several tokens at a time; when wrong model keeps first token and throws rest away; measured share accepted guesses best predictor. So answer: because writing answer is token-by-token but draft head speculative decoding: guesses ahead, model verifies in one pass; if guesses predictable many accepted, multiple tokens generated per pass, faster;",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 1946,
+        "completion_tokens": 128,
+        "total_tokens": 2074,
+        "prompt_tokens_details": {
+          "cached_tokens": 1941
+        }
+      },
+      "engine_log": "strata serve: conversation cache: the reply this request replaces is not parked (132 tokens past the turn checkpoint at 1941)\nstrata serve: prompt 1946 tokens = 1941 reused + 5 read in 198 ms (25.2 tok/s), 128 generated in 10239 ms (12.5 tok/s), drafts accepted 1 of 3, 1 checkpoints\nstrata serve: decode expert cache hit rate: 9.5% (4437 hits / 46633 lookups); 15767 more read by the GPU over PCIe or from another GPU (25.3% of all 62400 routed)\nstrata serve: resident RAM: 16.26 GiB of experts in RAM, 0 exchanged with the VRAM tier, 16449 blob reads from the file\nstrata serve: expert tiers: GPU 4437 hits this request; since the start RAM 117879 blobs, files 16449 blobs 31720.6 MB read (the GGUF in place)\nstrata serve: file tier I/O this request: the OS read 1854.2 MB from storage (3883 major faults) for 10562.9 MB of expert reads\nstrata serve: KV streaming: 99.62% of 1625664 block reads hit VRAM, 25.1 MiB read from RAM\nstrata serve: suffix drafts: 1 windows, 1 of 3 drafts accepted",
+      "telemetry": {
+        "overflow_count": 0,
+        "segments": 1,
+        "prompt_tokens": 1946,
+        "prompt_reused": 1941,
+        "prompt_read": 5,
+        "prefill_ms": 198,
+        "prefill_tok_s": 25.2,
+        "generated_tokens": 128,
+        "decode_ms": 10239,
+        "decode_tok_s": 12.5,
+        "drafts": "1/3",
+        "gpu_hit_pct": 9.5,
+        "kv_vram_hit_pct": 99.62,
+        "kv_blocks_read": 1625664,
+        "kv_ram_read_mib": 25.1,
+        "os_read_mb": 1854.2,
+        "major_faults": 3883,
+        "expert_read_mb": 10562.9,
+        "os_read_mb_per_tok": 14.49,
+        "page_cache_hit_pct": 82.4
+      },
+      "name": "p2"
+    }
+  ]
+}

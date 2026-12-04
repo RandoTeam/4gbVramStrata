@@ -96,7 +96,10 @@ void rows_q2_0_q8_0(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT
     const __m256i ones16 = _mm256_set1_epi16(1);
     float sumf[R] = {};
     for (int i = 0; i < nb; ++i) {
-        if (i + 4 < nb) _mm_prefetch((const char*) &x[i + 4], _MM_HINT_T0);
+        if (i + 4 < nb) {
+            _mm_prefetch((const char*) &x[i + 4], _MM_HINT_T0);
+            for (int r = 0; r < R; ++r) _mm_prefetch((const char*) &y[r][2 * (i + 4)], _MM_HINT_T0);
+        }
         const float d0 = fp16_to_fp32(x[i].d);
         __m256i c0, c1;
         q2_0_unpack64(x[i].qs, c0, c1);
@@ -2064,6 +2067,48 @@ bool avx2_nvfp4_down_rows(const uint8_t* down, size_t d_row, int n,
     return true;
 }
 
+bool avx2_q4_0_gu_rows(const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                       const void* const* act, int nt, float* g_out, float* u_out, int r0, int r1) noexcept {
+    using namespace avx2::q4_0_detail;
+    if (n <= 0 || n > kMaxN || n % QK8_0 != 0 || nt <= 0 || r0 >= r1) return false;
+    for (int t0 = 0; t0 < nt; t0 += kMaxT) {
+        const int k = nt - t0 < kMaxT ? nt - t0 : kMaxT;
+        const size_t off = (size_t) t0 * (size_t) (r1 - r0);
+        switch (k) {
+        case 1: gu_rows_nt<1>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 2: gu_rows_nt<2>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 3: gu_rows_nt<3>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 4: gu_rows_nt<4>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 5: gu_rows_nt<5>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 6: gu_rows_nt<6>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 7: gu_rows_nt<7>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        case 8: gu_rows_nt<8>(gate, g_row, up, u_row, n, act + t0, g_out + off, u_out + off, r0, r1); break;
+        }
+    }
+    return true;
+}
+
+bool avx2_q4_0_down_rows(const uint8_t* down, size_t d_row, int n,
+                         const void* const* act, int nt, float* out, int r0, int r1) noexcept {
+    using namespace avx2::q4_0_detail;
+    if (n <= 0 || n > kMaxN || n % QK8_0 != 0 || nt <= 0 || r0 >= r1) return false;
+    for (int t0 = 0; t0 < nt; t0 += kMaxT) {
+        const int k = nt - t0 < kMaxT ? nt - t0 : kMaxT;
+        const size_t off = (size_t) t0 * (size_t) (r1 - r0);
+        switch (k) {
+        case 1: down_rows_nt<1>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 2: down_rows_nt<2>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 3: down_rows_nt<3>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 4: down_rows_nt<4>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 5: down_rows_nt<5>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 6: down_rows_nt<6>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 7: down_rows_nt<7>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        case 8: down_rows_nt<8>(down, d_row, n, act + t0, out + off, r0, r1); break;
+        }
+    }
+    return true;
+}
+
 namespace {
 // A type with two kernels of one ISA lists the one dot_kernel() picks first; the other stays listed so quant_bench and quant_selftest compare
 // the two (Q2_0: the generic kernel, whose bits the AVX2 one gives; IQ1_S: ggml's port, the bits both give).
@@ -2087,9 +2132,9 @@ const DotKernel kTable[] = {
 }  // namespace
 
 DotTable avx2_dot_table() noexcept { return {kTable, (int) (sizeof kTable / sizeof kTable[0])}; }
-// 4-row AVX2 dot_x4 kernels spill accumulators across 16 YMM registers (1.22x-2.47x slower than 1-row _opt on Zen 2
-// pool_rows_bench) and let GCC contract stack-spilled acc_m via vfmadd213ps instead of vfmadd231ps, flipping NaN
-// payloads on Q4_K pool_determinism. Keep 1-row AVX2 _opt kernels here; 32-ZMM AVX-512 retains its own x4 table.
+// 4-row AVX2 dot_x4 kernels spill accumulators across 16 YMM registers on complex superblocks and stream 4 strided
+// rows per pass (measured 0.81x-0.86x vs 1-row Q4_0 on 6-thread Zen 2 DRAM). Keep 1-row AVX2 _opt kernels here;
+// 32-ZMM AVX-512 retains its own x4 table.
 DotX4Table avx2_dot_x4_table() noexcept { return {nullptr, 0}; }
 
 }  // namespace strata::quant

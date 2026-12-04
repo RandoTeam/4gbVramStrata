@@ -15,6 +15,11 @@
       (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     document.documentElement.dataset.theme = t;
   } catch (e) {}
+  try {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+    }
+  } catch (e) {}
 </script>
 </head>
 <body>
@@ -238,6 +243,7 @@
       <div class="seg" id="s-thinking" role="radiogroup" aria-label="Thinking">
         <button type="button" role="radio" data-v="none">Off</button><button type="button" role="radio" data-v="low">Low</button>
         <button type="button" role="radio" data-v="medium">Medium</button><button type="button" role="radio" data-v="high">High</button>
+        <button type="button" role="radio" data-v="xhigh">Max</button>
       </div>
     </div>
     <div class="st-field">
@@ -256,6 +262,10 @@
     <div class="st-field">
       <label class="st-label" for="s-max">Max tokens <output>empty = until done</output></label>
       <input class="st-input" id="s-max" type="number" min="1" step="1" placeholder="Until done">
+    </div>
+    <div class="st-field">
+      <label class="st-label" for="s-budget">Thinking budget <output>empty = config default, 0 = off</output></label>
+      <input class="st-input" id="s-budget" type="number" min="0" step="256" placeholder="Config default">
     </div>
     <div class="st-field">
       <label class="st-label" for="s-seed">Seed <output>empty = random</output></label>

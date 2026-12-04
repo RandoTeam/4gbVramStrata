@@ -23,7 +23,7 @@ class FamilyOrder(unittest.TestCase):
         fams = setup.menu_families(False) + list(setup.OWN_PATH_FAMILIES)
         self.assertEqual(fams, ["qwen", "swift", "coder", "unsloth", "nvfp4", "glm", "deepseek", "lfm25", "inkling",
                                 "flint", "kolibri", "groot", "qwen36", "clover", "ornith", "gemma4", "tiel", "minicpmv",
-                                "ornith122", "qwen36-strata"])
+                                "ornith122", "hymt3", "qwen36-strata"])
 
     def test_the_default_stays_the_first_family(self):
         self.assertEqual(setup.menu_families(False)[0], "qwen")
@@ -34,7 +34,7 @@ class FamilyOrder(unittest.TestCase):
         self.assertNotIn("nvfp4", fams)
         self.assertEqual(fams, ["qwen", "swift", "coder", "unsloth", "glm", "deepseek", "lfm25", "inkling", "flint",
                                 "kolibri", "groot", "qwen36", "clover", "ornith", "gemma4", "tiel", "minicpmv",
-                                "ornith122"])
+                                "ornith122", "hymt3"])
         self.assertIn("nvfp4", setup.FAMILIES)             # --family nvfp4 still exists, and says why not
 
     def test_the_unsloth_line_names_the_alternative_on_amd_and_intel(self):

@@ -65,16 +65,21 @@ public:
     static const uint16_t* hc_bf16_view(const WeightRef& w, void* stream, int slot, int cls);
     static void hc_bf16_release(void* stream, int slot, int cls);
     uint64_t weight_bytes() const { return bytes_; }
-    /// What the device lost to `load`: each matrix rounded up to the granule `cudaMalloc` backs it with.
+    /// What the device lost to `load`: with the default single slab, the 256B-aligned slab rounded once to the allocation
+    /// granule (below 1 MiB, the unaligned payload sum); with STRATA_NATIVE_DENSE_SLAB=0, each matrix rounded individually.
     uint64_t allocated_bytes() const { return allocated_; }
-    size_t tensor_count() const { return weights_.size() - packed_keys_.size(); }
+    size_t tensor_count() const { return tensor_count_; }
 
 private:
     std::vector<void*> weights_;
     std::vector<const void*> packed_keys_;   // GGUF-layout pointers registered with STRATA_Q8_PACKED=1
+    void* slab_ = nullptr;
+    void* hc_scratch_slab_ = nullptr;
+    int hc_scratch_dev_ = -1;
     void* scratch_ = nullptr;
     uint64_t bytes_ = 0;
     uint64_t allocated_ = 0;
+    size_t tensor_count_ = 0;
     std::vector<uint64_t> layer_bytes_;   ///< uploaded bytes per layer
 };
 } // namespace strata::core

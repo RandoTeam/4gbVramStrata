@@ -1,0 +1,89 @@
+{
+  "timestamp": "2026-12-02T18:04:11+00:00",
+  "tag": "final_gemma4",
+  "model": "gemma4",
+  "git_commit": "63028f5dd",
+  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe_sha256": "f9a9d2fe153fd2ec11c916181674e5756b9ceb6ec9694896f800d9cde5ac6287",
+  "config_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/strata-gemma4-qat-ud-q4_k_xl.json",
+  "args": [
+    "--model",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+    "--max-context",
+    "32768",
+    "--expert-profile",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
+    "--draft-model",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
+    "--kv-policy",
+    "hybrid"
+  ],
+  "env": {},
+  "request": {
+    "prompt_file": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/prompts/ru_html_room.txt",
+    "max_tokens": 16384,
+    "reasoning_effort": null,
+    "temperature": null
+  },
+  "pre_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 46,
+    "ram_available_mib": 24115
+  },
+  "client_timing": {
+    "wall_s": 293.21,
+    "ttft_s": 2.497,
+    "decode_wall_s": 290.72,
+    "sse_chunks": 8355,
+    "reasoning_chars": 6055,
+    "answer_chars": 23881,
+    "finish_reason": "stop",
+    "window_tok_s": {
+      "tok_1_100": 24.01,
+      "tok_100_250": 28.94,
+      "tok_250_500": 28.05,
+      "tok_500_1000": 27.99,
+      "tok_1000_1500": 26.77,
+      "tok_1500_8959": 31.61
+    }
+  },
+  "telemetry": {
+    "overflow_count": 0,
+    "segments": 1,
+    "prompt_tokens": 848,
+    "prompt_reused": 0,
+    "prompt_read": 848,
+    "prefill_ms": 2335,
+    "prefill_tok_s": 363.2,
+    "generated_tokens": 8959,
+    "decode_ms": 290871,
+    "decode_tok_s": 30.8,
+    "drafts": "5755/7388",
+    "gpu_hit_pct": 60.3,
+    "kv_vram_mib": 240,
+    "kv_ram_mib": 0
+  },
+  "html_extracted": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4.html",
+  "html_bytes": 23644,
+  "html_gate": {
+    "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4.html",
+    "ok": true,
+    "canvas_ok": true,
+    "non_blank": true,
+    "center_non_black_pct": 69.09,
+    "center_rgb_std": 34.65,
+    "canvases": [
+      {
+        "w": 1280,
+        "h": 714,
+        "pw": 1280,
+        "ph": 714
+      }
+    ],
+    "error_count": 0,
+    "errors": [],
+    "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4_html.png"
+  }
+}

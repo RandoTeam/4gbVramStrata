@@ -1,0 +1,42 @@
+{
+  "arm": "inkling_16k_hybrid",
+  "ready_s": 10.86,
+  "startup": {
+    "fourgb_loaded": "strata-fourgbvram: loaded in 9.6 s; 334 of 3072 routed experts in VRAM (1.3 GiB), 6 CPU threads"
+  },
+  "requests": [
+    {
+      "elapsed_s": 60.76,
+      "content": "",
+      "reasoning": "The user wants me to read the document and answer three questions. The document is mostly repetitive text about maintenance handbook, with three specific facts embedded:\n\n- \"The calibration code for bay seven is ZUBROVKA-7741.\"\n- \"The delivery slot for the north yard is Thursday at 07:40.\"\n- \"The spare part number for the coolant pump is SP-88213-K.\"\n\nSo answers:\n1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K\n\nNeed",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 15323,
+        "completion_tokens": 128,
+        "total_tokens": 15451,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "engine_log": "strata serve: prompt 15323 tokens = 0 reused + 15323 read in 53877 ms (284.4 tok/s), 128 generated in 6843 ms (18.7 tok/s); experts from VRAM 76.6% (40198/52475), CPU experts 26.8 ms/tok, router wait 298.0 ms/tok, 911 swapped; KV 288 MiB VRAM / 0 MiB RAM",
+      "telemetry": {
+        "overflow_count": 0,
+        "segments": 1,
+        "prompt_tokens": 15323,
+        "prompt_reused": 0,
+        "prompt_read": 15323,
+        "prefill_ms": 53877,
+        "prefill_tok_s": 284.4,
+        "generated_tokens": 128,
+        "decode_ms": 6843,
+        "decode_tok_s": 18.71,
+        "drafts": null,
+        "gpu_hit_pct": 76.6,
+        "kv_vram_mib": 288,
+        "kv_ram_mib": 0
+      },
+      "name": "needle_3facts",
+      "check_ok": true
+    }
+  ]
+}

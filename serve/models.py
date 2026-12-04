@@ -10,10 +10,14 @@ or correct it: an object of model names, each with any of the keys of an entry.
 Nothing here starts or stops an engine: that is the server's (Service.switch_model).
 """
 from __future__ import annotations
+import sys
+if sys.platform == "win32":
+    # CPython 3.12's WMI helper (_wmi, behind platform.system() / uname()) takes an access violation in a worker thread when WMI refuses the
+    # account (0x80041003) and the caller has already gone (DIAG-WINHOST-0216). Without _wmi, platform uses the registry and the environment.
+    sys.modules["_wmi"] = None
 
 import json
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,11 +27,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 BACKENDS = {
     "glm5-next": "glm5-next", "glm5next": "glm5-next",
     "qwen35moe": "qwen35moe",
+    "qwen4exp": "qwen4exp",
     "clover_moe": "clover_moe",
     "gemma4": "gemma4",
     "deepseek4": "deepseek4",
     "lfm2moe": "lfm2moe",
     "flint": "flint",
+    "hy_v3": "hy_v3",
     "kolibri1": "kolibri1",
     "laguna": "laguna",
     "inkling2_loop": "inkling2_loop",
@@ -132,6 +138,16 @@ def describe(config: Path) -> dict | None:
         e["status"], e["problem"] = "unavailable", f"the engine is missing ({exe})"
     elif not (tok / "vocab.json").exists():
         e["status"], e["problem"] = "unavailable", f"the tokenizer is missing ({tok})"
+    if e["status"] == "available":
+        # a pack model has no --model: check the files its args name (a native shard, a PLE shard, a pack dir)
+        for flag in ("--native", "--ple-gguf", "--pack"):
+            value = _arg(args, flag)
+            if not value:
+                continue
+            p = Path(value) if Path(value).is_absolute() else cwd / value
+            if not p.exists():
+                e["status"], e["problem"] = "unavailable", f"the {flag[2:]} is missing ({p})"
+                break
     if path is not None and path.suffix == ".gguf":
         if not path.exists():
             e["status"], e["problem"] = "unavailable", f"the model file is missing ({path})"

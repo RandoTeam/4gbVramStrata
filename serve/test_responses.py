@@ -11,13 +11,15 @@ import io
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from serve import responses  # noqa: E402
 from serve.frontend import ChatTemplate  # noqa: E402
-from serve.responses import (ENCRYPTED_PREFIX, ResponsesError, collect, input_messages, prompt_made,  # noqa: E402
-                             prompt_tools, request_tools, template_kwargs, text_format, thread_title_events)
+from serve.responses import (ENCRYPTED_PREFIX, ResponsesError, codex_model_catalog, collect, input_messages,  # noqa: E402
+                             prompt_made, prompt_tools, request_tools, template_kwargs, text_format,
+                             thread_title_events)
 from serve.server import ByteTokenizer, MockEngine, Service, serve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +103,7 @@ class Parsing(unittest.TestCase):
         with self.assertRaises(ResponsesError):
             input_messages({})
 
+
     def test_tools_namespaces_custom_and_hosted(self):
         tools, names, skipped = request_tools({"tools": [
             *TOOLS, {"type": "namespace", "name": "mcp_fs", "description": "Files.",
@@ -137,6 +140,31 @@ class Parsing(unittest.TestCase):
         self.assertEqual(text_format({"text": {"format": {"type": "json_schema", "name": "n", "schema": {}}}}),
                          {"type": "json_schema", "json_schema": {"name": "n", "schema": {}}})
         self.assertIsNone(text_format({"text": {"format": {"type": "text"}}}))
+
+
+class ModelCatalog(unittest.TestCase):
+    def test_codex_catalog_lists_available_models_and_aliases(self):
+        catalog = codex_model_catalog([
+            {"id": "clover", "display_name": "Clover 35B", "context": 32768, "multimodal": True,
+             "status": "unloaded", "aliases": ["clover-latest"]},
+            {"id": "broken", "display_name": "Broken", "status": "unavailable"},
+            {"id": "clover-latest", "display_name": "Duplicate", "context": 1},
+        ])
+        self.assertEqual([m["slug"] for m in catalog["models"]], ["clover", "clover-latest"])
+        model = catalog["models"][0]
+        self.assertEqual(model["display_name"], "Clover 35B")
+        self.assertEqual(model["context_window"], 32768)
+        self.assertEqual(model["truncation_policy"], {"mode": "tokens", "limit": 32768})
+        self.assertEqual(model["input_modalities"], ["text", "image"])
+        self.assertTrue(model["base_instructions"])
+
+    def test_codex_catalog_skips_entries_without_a_slug_and_handles_unknown_context(self):
+        catalog = codex_model_catalog([{"display_name": "Missing id"},
+                                       {"id": "current", "status": "loaded", "context": None}])
+        model, = catalog["models"]
+        self.assertEqual(model["slug"], "current")
+        self.assertNotIn("context_window", model)
+        self.assertEqual(model["truncation_policy"]["limit"], 32768)
 
 
 # ------------------------------------------------------------------------------------------------ Codex compaction
@@ -333,6 +361,21 @@ class Server(unittest.TestCase):
 
 
 class OverHttp(Server):
+    def test_codex_model_catalog_route_uses_the_codex_schema(self):
+        with unittest.mock.patch.object(self.svc, "models", return_value=[
+                {"id": "clover", "display_name": "Clover", "context": 32768, "multimodal": False,
+                 "status": "unloaded", "aliases": []}]):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+            try:
+                c.request("GET", "/codex/models?client_version=0.173.0")
+                r = c.getresponse()
+                body = json.loads(r.read().decode())
+            finally:
+                c.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual([m["slug"] for m in body["models"]], ["clover"])
+        self.assertEqual(body["models"][0]["context_window"], 32768)
+
     def test_non_streaming_text_with_reasoning(self):
         code, r = self.post({"model": "m", "input": "hi", "store": False})
         self.assertEqual(code, 200)

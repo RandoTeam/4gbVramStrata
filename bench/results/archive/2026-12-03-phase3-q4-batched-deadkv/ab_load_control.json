@@ -1,0 +1,239 @@
+{
+  "timestamp": "2026-12-03T01:08:12+00:00",
+  "git_commit": "63028f5dd",
+  "cpu_governor": "powersave",
+  "arms": [
+    {
+      "arm": "gemma4_batched_0",
+      "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+      "env": {
+        "STRATA_Q4_0_BATCHED": "0"
+      },
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 41,
+        "ram_available_mib": 26636,
+        "loadavg": "1.22 3.76 3.91 1/1136 2455729"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "wall_s": 7.79,
+          "finish_reason": "length",
+          "loadavg_after": "2.06 3.78 3.91 1/1157 2456057",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 0,
+            "prompt_read": 1921,
+            "prefill_ms": 4383,
+            "prefill_tok_s": 438.3,
+            "generated_tokens": 128,
+            "decode_ms": 3388,
+            "decode_tok_s": 37.78,
+            "drafts": "98/111",
+            "gpu_hit_pct": 42.1,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 16.4,
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4383 ms (438.3 tok/s), 128 generated in 3388 ms (37.8 tok/s), drafts accepted 98 of 111; experts from VRAM 42.1% (14537/34560), CPU experts 16.4 ms/tok, router wait 36.8 ms/tok, 606 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "wall_s": 3.15,
+          "finish_reason": "length",
+          "loadavg_after": "1.97 3.73 3.90 3/1160 2456112",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 1920,
+            "prompt_read": 1,
+            "prefill_ms": 75,
+            "prefill_tok_s": 13.3,
+            "generated_tokens": 128,
+            "decode_ms": 3063,
+            "decode_tok_s": 41.79,
+            "drafts": "84/94",
+            "gpu_hit_pct": 48.0,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 13.2,
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 75 ms (13.3 tok/s), 128 generated in 3063 ms (41.8 tok/s), drafts accepted 84 of 94; experts from VRAM 48.0% (16019/33360), CPU experts 13.2 ms/tok, router wait 6.5 ms/tok, 14 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": []
+        },
+        {
+          "id": "ctx_31k",
+          "wall_s": 60.44,
+          "finish_reason": "stop",
+          "loadavg_after": "2.37 3.47 3.79 4/1164 2457038",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30822,
+            "prompt_reused": 0,
+            "prompt_read": 30822,
+            "prefill_ms": 47575,
+            "prefill_tok_s": 647.9,
+            "generated_tokens": 428,
+            "decode_ms": 12531,
+            "decode_tok_s": 34.16,
+            "drafts": "307/328",
+            "gpu_hit_pct": 33.9,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 16.0,
+          "serve_lines": [
+            "strata serve: prompt 30822 tokens = 0 reused + 30822 read in 47575 ms (647.9 tok/s), 428 generated in 12531 ms (34.2 tok/s), drafts accepted 307 of 328; experts from VRAM 33.9% (36683/108240), CPU experts 16.0 ms/tok, router wait 108.3 ms/tok, 351 swapped; KV 640 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 432 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 142.8 ms"
+          ],
+          "needles_content": "3/3"
+        }
+      ],
+      "ready_s": 11.07,
+      "post_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 46,
+        "ram_available_mib": 26414,
+        "loadavg": "2.34 3.45 3.78 2/1139 2457323"
+      }
+    },
+    {
+      "arm": "gemma4_batched_1",
+      "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+      "env": {
+        "STRATA_Q4_0_BATCHED": "1"
+      },
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 46,
+        "ram_available_mib": 26351,
+        "loadavg": "2.34 3.45 3.78 1/1137 2457484"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "wall_s": 7.74,
+          "finish_reason": "length",
+          "loadavg_after": "2.85 3.51 3.80 1/1157 2457795",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 0,
+            "prompt_read": 1921,
+            "prefill_ms": 4382,
+            "prefill_tok_s": 438.4,
+            "generated_tokens": 128,
+            "decode_ms": 3343,
+            "decode_tok_s": 38.29,
+            "drafts": "96/114",
+            "gpu_hit_pct": 42.5,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 15.6,
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4382 ms (438.4 tok/s), 128 generated in 3343 ms (38.3 tok/s), drafts accepted 96 of 114; experts from VRAM 42.5% (15205/35760), CPU experts 15.6 ms/tok, router wait 37.3 ms/tok, 588 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "wall_s": 2.95,
+          "finish_reason": "length",
+          "loadavg_after": "2.70 3.47 3.78 1/1159 2457841",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 1920,
+            "prompt_read": 1,
+            "prefill_ms": 74,
+            "prefill_tok_s": 13.5,
+            "generated_tokens": 128,
+            "decode_ms": 2868,
+            "decode_tok_s": 44.63,
+            "drafts": "88/95",
+            "gpu_hit_pct": 49.2,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 12.2,
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 74 ms (13.5 tok/s), 128 generated in 2868 ms (44.6 tok/s), drafts accepted 88 of 95; experts from VRAM 49.2% (16050/32640), CPU experts 12.2 ms/tok, router wait 6.3 ms/tok, 9 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": []
+        },
+        {
+          "id": "ctx_31k",
+          "wall_s": 60.14,
+          "finish_reason": "stop",
+          "loadavg_after": "2.93 3.32 3.71 3/1156 2458759",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30822,
+            "prompt_reused": 0,
+            "prompt_read": 30822,
+            "prefill_ms": 47165,
+            "prefill_tok_s": 653.5,
+            "generated_tokens": 428,
+            "decode_ms": 12653,
+            "decode_tok_s": 33.83,
+            "drafts": "308/365",
+            "gpu_hit_pct": 34.3,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0
+          },
+          "cpu_ms_tok": 16.0,
+          "serve_lines": [
+            "strata serve: prompt 30822 tokens = 0 reused + 30822 read in 47165 ms (653.5 tok/s), 428 generated in 12653 ms (33.8 tok/s), drafts accepted 308 of 365; experts from VRAM 34.3% (40171/117120), CPU experts 16.0 ms/tok, router wait 108.3 ms/tok, 354 swapped; KV 640 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 432 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 151.4 ms"
+          ],
+          "needles_content": "3/3"
+        }
+      ],
+      "ready_s": 9.58,
+      "post_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 46,
+        "ram_available_mib": 26565,
+        "loadavg": "2.85 3.30 3.70 1/1134 2459036"
+      }
+    }
+  ],
+  "post_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 46,
+    "ram_available_mib": 26579,
+    "loadavg": "2.85 3.30 3.70 2/1136 2459199"
+  }
+}

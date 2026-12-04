@@ -111,6 +111,104 @@ used), against 784 at 32K. A **57,897-token** prompt reads at **634.3 tok/s** (9
 32K remains the daily window. The launcher is `run-clover-apex-i-nanoplus-64k.sh`, and its desktop shortcut opens the
 chat page in the browser.
 
+## Lossless Hybrid-KV Promotion & Gemma 4 Phase 1 Context-Sweep Progression (2026-12-03, Uncommitted Working Tree)
+
+Measured on the same 4 GB Linux reference laptop (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, `30.7 GiB` usable RAM, Ubuntu 26.04, CUDA 13.3, `powersave` CPU governor) under strict quality-preservation rules (**zero precision reduction**: Gemma 4 stays on lossless `FP16` KV). Direct chronological comparison anchors every working-tree checkpoint (`8d2b30e5…` `all4-context-sweep` -> `b18817ff…` `hybrid-kv-promote` -> `70331562…` `Phase 1`) against the frozen `v0.1.67` release baseline in `bench/baselines/REGISTRY.json` (`c35a23c3…`), with full logs archived in `bench/results/archive/2026-12-02-all4-context-sweep/`, `bench/results/archive/2026-12-03-hybrid-kv-promote-3models/`, `bench/results/archive/2026-12-03-gemma4-phase0-profile/`, and `bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/`.
+
+**Table 1 — HTTP Server Context-Sweep Progression (`powersave`, `reasoning_budget_tokens=0`, `0` KV overflow; cells show `prefill / decode tok/s`):**
+
+| Model & Depth | `v0.1.67` Frozen (`REGISTRY.json`) | `2026-12-02` Pre-Fix (Firefox open, `8d2b30e5`) | `2026-12-03` Hybrid Promote (`b18817ff`) | **`2026-12-03` Phase 1 (`70331562`)** | Phase 1 KV / CPU `ms/tok` / Needles |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **Gemma 4 26B** `1.9K` cold (`1921`) | `39.4` *(quiet think)* / `31.25` *(v0.1.66)* | `416.6 / 27.38` | `422.9 / 29.91` | **`431.1 / 31.75`** (`+6.2%` dec vs promote) | `80/0 MiB`, `21.0 ms/tok`, `—` |
+| **Gemma 4 26B** `1.9K` warm (`1920+1`) | `35.2` | `10.5 / 28.26` | `12.3 / 33.94` | **`12.5 / 34.81`** (`+2.6%`) | `80/0 MiB`, `18.7 ms/tok`, `—` |
+| **Gemma 4 26B** `4K` (`4109`) | `—` | `573.5 / 22.83` | `583.2 / 30.09` | **`603.4 / 32.13`** (`+6.8%`) | `160/0 MiB`, `20.5 ms/tok`, `3/3` |
+| **Gemma 4 26B** `16K` (`16387`) | `601.8 / 24.4` | `706.2 / 21.59` | `706.1 / 26.27` | **`701.7 / 31.23`** (**`+18.9%`** vs promote, **`+28.0%`** vs `v0.1.67`) | `400/0 MiB`, `19.9 ms/tok`, `3/3` |
+| **Gemma 4 26B `31K` (`30807`)** | `492.8 / 10.2` (`416/224 MiB`) | `423.2 / 11.74` (`496/144`) | `418.7 / 23.69` (`640/0`) | **`473.0 / 28.38`** (**`+19.8%`** vs promote, **`2.78×`** vs `v0.1.67` `10.2`) | **`640/0 MiB`**, `21.4 ms/tok`, `3/3` |
+| **Gemma 4 26B** `31K` Turn-2 `4K` (`4111`) | `—` | `—` | `419.3 / 30.17` | **`418.9 / 31.63`** (`+4.8%`) | `640/0 MiB`, `21.5 ms/tok`, `3/3` |
+| **Clover 35B** `4K` (`4115`, `--kv q8_0`) | `—` | `685.7 / 33.09` | `698.6 / 39.50` | **`685.1 / 40.79`** | `86/0 MiB`, `10.1 ms/tok`, `3/3` any |
+| **Clover 35B** `31K` (`30806`, `--kv q8_0`) | `872.3 / 32.8` | `869.4 / 30.39` | `866.5 / 36.29` | **`869.3 / 34.79`** (`+6.1%` vs `v0.1.67`; `-4.1%` vs promote) | `340/0 MiB`, `11.2 ms/tok`, `3/3` |
+| **Inkling 2 Mini** `1.9K / 16K / 31K` (`--kv fp8`) | `25.65 / 20.5 / 18.9` | `20.35 / 17.35 / 15.91` | `21.96 / 19.31 / 17.30` | *(not re-run in Phase 1)* | `544/0 MiB`, `3/3` needles (`2026-12-03` promote) |
+
+- **Gemma 4 Quality Gate (`--repeat 2`, 22 prompts):** **`21 / 22`** passed every attempt (`bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/gemma4-quality-gate.json`), identical pass/fail set to `v0.1.67` and Phase 0 (`needle_3facts` `2/2`; only fail known `tool_loop` `0/2`).
+
+**Table 2 — CLI `nsys` `31K` Profiling Delta (`tok_31k.txt`, `30,801` tokens, `temperature=0, seed=1` — raw CLI task, separate from HTTP):**
+
+| Metric | Phase 0 Baseline | Phase 1 Final (`70331562`) | Change |
+| --- | ---: | ---: | ---: |
+| `gemma4_31k_pf1` Prefill speed (`tok/s`) | `453.3` | **`653.5`** | **`+44.2%`** |
+| `gemma4_31k_pf1` Wall time (`s`) | `84.27` | **`63.30`** | **`-24.9%`** |
+| `gather_pieces_kernel` (`ms`) | `22,343.1` | **`0.0`** | **Eliminated (`-22.34 s`)** |
+| `pf1` Total GPU kernel time (`ms`) | `64,494.7` | **`42,038.5`** | **`-34.8%` (`-22.46 s`)** |
+| `pf1` Total CUDA memcpy (`ms`) | `23,697.5` | **`7,692.5`** | **`-67.5%` (`-16.01 s`)** |
+| `gemma4_31k_dec64` Decode speed (`tok/s`) | `21.02` | **`25.82`** | **`+22.8%`** |
+| `5` FULL `d=512` layers decode (`ms/tok`) | `7.69` | **`3.28`** | **`-57.3%` (`2.34×` faster)** |
+
+- **Key takeaway:** In real HTTP decode at `31K` on Gemma 4 (`28.38 tok/s` = `35.2 ms/tok`), `CPU experts` accounts for **`21.4 ms/tok` (~61%)**, and **`11.2 ms/tok` (~39%)** on Clover (`34.79 tok/s` = `28.7 ms/tok`), making lossless CPU `Q4_0` AVX2 + multi-token `down` optimization (Phase 3) the highest-leverage next step without touching KV precision.
+
+### Phase 3: Lossless Q4_0 Batched AVX2 + Dead-KV Pre-Widen Fix (2026-12-03, Uncommitted Working Tree)
+
+Continuing directly from Phase 1 on the same 4 GB Linux reference laptop (`powersave`, `reasoning_budget_tokens=0`, `0` KV overflow, **zero precision reduction**), Phase 3 adds packed F16C `Q4_0 × Q8_0` AVX2 math (`+31.1%` `quant_bench` DRAM `7.74 -> 10.15 GB/s` at `n=2816`, `+21.6%` at `n=704`), L1-pre-unpacked `TokBlk` multi-token `q4_0_gu_rows` / `q4_0_down_rows` (`0 of 21,060` diffs vs reference; `1.57×` 6T `nt=2` GU DRAM in `bench_q4_0_batched`), and a dead-KV reclaim in `Engine::read()` before `widen_stage()` + bounded `end_read()` cache refill. Archived in `bench/results/archive/2026-12-03-phase3-q4-batched-deadkv/`:
+
+| Model & Depth | Phase 1 (`70331562`) | Step 3.2 Quiet A/B (`3b6eea4c`, `load 1.2–2.1`) | Step 3.3 Final A/B (`9d608a84`, `load 1.2–2.9`) | Step 3.3 3-Model Sweep (`9d608a84`, `load 3.3–7.9`* ) | Notes (`CPU ms/tok` / `KV` / `Needles`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **Gemma 4 26B** `1.9K` cold | `431.1 / 31.75` | **`437.4 / 38.85`** (`+22.4%` dec) | **`438.4 / 38.29`** (`+1.3%` vs `BATCHED=0`) | `427.2 / 29.52` | Quiet CPU `14.8–15.6 ms/tok`; `80/0 MiB` |
+| **Gemma 4 26B** `1.9K` warm | `12.5 / 34.81` | **`14.5 / 43.73`** (**`+25.6%`**) | **`13.5 / 44.63`** (**`+6.8%`** vs `41.79` `BATCHED=0`) | `9.9 / 33.53` | Quiet CPU `12.2–12.4 ms/tok`; `80/0 MiB` |
+| **Gemma 4 26B** `4K` (`4109`) | `603.4 / 32.13` | `—` | `—` | `598.8 / 29.71` | `160/0 MiB`, `3/3` needles |
+| **Gemma 4 26B** `16K` (`16401`) | `701.7 / 31.23` | **`750.7 / 36.06`** (`+15.5%` dec) | `—` | `718.9 / 26.74` | `400/0 MiB`, `3/3` needles |
+| **Gemma 4 26B `31K` (`30822`)** | `473.0 / 28.38` | `480.5 /` **`37.10`** (`CPU 14.4 ms/tok`) | **`653.5 / 33.83`** (`488` passes, `60.14 s`) | **`635.6`** `/ 25.51` (`61.31 s`) | **Dead-KV fix:** `+34.4%` `31K` prefill after `16K`; `640/0 MiB`, `3/3` |
+| **Gemma 4 26B** `31K` Turn-2 `4K` | `418.9 / 31.63` | `—` | `—` | **`569.3`** `/ 29.47` (**`+35.9%`** prefill) | KV shrank **`640 -> 160/0 MiB`**, hit `46.0%`, `3/3` |
+| **Clover 35B** `1.9K / 16K / 31K` | `869.3 / 34.79` *(31K)* | `865.4 / 38.76` *(31K, CPU `8.4`)* | `—` | `490.4/39.01` · `870.5/36.74` · **`864.4/36.96`** | `340/0 MiB`, `3/3` needles everywhere |
+| **Inkling 2 Mini** `1.9K / 16K / 31K` | `—` | `—` | `—` | `206.8/20.81` · `286.8/18.58` · `273.5/16.53` | `544/0 MiB`, `3/3` needles everywhere |
+
+*Host contention note (`Step 3.3 3-Model Sweep`):* `top -bn2` during that sweep showed ~`2.55` cores occupied continuously by IDE/compositor processes (`loadavg 3.31 -> 7.88 -> 6.37`), raising `CPU experts` across all runs while preserving the dead-KV prefill speedup; `ab_load_control.json` on `9d608a84…` confirmed full speed at `loadavg 1.22–2.93` (`44.63` warm, `653.5 / 33.83` at `31K`, completing `+8.2%` more drafted passes in `16.0 ms/out_tok` = `-7.9%` CPU time per forward pass).
+- **Phase 3 Gemma 4 Quality Gate (`--repeat 2`, 22 prompts):** **`21 / 22`** passed every attempt (`bench/results/archive/2026-12-03-phase3-q4-batched-deadkv/gemma4-quality-gate.json`; `needle_3facts` `2/2`, only known fail `tool_loop` `0/2`), and all C++/Python verification suites (`quant_selftest` `495,604` dots, `kv_policy_test` `46/46`, `bench_q4_0_batched` `0/21,060` diffs, `fattn_test`, `ink_flash_test`, `workers_test`, `822` Python setup tests) passed with `0` failures.
+
+### 3-Donor Sync (Waves 1–4) & `hy_v3` Verification (`2026-12-03`, Uncommitted Working Tree)
+
+Synchronized Waves 1–4 from `Niko1221/Strata` (`v0.2.24`), `VecSzn/PolyStrata` (`v0.2.20-poly.9`), `jesdga95/basalt` (`v0.6.2`), and Issue `#28` (`tencent/Hy-MT3-30B-A3B` / `hy_v3`) into `build-dev/strata-fourgbvram` (`sha256` `bc23833235c696a2…`) and `build-dev/strata` (`e57b53e77c5f1fcf…`) with **zero KV/weight precision reduction** (`Gemma 4` `FP16` KV, `Clover` `--kv q8_0`, `Inkling 2 Mini` `--kv fp8`). Archived in `bench/results/archive/2026-12-03-3donor-sync-hyv3/`:
+
+| Model & Depth (`powersave`, `0` KV ovf) | `v0.1.67` Frozen (`REGISTRY.json`) | Phase 3 (`9d608a84`, `load 3.3–7.9`) | **3-Donor Sync (`bc238332`, `load 4.15–6.20`)** | Notes (`KV VRAM/RAM`, Needles) |
+| --- | ---: | ---: | ---: | --- |
+| **Gemma 4 26B** `1.9K` cold / warm | `39.4` *(think)* / `35.2` | `427.2 / 29.52` · `9.9 / 33.53` | `432.9 / 28.76` · `13.6 / 33.35` | `80/0 MiB`, `hit 53.4% / 57.0%`, `0` ovf |
+| **Gemma 4 26B** `4K` / `16K` | `—` · `601.8 / 24.4` | `598.8 / 29.71` · `718.9 / 26.74` | `593.4 / 31.09` · **`727.6 / 28.83`** | `3/3` needles, `160/0` · `400/0 MiB` |
+| **Gemma 4 26B `31K`** / `Turn-2 4K` | `492.8 / 10.2` · `—` | `635.6 / 25.51` · `569.3 / 29.47` | **`632.0 / 26.36`** · **`580.6 / 30.71`** | `2.58×` decode vs `v0.1.67`, `KV 640 -> 160/0 MiB`, `3/3` |
+| **Clover 35B** `1.9K` cold / warm | `503.8 / 38.2` · `43.97` *(prom.)* | `490.4 / 39.01` · `37.37` | `492.4 / 35.25` · **`19.8 / 44.49`** | `44/0 MiB`, `cpu 8.3 ms/tok` warm |
+| **Clover 35B** `4K` / `16K` / `31K` | `—` · `883.2/36.8` · `872.3/32.8` | `690.2/38.19` · `870.5/36.74` · `864.4/36.96` | `687.7 / 39.66` · `869.8 / 36.53` · `865.3 / 35.09` | `3/3` needles, `86..340/0 MiB`, `0` ovf |
+| **Inkling 2 Mini** `1.9K` cold / warm | `215.0 / 25.65` · `24.49` *(prom.)* | `206.8 / 20.81` · `14.7 / 23.81` | **`230.5 / 21.72`** · **`13.7 / 24.64`** | Prefill **`+11.5%`** vs Phase 3, `96/0 MiB` |
+| **Inkling 2 Mini** `4K` / `16K` / `31K` | `255.0/21.1` *(prom.)* · `311.1/20.5` · `298.3/18.9` | `257.4/20.26` · `286.8/18.58` · `273.5/16.53` | **`292.7 / 20.82`** · **`327.0 / 19.30`** · **`309.7 / 17.33`** | Wave 2 CUDA kernels: **`+13.2%..+14.0%`** prefill, `3/3` needles |
+
+- **Opt-in `--stage-ring 0` vs `1` ABBA A/B (`stage_ring_ab.json`, 2 fresh runs/arm):**
+  - **Clover 35B:** `1.9K` prefill `501.8 -> 567.85 tok/s` (**`+13.2%`**, dec `35.09 -> 34.63`); `16K` prefill `853.6 -> 883.4 tok/s` (**`+3.5%`**, dec `38.22 -> 34.80` on shorter arm-tagged answers `319/357` vs `512` tok).
+  - **Inkling 2 Mini:** `1.9K` prefill `231.55 -> 253.30 tok/s` (**`+9.4%`**, dec `21.09 -> 21.05`); `16K` prefill `327.95 -> 341.90 tok/s` (**`+4.3%`**, dec `19.05 -> 18.97`). Default stays `--stage-ring 0`.
+- **`hy_v3` Synthetic Parity (`test_hy_v3_synth.py`) & 4-Arm `MIRROR_LENT`/`--stage-ring` Parity:** `fp16` and `--kv q8_0` GPU vs CPU `max_diff=0.000000e+00`, `7/7` identical greedy tokens `[246, 112, 271, 246, 121, 271, 101]`, `--check-batch 2` `4/4` on both, and identical output `246,112,271,246,121,271` across `MIRROR_LENT=0|1` × `--stage-ring 0|1` at `STRATA_GPU_EXPERTS=2`.
+- **22-Prompt Quality Gates (`--repeat 2`):** **Clover 35B `22 / 22`** (`clover-quality-gate.json`) and **Inkling 2 Mini `22 / 22`** (`inkling-quality-gate.json`, `tool_loop 2/2`, `needle_3facts 2/2`); Unit/Setup/Serve checks: GPU unit tests (`inkling2_test` `637/637`, `ink_flash`, `iq3_lanes`, `iq_slot_lanes`), parser/tokenizer (`142 OK`), server/models/slots/responses (`476 OK, skipped=1`), setup (`827 OK, skipped=1`).
+
+## Post-v0.1.67 Recovery & Split-I/O Optimization (2026-12-02, Uncommitted Working Tree)
+
+Measured on the same 4 GB Linux reference laptop (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, 30.7 GiB usable RAM, Ubuntu 26.04, CUDA 13.3, current `powersave` / `balance_performance` governor) on locally built `build-dev/strata` and `build-dev/strata-fourgbvram` against the frozen `v0.1.67` binary `engine-fourgbvram/strata-fourgbvram` (`c35a23c3aa37a712…`), archived in `bench/results/archive/2026-12-02-post-v0167-recovery/`:
+
+- **AVX2 `Q2_0` bit-plane kernel + barrierless pool (`STRATA_Q2_BITPLANE=1`, `STRATA_POOL_DEP=1`):** Default-enabled bit-plane `Q2_0` rows (`2.40×–2.67×` single-thread kernel speedup), vectorized `act_quant_q8_1_avx2` packing, and barrierless `mode 7` `dep_task` for `q2_native_kernels` (`0`-ULP CPU parity).
+- **Stage 2 global `STRATA_UNBUFFERED_LOAD=1` (`O_DIRECT` everywhere) on `Qwen3.8-Flash-Next Q2_0` — `not reproduced on real RU+HTML generation (reverted)`:** Although 128-token `prompt.txt` runs measured `200.1 tok/s` prefill / `12.5 tok/s` decode (`n = 3`), disabling the OS page cache during decode on real Russian/Three.js generation (`strata-qwen38-q2_0.log` Run `#24`) dropped page-cache hits to `0.0%`, amplified NVMe reads **4.9×** (`42.8 → 208.3 MB/tok`), and crashed decode to **`5.4 tok/s`** (`1,342` tokens). Global `O_DIRECT` was removed from `strata-qwen38-q2_0.json` and replaced beside it with **split I/O**:
+  - **Split I/O (`Qwen3.8-Flash-Next Q2_0`):** Linux `O_DIRECT` startup fill + 6-thread page touch (`~55 s → 29.3 s` cold load, `189/189` lend-region slots kept in pinned RAM) + batched `O_DIRECT` prefill (`pdirect_`, `8` threads, `kRing=32`, `batch=8`) + buffered `STRATA_IO_PREFETCH=1` decode (`data/expert-profile.bin`). Controlled ablations also kept `STRATA_RAM_ADAPT=0` (`-6.3%` to `-17.5%`), `default_cold_mode() = 4` (`3` collapsed under `read_direct`), `SuffixDrafter` `min_match = 3`, and `lm_prepare` `min_s = 2 * m.T` (`37.3` vs `32.8` on short prompts).
+- **Cross-model `strata-fourgbvram` (`--kv-policy hybrid` in daily configs + fixes):**
+  - **Basalt `#593` `bells()` on `Qwen35` (`Clover`) & `Gemma4` (`Gemma 4`) — `not adopted (reverted)`:** Enabling `bells()` disabled `vram_ahead()` and bypassed `AdaptivePcieSplit`, dropping VRAM hits by `10–24 pp` (`76.5% → 66.4%` on Clover, `58.3% → 40.4%` on Gemma 4) and costing `3–5 tok/s` (`fourgb_bell_parity.json`, `fourgb_opt_speed.json`).
+  - **Opt-in CPU thread pinning (`STRATA_CPU_AFFINITY=1`, default OFF):** Pinning workers `1..5` while leaving calling thread `0` unpinned caused core collisions on 6C/12T Ryzen (`35.6 → 40.1–41.5 tok/s` on Clover when off); affinity pinning is now opt-in.
+  - **Reusable `upload_as(kGuessMat)` pool & buffers (`Inkling 2 Mini`):** Cold load shortened **`16.4 s → 9.2–9.6 s`** (`1.78×`), with `--kv-policy hybrid` lifting `15.3K`-token `needle_3facts` decode from **`11.4 → 18.7 tok/s` (`+64%`)**.
+  - **Parser & frontend fixes (`serve/`):** Restored native GGUF templates on Clover/Gemma 4 (removing foreign `xhigh` injection), kept tags literal inside `assistant.reasoning_content`, and fixed `InklingOutputParser.state` / `.buf` aliasing (`serve/frontend.py`) so post-thinking content tokens never trigger `reasoning_budget_tokens` mid-answer.
+  - **KV safety & cleanup (`src/fourgbvram/engine.cpp`, `src/core/verify.cpp`, `src/kernels/cuda/kv_stream.cu`):** Reclaimed `stage_lent_` + synchronized rollback in `Engine::cover()` under `hybrid_kv`, and sub-chunked `qsa_kv_resolve` past `4,096` tokens (`0` KV overflow).
+
+| Model & Config | Workload | Runs | Load | Prompt Read | **Answer Write** | Notes / Verification |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **Qwen3.8-Flash-Next Q2_0** (Stage 2 `STRATA_UNBUFFERED_LOAD=1`, **reverted**) | `bench/speed/prompt.txt` (1,946 tok) | 3 | 31.0–31.1 s | 200.1 tok/s | 12.5 tok/s *(reverted)* | **Not reproduced on RU+HTML:** real generation fell to **`5.4 tok/s`** (`208.3 MB/tok`, `0%` page cache) |
+| **Qwen3.8-Flash-Next Q2_0** (`build-dev/strata`, split I/O: `O_DIRECT` startup+prefill, `STRATA_IO_PREFETCH=1` decode, `data/expert-profile.bin`) | `bench/speed/prompt.txt` (1,946 tok) | 1+1 | **29.3 s** | **192.5 tok/s** | 10.1 / **12.5** tok/s (`p1` / `p2`) | Prefill `+51%` vs `127.2` buffered (`144,940 → 21,185` faults); `189/189` lend slots |
+| | `bench/prompts/ru_html_room.txt` (875 tok) | 1 | 29.7 s | **119.7 tok/s** | **8.16 tok/s** (`1,007` tok) | Beat `IO_PREFETCH=0` (`6.95`) & `RAM_ADAPT` (`7.64`); `2.17×` vs `55.1` prefill |
+| | `needle_3facts` (13,764 tok, 32K ctx) | 1 | 29.5 s | **225.5 tok/s** | **7.47 tok/s** (`128` tok) | **+83%** vs `123.2` buffered; `-90.7%` faults; **`3/3` needles**, **`0` KV overflow** |
+| **Clover-35B-A3B APEX-I-NANOPLUS** (`build-dev/strata-fourgbvram`, `--kv q8_0 --kv-policy hybrid --tail-skip 6 --no-graphs`) | `bench/speed/prompt.txt` (1,904 tok) | 3 | 5.5–5.7 s | **498.1 tok/s** | **40.3 tok/s** (`40.1–41.5`) | Affinity OFF arm (`clover_th6_noaff`) on `powersave` governor |
+| | `bench/prompts/ru_html_room.txt` (833 tok) | 1 | 6.0 s | 458.4 tok/s | **38.13 tok/s** (`11,848` tok) | `finish: "stop"`, `tok_1500_11848: 38.27`, `KV 170/0 MiB`, `0` overflow |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** (`build-dev/strata-fourgbvram`, `--draft-model` MTP-Q8_0, `--kv-policy hybrid`) | `bench/prompts/ru_html_room.txt` (848 tok) | 1 | 9.3 s | 363.2 tok/s | **30.80 tok/s** (`8,959` tok) | `finish: "stop"`, `tok_1500_8959: 31.61`, `KV 240/0 MiB`, Firefox **`html-gate PASS`** (`1280×714`) |
+| **Inkling 2 Mini UD-Q3_K_XL** (`build-dev/strata-fourgbvram`, `--attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8 --kv-policy hybrid`) | `bench/speed/prompt.txt` (1,981 tok) | 1+1 | **9.2 s** | 207.4 tok/s | 23.26 / **24.98** tok/s (`p1` / `p2`) | Reusable `upload_as` pool cut load `16.4 → 9.2 s` (`1.78×`) |
+| | `needle_3facts` (15,323 tok, 32K ctx) | 1 | 9.6 s | **284.4 tok/s** | **18.71 tok/s** (`128` tok) | **+64%** vs `--kv-policy host` (`11.41 tok/s`); `KV 288/0 MiB`, **`3/3` needles** |
+
 ## 4gbVramStrata v0.1.67 (2026-12-01): Basalt 5-Candidate Optimizations & Opt-in `--kv k8v5`
 
 Measured on the same 4 GB Linux reference laptop (RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U, 30 GB usable RAM, Ubuntu 26.04, CUDA 13.3) with `--kv-policy hybrid --conversation-cache-mib 0`, shared `expert-profile.txt` copied per arm, interleaved `BEFORE ↔ AFTER` (`n = 2` rounds) across `BEFORE` (`ade1096ad7458b9f…`) and `AFTER` (`a61c5d8078aa9761…`, followed by final commit `c29cfc154` / `51d79d1461b66efa…` making `STRATA_SPILL_WIN_READ` opt-in `default 0`):

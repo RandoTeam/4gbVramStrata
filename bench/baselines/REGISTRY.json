@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "hardware_reference": {
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU (4096 MiB, sm_86)",
+    "cpu": "AMD Ryzen 5 5500U (6 cores, 12 threads)",
+    "ram_gib": 30.7,
+    "os": "Ubuntu 26.04",
+    "cuda": "13.3"
+  },
+  "baselines": {
+    "v0.1.66": {
+      "version": "v0.1.66",
+      "git_commit": "2e7adcee8",
+      "date": "2026-11-23",
+      "source": "docs/BENCH-4GB.md#L202-L212",
+      "engine_fourgbvram_sha256": "45a9f28d13f90494",
+      "models": {
+        "clover": {
+          "config_flags": "--max-context 32768 --kv q8_0 --tail-skip 6 --no-graphs",
+          "prompt_txt_tokens": 1904,
+          "prompt_txt_read_tok_s": 541.8,
+          "prompt_txt_decode_tok_s": 39.2,
+          "prompt_txt_range_tok_s": "36.4-40.4",
+          "quality_gate": "22/22"
+        },
+        "gemma4": {
+          "config_flags": "--max-context 32768 --draft-model mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
+          "prompt_txt_tokens": 1921,
+          "prompt_txt_read_tok_s": 470.6,
+          "prompt_txt_decode_tok_s": 31.25,
+          "prompt_txt_range_tok_s": "30.0-31.9",
+          "quality_gate": "21/22"
+        },
+        "inkling_q4": {
+          "config_flags": "--max-context 32768 --attn-requant q5_0 --loop-bf16 --tail-skip 4 --kv fp8",
+          "prompt_txt_tokens": 1981,
+          "prompt_txt_read_tok_s": 214.2,
+          "prompt_txt_decode_tok_s": 24.05,
+          "prompt_txt_range_tok_s": "23.0-25.5"
+        }
+      }
+    },
+    "v0.1.67": {
+      "version": "v0.1.67",
+      "git_commit": "63028f5dd",
+      "release_commit": "3f66b1a16",
+      "date": "2026-12-01",
+      "source": "docs/BENCH-4GB.md#L135-L201 & bench/quality/results/*-v0167.json",
+      "engine_fourgbvram_path": "engine-fourgbvram/strata-fourgbvram",
+      "engine_fourgbvram_sha256": "c35a23c3aa37a7124123590ebdc9c1e2ac383aef267a0492dea162ec37162d53",
+      "models": {
+        "clover": {
+          "source_note": "2026-11-30 kv-policy benchmark (e1f1a157...) + 2026-11-27 prompt.txt (fd7ca329...)",
+          "config_flags": "--max-context 32768 --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
+          "host_chat_1904": {"read_tok_s": 497.6, "decode_tok_s": 36.8, "kv_mib": "44/0"},
+          "hybrid_chat_1904": {"read_tok_s": 503.8, "decode_tok_s": 38.2, "kv_mib": "44/0"},
+          "hybrid_mid_16k": {"read_tok_s": 883.2, "decode_tok_s": 36.8, "kv_mib": "214/0", "needles": "3/3"},
+          "hybrid_end_31k": {"read_tok_s": 872.3, "decode_tok_s": 32.8, "kv_mib": "340/0", "needles": "3/3"},
+          "host_end_31k": {"read_tok_s": 623.0, "decode_tok_s": 9.6, "kv_mib": "44/296", "needles": "3/3"},
+          "quality_gate": "22/22"
+        },
+        "gemma4": {
+          "config_flags": "--max-context 32768 --draft-model mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
+          "hybrid_chat_1918_warm": {"read_tok_s": 456.8, "decode_tok_s": 35.2},
+          "hybrid_chat_1921_thinking": {"read_tok_s": 424.6, "decode_tok_s": 39.4},
+          "hybrid_followup_t2": {"read_tok_s": 66.5, "decode_tok_s": 37.8},
+          "hybrid_mid_16k": {"read_tok_s": 601.8, "decode_tok_s": 24.4, "kv_mib": "400/0", "needles": "3/3"},
+          "hybrid_end_31k": {"read_tok_s": 492.8, "decode_tok_s": 10.2, "kv_mib": "416/224", "needles": "3/3"},
+          "k8v5_end_31k": {"read_tok_s": 242.5, "decode_tok_s": 15.9, "kv_mib": "290/0", "needles": "3/3"},
+          "quality_gate": "21/22",
+          "quality_file": "bench/quality/results/gemma4-v0167.json"
+        },
+        "inkling": {
+          "config_flags": "--max-context 32768 --attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8 --kv-policy hybrid",
+          "hybrid_chat_1981": {"read_tok_s": 215.0, "decode_tok_s": 25.65},
+          "hybrid_followup_t2": {"read_tok_s": 34.3, "decode_tok_s": 26.2},
+          "hybrid_mid_16k": {"read_tok_s": 311.1, "decode_tok_s": 20.5, "kv_mib": "352/0", "needles": "3/3"},
+          "hybrid_end_31k": {"read_tok_s": 298.3, "decode_tok_s": 18.9, "kv_mib": "544/0", "needles": "3/3"},
+          "host_end_31k_2026_11_30": {"read_tok_s": 274.1, "decode_tok_s": 5.6, "kv_mib": "96/448", "needles": "3/3"},
+          "quality_gate": "21/22",
+          "quality_file": "bench/quality/results/inkling-v0167.json"
+        },
+        "qwen38_q2_0_pre_stage2_buffered": {
+          "source_note": "strata-qwen38-q2_0.log Run #5 (01:42:19) and Run #11 (15:02:13), buffered page cache, --resident-budget-gib 19 --max-context 32768 --kv q4_0 --lookup-max-t 4",
+          "run5_ru_long_839tok": {
+            "prompt_tokens": 839,
+            "prompt_read_tok_s": 80.2,
+            "generated": 13917,
+            "decode_tok_s": 9.6,
+            "ram_budget_gib": 17.17,
+            "free_vram_mib": 49,
+            "gpu_hit_pct": 1.9,
+            "os_read_mb": 596207.6,
+            "expert_read_mb": 3813983.5,
+            "os_read_mb_per_tok": 42.84,
+            "page_cache_hit_pct": 84.4
+          },
+          "run11_prompt_txt_1946": {"read_tok_s": 125.8, "decode_tok_s": 10.4, "generated": 128, "drafts": "26/39"},
+          "run12_old_baseline_prompt_txt_1946": {"read_tok_s": 150.0, "decode_tok_s": 10.6, "generated": 128, "drafts": "2/8"},
+          "run11_short_spsc_512": {"read_tok_s": 26.4, "decode_tok_s": 11.6, "generated": 512, "drafts": "56/68"},
+          "run11_needle_17552": {"read_tok_s": 113.7, "decode_tok_s": 9.4, "generated": 258, "drafts": "78/96"}
+        }
+      }
+    }
+  }
+}

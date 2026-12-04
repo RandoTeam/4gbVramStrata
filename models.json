@@ -1,0 +1,16 @@
+{
+  "qwen4-35b-a3b-q3": {
+    "display_name": "Qwen4-35B-A3B UD-Q3_K_XL (q4_lite)",
+    "backend": "qwen4exp",
+    "params_total": "35B",
+    "params_active": "3B",
+    "quantization": "UD-Q3_K_XL",
+    "context": 32768,
+    "mtp": false,
+    "ram_gb": 30.9,
+    "vram_gb": {
+      "least": 2.4,
+      "all": 3.5
+    }
+  }
+}

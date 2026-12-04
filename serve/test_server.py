@@ -5403,6 +5403,23 @@ class SilentEngine(unittest.TestCase):
         self.assertTrue(engine_frozen((10.0, 100), (10.2, 100)))
         self.assertFalse(engine_frozen((10.0, 100), (13.0, 100)))
         self.assertFalse(engine_frozen((10.0, 100), (10.0, 100 + (8 << 20))))
+        self.assertTrue(engine_frozen((10.0, 100, 50), (10.1, 100, 100)))
+        self.assertFalse(engine_frozen((10.0, 100, 50), (10.1, 100, 500)))
+
+    def test_hard_page_faults_and_activity_hard_fault_exempt(self):
+        from serve import server
+        engine = self.bare(300.0)
+        faults = iter([100, 1000, 2000, 3000])
+        engine._activity = lambda: (12.0, 4096, next(faults))
+        self.later(engine, 2.5, "T 7", "DONE 1 1 1 1 length")
+        with mock.patch.object(server, "ENGINE_STALL_S", 1.0):
+            self.assertEqual(list(engine.generate([1], 10, {}, threading.Event())), [7])
+        engine.proc.kill.assert_not_called()
+
+        with mock.patch.object(sys, "platform", "linux"):
+            stat_line = f"{os.getpid()} (python3) S 1 1 1 0 -1 0 99 0 4321 0 0 0 0 20 0 1 0 1 0 0\n"
+            with mock.patch("builtins.open", mock.mock_open(read_data=stat_line)):
+                self.assertEqual(engine._hard_page_faults(os.getpid(), None), 4321)
 
     def test_zero_waits_as_before(self):
         engine = self.bare(0)

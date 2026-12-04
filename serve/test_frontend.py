@@ -301,6 +301,18 @@ class QuotedToolCallCloser(unittest.TestCase):
         ids, _ = self.encode("assistant", text)
         self.assertEqual(ids, self.tok.encode(text, parse_special=True))
 
+    def test_assistant_reasoning_content_tags_stay_literal(self):
+        from serve.frontend import mark_think_literals, unmark_think_literals
+        msgs = [{"role": "assistant", "content": "<tool_call>a</tool_call>",
+                 "reasoning_content": "plan <tool_call>b</tool_call>"}]
+        marked, _, changed = mark_think_literals(msgs, None, self.tags)
+        self.assertTrue(changed)
+        self.assertIn("<tool_call>a</tool_call>", marked[0]["content"])
+        self.assertNotIn("<tool_call>", marked[0]["reasoning_content"])
+        plain_text, spans = unmark_think_literals(marked[0]["reasoning_content"], self.tags)
+        self.assertEqual(plain_text, "plan <tool_call>b</tool_call>")
+        self.assertEqual(len(spans), 2)
+
 
 class FencedJsonCallInWrapper(unittest.TestCase):
     """#2037: with recovery on, a declared tool's JSON call in a Markdown fence inside <tool_call> is the call."""

@@ -1,0 +1,2051 @@
+{
+  "timestamp": "2026-12-03T01:30:58+0300",
+  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "token_counts": {
+    "4k": 4103,
+    "31k": 30801
+  },
+  "runs": {
+    "gemma4_4k_dec64": {
+      "name": "gemma4_4k_dec64",
+      "wall_s": 24.581,
+      "hw_pre": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 41,
+        "ram_available_mib": 26061
+      },
+      "generated_count": 36,
+      "needles_found": [
+        "ZUBROVKA-7741",
+        "07:40",
+        "SP-88213-K"
+      ],
+      "decoded_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K<turn|>",
+      "stderr_info": {
+        "vram_dump": {
+          "main_dense_mib": 1322.8,
+          "draft_dense_mib": 297.3,
+          "dense_total_mib": 1620.1,
+          "scratch_few_mib": 26.1,
+          "prompt_map_mib": 624.0,
+          "prompt_mapped_mib": 624.0,
+          "two_scratch": 1,
+          "prompt_lends": 1,
+          "work_map_mib": 0.0,
+          "stage_narrow_mib": 128.0,
+          "stage_wide_mib": 408.4,
+          "stage_bytes_mib": 128.0,
+          "kv_vram_mib": 80.0,
+          "kv_host_mib": 0.0,
+          "arena_initial_mib": 492.0,
+          "exp_at_mib": 488.2,
+          "cached_experts": 153,
+          "total_experts": 3840,
+          "free_mib": 230.3,
+          "total_mib": 3821.9
+        },
+        "load": {
+          "load_s": 9.7,
+          "cached_experts": 153,
+          "total_experts": 3840,
+          "cached_gib": 0.5,
+          "cpu_threads": 6
+        },
+        "kv_promotions": [],
+        "expert_resizes": [],
+        "cli_stats": {
+          "prompt_tokens": 4103,
+          "prompt_tok_s": 591.1,
+          "generated_tokens": 36,
+          "decode_tok_s": 24.56,
+          "finish": "stop",
+          "experts_vram_pct": 49.0,
+          "cpu_experts_ms_per_tok": 0.2,
+          "router_wait_ms_per_tok": 1.4,
+          "swapped_experts": 506,
+          "ahead_sent": 1088,
+          "ahead_used": 2671,
+          "tail_left_out": 0,
+          "guessed_right": 24,
+          "guessed_total": 27,
+          "raw_line": "prompt 4103 tokens 591.1 tok/s, generated 36 tokens 24.56 tok/s (stop); experts from VRAM 49.0%, CPU experts 0.2 ms/token, router wait 1.4 ms/token, 506 experts swapped into VRAM, 1088 experts uploaded ahead for 2671 uses, 0 left out, 24 of 27 guessed tokens right"
+        },
+        "notable_lines": [
+          "strata-fourgbvram: --kv-policy hybrid: KV prefers VRAM while expert cache >= 123 MiB (auto); overflow falls back to RAM",
+          "strata-fourgbvram: STRATA_VRAM_DUMP: main_dense_mib=1322.8 draft_dense_mib=297.3 dense_total_mib=1620.1 scratch_few_mib=26.1 prompt_map_mib=624.0 prompt_mapped_mib=624.0 two_scratch=1 prompt_lends=1 work_map_mib=0.0 stage_narrow_mib=128.0 stage_wide_mib=408.4 stage_bytes_mib=128.0 kv_vram_mib=80.0 kv_host_mib=0.0 arena_initial_mib=492.0 exp_at_mib=488.2 cached_experts=153 total_experts=3840 free_mib=230.3 total_mib=3821.9"
+        ],
+        "vram_dump_raw": "strata-fourgbvram: STRATA_VRAM_DUMP: main_dense_mib=1322.8 draft_dense_mib=297.3 dense_total_mib=1620.1 scratch_few_mib=26.1 prompt_map_mib=624.0 prompt_mapped_mib=624.0 two_scratch=1 prompt_lends=1 work_map_mib=0.0 stage_narrow_mib=128.0 stage_wide_mib=408.4 stage_bytes_mib=128.0 kv_vram_mib=80.0 kv_host_mib=0.0 arena_initial_mib=492.0 exp_at_mib=488.2 cached_experts=153 total_experts=3840 free_mib=230.3 total_mib=3821.9"
+      },
+      "nsys": {
+        "kernel_count": 54,
+        "kernel_total_ms": 5183.602,
+        "mem_total_ms": 4595.021,
+        "api_total_ms": 13023.87,
+        "top_kernels": [
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)1>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 2097.341,
+            "pct": 40.5,
+            "instances": 979,
+            "avg_us": 2142.33,
+            "med_us": 1077.53
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 898.914,
+            "pct": 17.3,
+            "instances": 399,
+            "avg_us": 2252.92,
+            "med_us": 1281.31
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::rms_norm_kernel(const float *, const float *, float *, int, float, int)",
+            "total_ms": 269.684,
+            "pct": 5.2,
+            "instances": 4590,
+            "avg_us": 58.75,
+            "med_us": 5.06
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::head_norm_rope_kernel<(bool)0>(const float *, int, const float *, float *, int, int, int, float, const float *, long long, float, const int *, int, const long long *, int, strata::fourgbvram::RopeYarn)",
+            "total_ms": 150.601,
+            "pct": 2.9,
+            "instances": 1646,
+            "avg_us": 91.49,
+            "med_us": 4.35
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_softmax_block_kernel(float *, __half *, int, long long, long long, int, int, int, int, long long, float *, float *, float *, bool, strata::fourgbvram::AttnBias, int)",
+            "total_ms": 139.657,
+            "pct": 2.7,
+            "instances": 460,
+            "avg_us": 303.6,
+            "med_us": 267.17
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)1, strata::kernels::MmvqSlots>(T3, int, int)",
+            "total_ms": 114.517,
+            "pct": 2.2,
+            "instances": 687,
+            "avg_us": 166.69,
+            "med_us": 153.25
+          },
+          {
+            "name": "strata::kernels::<unnamed>::i8m_quantize4_kernel(const float *, const int *, long long, int, long long, unsigned int *, float *, float *)",
+            "total_ms": 110.02,
+            "pct": 2.1,
+            "instances": 1172,
+            "avg_us": 93.87,
+            "med_us": 88.13
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_nn_align2>(T1::Params)",
+            "total_ms": 105.412,
+            "pct": 2.0,
+            "instances": 300,
+            "avg_us": 351.37,
+            "med_us": 358.08
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_multi_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)4, (int)4, (int)2, (bool)0, (bool)0>(const T1::Block *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int, const T1::Block *, float *, int)",
+            "total_ms": 94.629,
+            "pct": 1.8,
+            "instances": 1030,
+            "avg_us": 91.87,
+            "med_us": 50.14
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::axpy_kernel(const float *, float, float *, int, bool)",
+            "total_ms": 94.347,
+            "pct": 1.8,
+            "instances": 2778,
+            "avg_us": 33.96,
+            "med_us": 1.86
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_multi_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)3, (int)4, (int)2, (bool)0, (bool)0>(const T1::Block *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int, const T1::Block *, float *, int)",
+            "total_ms": 92.313,
+            "pct": 1.8,
+            "instances": 1236,
+            "avg_us": 74.69,
+            "med_us": 41.15
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_256x64_ldg8_stages_32x1_tn",
+            "total_ms": 92.151,
+            "pct": 1.8,
+            "instances": 200,
+            "avg_us": 460.76,
+            "med_us": 505.81
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)2, strata::kernels::MmvqSlots>(T3, int, int)",
+            "total_ms": 83.746,
+            "pct": 1.6,
+            "instances": 687,
+            "avg_us": 121.9,
+            "med_us": 113.31
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::moe_sum_kernel(const float *, const float *, float *, int, int)",
+            "total_ms": 75.383,
+            "pct": 1.5,
+            "instances": 120,
+            "avg_us": 628.19,
+            "med_us": 627.97
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::gemm_tile_kernel<(int)32, (int)64, (int)4, (int)4>(const float *, const float *, float *, int, int, int)",
+            "total_ms": 68.127,
+            "pct": 1.3,
+            "instances": 120,
+            "avg_us": 567.72,
+            "med_us": 554.72
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_scale_kernel(float *, const float *, int, bool)",
+            "total_ms": 51.052,
+            "pct": 1.0,
+            "instances": 460,
+            "avg_us": 110.98,
+            "med_us": 129.28
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::geglu_rows_kernel(const float *, float *, int, strata::fourgbvram::ExpertScales)",
+            "total_ms": 48.368,
+            "pct": 0.9,
+            "instances": 938,
+            "avg_us": 51.56,
+            "med_us": 2.82
+          },
+          {
+            "name": "strata::kernels::<unnamed>::native_quantize_q8_1_kernel(const float *, strata::kernels::<unnamed>::Q81Block *, int)",
+            "total_ms": 48.127,
+            "pct": 0.9,
+            "instances": 3965,
+            "avg_us": 12.14,
+            "med_us": 2.24
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_tn_align1>(T1::Params)",
+            "total_ms": 47.923,
+            "pct": 0.9,
+            "instances": 150,
+            "avg_us": 319.49,
+            "med_us": 162.16
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_ungroup_kernel(const float *, float *, int, int, int, int, const float *, const float *, float *)",
+            "total_ms": 39.395,
+            "pct": 0.8,
+            "instances": 280,
+            "avg_us": 140.7,
+            "med_us": 140.61
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_small_mmvq_kernel<strata::kernels::<unnamed>::Q40Block, (int)4, (bool)1>(const T1 *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int)",
+            "total_ms": 37.856,
+            "pct": 0.7,
+            "instances": 48,
+            "avg_us": 788.67,
+            "med_us": 1294.51
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::attn_score_kernel<(bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, float, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+            "total_ms": 37.775,
+            "pct": 0.7,
+            "instances": 412,
+            "avg_us": 91.69,
+            "med_us": 92.1
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_group_kernel(const float *, __half *, int, int, int, int)",
+            "total_ms": 36.174,
+            "pct": 0.7,
+            "instances": 280,
+            "avg_us": 129.19,
+            "med_us": 129.18
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_128x128_ldg8_stages_32x1_tn",
+            "total_ms": 36.055,
+            "pct": 0.7,
+            "instances": 50,
+            "avg_us": 721.09,
+            "med_us": 840.72
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::attn_value_kernel<(bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+            "total_ms": 35.182,
+            "pct": 0.7,
+            "instances": 412,
+            "avg_us": 85.39,
+            "med_us": 89.6
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_small_mmvq_kernel<strata::kernels::<unnamed>::Q80Block, (int)8, (bool)0>(const T1 *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int)",
+            "total_ms": 31.116,
+            "pct": 0.6,
+            "instances": 638,
+            "avg_us": 48.77,
+            "med_us": 51.34
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::gemv_rows_kernel<float>(const T1 *, const T1 *, const float *, float *, float *, int, int, int, int)",
+            "total_ms": 27.121,
+            "pct": 0.5,
+            "instances": 708,
+            "avg_us": 38.31,
+            "med_us": 37.31
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::attn_score_reg_kernel<(int)4, (int)4, (bool)0>(const float *, const __half *, float *, int, int, int, long long, int, int, float, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+            "total_ms": 25.685,
+            "pct": 0.5,
+            "instances": 94,
+            "avg_us": 273.24,
+            "med_us": 300.74
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_nn_align1>(T1::Params)",
+            "total_ms": 22.52,
+            "pct": 0.4,
+            "instances": 125,
+            "avg_us": 180.16,
+            "med_us": 152.7
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_64x128_sliced1x2_ldg8_tn",
+            "total_ms": 19.641,
+            "pct": 0.4,
+            "instances": 60,
+            "avg_us": 327.35,
+            "med_us": 324.38
+          }
+        ],
+        "mem_ops": [
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "total_ms": 4075.843,
+            "pct": 88.7,
+            "count": 11290,
+            "avg_us": 361.01
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "total_ms": 491.922,
+            "pct": 10.7,
+            "count": 674,
+            "avg_us": 729.86
+          },
+          {
+            "operation": "[CUDA memset]",
+            "total_ms": 25.577,
+            "pct": 0.6,
+            "count": 549,
+            "avg_us": 46.59
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "total_ms": 1.677,
+            "pct": 0.0,
+            "count": 40,
+            "avg_us": 41.94
+          }
+        ],
+        "top_api": [
+          {
+            "name": "cudaEventSynchronize",
+            "total_ms": 5680.774,
+            "pct": 43.6,
+            "calls": 0,
+            "avg_us": 10144.24
+          },
+          {
+            "name": "cudaHostRegister",
+            "total_ms": 2744.905,
+            "pct": 21.1,
+            "calls": 0,
+            "avg_us": 58402.23
+          },
+          {
+            "name": "cudaMemcpyAsync",
+            "total_ms": 2589.802,
+            "pct": 19.9,
+            "calls": 0,
+            "avg_us": 215.73
+          },
+          {
+            "name": "cudaHostUnregister",
+            "total_ms": 365.148,
+            "pct": 2.8,
+            "calls": 0,
+            "avg_us": 7769.1
+          },
+          {
+            "name": "cudaMallocHost",
+            "total_ms": 337.289,
+            "pct": 2.6,
+            "calls": 0,
+            "avg_us": 17752.07
+          },
+          {
+            "name": "cudaStreamSynchronize",
+            "total_ms": 209.269,
+            "pct": 1.6,
+            "calls": 0,
+            "avg_us": 1773.47
+          },
+          {
+            "name": "cuLibraryLoadData",
+            "total_ms": 187.633,
+            "pct": 1.4,
+            "calls": 0,
+            "avg_us": 20848.11
+          },
+          {
+            "name": "cudaLaunchKernel",
+            "total_ms": 184.775,
+            "pct": 1.4,
+            "calls": 0,
+            "avg_us": 9.93
+          },
+          {
+            "name": "cudaStreamCreateWithFlags",
+            "total_ms": 156.755,
+            "pct": 1.2,
+            "calls": 0,
+            "avg_us": 39188.87
+          },
+          {
+            "name": "cudaFreeHost",
+            "total_ms": 154.487,
+            "pct": 1.2,
+            "calls": 0,
+            "avg_us": 8130.91
+          },
+          {
+            "name": "cuKernelGetFunction",
+            "total_ms": 105.859,
+            "pct": 0.8,
+            "calls": 0,
+            "avg_us": 173.25
+          },
+          {
+            "name": "cudaGraphLaunch",
+            "total_ms": 53.482,
+            "pct": 0.4,
+            "calls": 0,
+            "avg_us": 49.47
+          },
+          {
+            "name": "cuMemUnmap",
+            "total_ms": 49.17,
+            "pct": 0.4,
+            "calls": 0,
+            "avg_us": 1092.67
+          },
+          {
+            "name": "cuMemCreate",
+            "total_ms": 44.76,
+            "pct": 0.3,
+            "calls": 0,
+            "avg_us": 994.67
+          },
+          {
+            "name": "cudaGraphInstantiateWithFlags",
+            "total_ms": 43.842,
+            "pct": 0.3,
+            "calls": 0,
+            "avg_us": 161.78
+          },
+          {
+            "name": "cudaEventRecord",
+            "total_ms": 27.397,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 8.23
+          },
+          {
+            "name": "cudaEventQuery",
+            "total_ms": 12.261,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 7.03
+          },
+          {
+            "name": "cudaStreamWaitEvent",
+            "total_ms": 12.079,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 10.6
+          },
+          {
+            "name": "cudaStreamBeginCapture",
+            "total_ms": 11.587,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 42.76
+          },
+          {
+            "name": "cuMemSetAccess",
+            "total_ms": 9.058,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 201.28
+          }
+        ]
+      }
+    },
+    "gemma4_31k_pf1": {
+      "name": "gemma4_31k_pf1",
+      "wall_s": 84.274,
+      "hw_pre": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 42,
+        "ram_available_mib": 26232
+      },
+      "generated_count": 1,
+      "needles_found": [],
+      "decoded_preview": "1",
+      "stderr_info": {
+        "vram_dump": null,
+        "load": {
+          "load_s": 7.4,
+          "cached_experts": 153,
+          "total_experts": 3840,
+          "cached_gib": 0.5,
+          "cpu_threads": 6
+        },
+        "kv_promotions": [
+          {
+            "promoted_mib": 32,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0,
+            "ms": 30.9
+          }
+        ],
+        "expert_resizes": [],
+        "cli_stats": {
+          "prompt_tokens": 30801,
+          "prompt_tok_s": 453.3,
+          "generated_tokens": 1,
+          "decode_tok_s": 0.0,
+          "finish": "length",
+          "experts_vram_pct": 22.9,
+          "cpu_experts_ms_per_tok": 0.0,
+          "router_wait_ms_per_tok": 1.9,
+          "swapped_experts": 0,
+          "ahead_sent": 71,
+          "ahead_used": 55,
+          "tail_left_out": 0,
+          "guessed_right": 0,
+          "guessed_total": 0,
+          "raw_line": "prompt 30801 tokens 453.3 tok/s, generated 1 tokens 0.00 tok/s (length); experts from VRAM 22.9%, CPU experts 0.0 ms/token, router wait 1.9 ms/token, 0 experts swapped into VRAM, 71 experts uploaded ahead for 55 uses, 0 left out, 0 of 0 guessed tokens right"
+        },
+        "notable_lines": [
+          "strata-fourgbvram: --kv-policy hybrid: KV prefers VRAM while expert cache >= 123 MiB (auto); overflow falls back to RAM",
+          "strata-fourgbvram: --kv-policy hybrid: promoted 32 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 30.9 ms"
+        ]
+      },
+      "nsys": {
+        "kernel_count": 55,
+        "kernel_total_ms": 64494.749,
+        "mem_total_ms": 23697.451,
+        "api_total_ms": 69413.325,
+        "top_kernels": [
+          {
+            "name": "strata::fourgbvram::gather_pieces_kernel(const strata::fourgbvram::GatherPiece *, int)",
+            "total_ms": 22343.061,
+            "pct": 34.6,
+            "instances": 1482,
+            "avg_us": 15076.29,
+            "med_us": 16501.71
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)1>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 15273.145,
+            "pct": 23.7,
+            "instances": 7728,
+            "avg_us": 1976.34,
+            "med_us": 1374.57
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 6104.999,
+            "pct": 9.5,
+            "instances": 3233,
+            "avg_us": 1888.34,
+            "med_us": 1568.12
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_nn_align2>(T1::Params)",
+            "total_ms": 4787.436,
+            "pct": 7.4,
+            "instances": 5160,
+            "avg_us": 927.8,
+            "med_us": 680.38
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_softmax_block_kernel(float *, __half *, int, long long, long long, int, int, int, int, long long, float *, float *, float *, bool, strata::fourgbvram::AttnBias, int)",
+            "total_ms": 3278.224,
+            "pct": 5.1,
+            "instances": 6740,
+            "avg_us": 486.38,
+            "med_us": 446.61
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_128x128_ldg8_stages_32x1_tn",
+            "total_ms": 2758.492,
+            "pct": 4.3,
+            "instances": 3315,
+            "avg_us": 832.12,
+            "med_us": 842.11
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::rms_norm_kernel(const float *, const float *, float *, int, float, int)",
+            "total_ms": 1942.065,
+            "pct": 3.0,
+            "instances": 7712,
+            "avg_us": 251.82,
+            "med_us": 266.5
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::head_norm_rope_kernel<(bool)0>(const float *, int, const float *, float *, int, int, int, float, const float *, long long, float, const int *, int, const long long *, int, strata::fourgbvram::RopeYarn)",
+            "total_ms": 1121.273,
+            "pct": 1.7,
+            "instances": 2880,
+            "avg_us": 389.33,
+            "med_us": 331.49
+          },
+          {
+            "name": "strata::kernels::<unnamed>::i8m_quantize4_kernel(const float *, const int *, long long, int, long long, unsigned int *, float *, float *)",
+            "total_ms": 858.031,
+            "pct": 1.3,
+            "instances": 9697,
+            "avg_us": 88.48,
+            "med_us": 91.14
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_256x64_ldg8_stages_32x1_tn",
+            "total_ms": 717.025,
+            "pct": 1.1,
+            "instances": 1500,
+            "avg_us": 478.02,
+            "med_us": 520.37
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::axpy_kernel(const float *, float, float *, int, bool)",
+            "total_ms": 671.132,
+            "pct": 1.0,
+            "instances": 3870,
+            "avg_us": 173.42,
+            "med_us": 199.29
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_scale_kernel(float *, const float *, int, bool)",
+            "total_ms": 630.517,
+            "pct": 1.0,
+            "instances": 6740,
+            "avg_us": 93.55,
+            "med_us": 75.6
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::moe_sum_kernel(const float *, const float *, float *, int, int)",
+            "total_ms": 591.138,
+            "pct": 0.9,
+            "instances": 930,
+            "avg_us": 635.63,
+            "med_us": 653.66
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_tn_align1>(T1::Params)",
+            "total_ms": 582.45,
+            "pct": 0.9,
+            "instances": 1450,
+            "avg_us": 401.69,
+            "med_us": 174.32
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::gemm_tile_kernel<(int)32, (int)64, (int)4, (int)4>(const float *, const float *, float *, int, int, int)",
+            "total_ms": 531.631,
+            "pct": 0.8,
+            "instances": 930,
+            "avg_us": 571.65,
+            "med_us": 568.06
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::geglu_rows_kernel(const float *, float *, int, strata::fourgbvram::ExpertScales)",
+            "total_ms": 352.776,
+            "pct": 0.5,
+            "instances": 2436,
+            "avg_us": 144.82,
+            "med_us": 130.02
+          },
+          {
+            "name": "strata::kernels::<unnamed>::native_quantize_q8_1_kernel(const float *, strata::kernels::<unnamed>::Q81Block *, int)",
+            "total_ms": 306.24,
+            "pct": 0.5,
+            "instances": 2065,
+            "avg_us": 148.3,
+            "med_us": 168.22
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_ungroup_kernel(const float *, float *, int, int, int, int, const float *, const float *, float *)",
+            "total_ms": 303.369,
+            "pct": 0.5,
+            "instances": 2130,
+            "avg_us": 142.43,
+            "med_us": 143.87
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_group_kernel(const float *, __half *, int, int, int, int)",
+            "total_ms": 278.623,
+            "pct": 0.4,
+            "instances": 2130,
+            "avg_us": 130.81,
+            "med_us": 132.25
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_nn_align1>(T1::Params)",
+            "total_ms": 223.334,
+            "pct": 0.3,
+            "instances": 1100,
+            "avg_us": 203.03,
+            "med_us": 160.06
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_64x128_sliced1x2_ldg8_tn",
+            "total_ms": 153.722,
+            "pct": 0.2,
+            "instances": 420,
+            "avg_us": 366.0,
+            "med_us": 360.3
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_256x128_nn_align1>(T1::Params)",
+            "total_ms": 153.559,
+            "pct": 0.2,
+            "instances": 350,
+            "avg_us": 438.74,
+            "med_us": 436.03
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::store_f16_kernel(const float *, __half *, int)",
+            "total_ms": 146.67,
+            "pct": 0.2,
+            "instances": 1860,
+            "avg_us": 78.86,
+            "med_us": 84.58
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::geglu_kernel(const float *, const float *, float *, int)",
+            "total_ms": 134.24,
+            "pct": 0.2,
+            "instances": 960,
+            "avg_us": 139.83,
+            "med_us": 148.59
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)2, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 58.818,
+            "pct": 0.1,
+            "instances": 92,
+            "avg_us": 639.32,
+            "med_us": 582.99
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_64x64_32x6_nn_align2>(T1::Params)",
+            "total_ms": 33.273,
+            "pct": 0.1,
+            "instances": 70,
+            "avg_us": 475.33,
+            "med_us": 228.48
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)1, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 24.605,
+            "pct": 0.0,
+            "instances": 84,
+            "avg_us": 292.92,
+            "med_us": 209.07
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::copy2_kernel(const unsigned int *, unsigned int *, int, const unsigned int *, unsigned int *, int)",
+            "total_ms": 20.732,
+            "pct": 0.0,
+            "instances": 1001,
+            "avg_us": 20.71,
+            "med_us": 22.62
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::route_kernel<(int)4>(const float *, int, int, int, int, float, const float *, const float *, bool, float, int *, float *)",
+            "total_ms": 18.087,
+            "pct": 0.0,
+            "instances": 930,
+            "avg_us": 19.45,
+            "med_us": 19.71
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)4, (int)64, (bool)1>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 16.981,
+            "pct": 0.0,
+            "instances": 21,
+            "avg_us": 808.64,
+            "med_us": 931.16
+          }
+        ],
+        "mem_ops": [
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "total_ms": 21369.335,
+            "pct": 90.2,
+            "count": 83860,
+            "avg_us": 254.82
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "total_ms": 2247.068,
+            "pct": 9.5,
+            "count": 1404,
+            "avg_us": 1600.48
+          },
+          {
+            "operation": "[CUDA memset]",
+            "total_ms": 79.868,
+            "pct": 0.3,
+            "count": 3382,
+            "avg_us": 23.62
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "total_ms": 1.18,
+            "pct": 0.0,
+            "count": 28,
+            "avg_us": 42.14
+          }
+        ],
+        "top_api": [
+          {
+            "name": "cudaEventSynchronize",
+            "total_ms": 57784.914,
+            "pct": 83.2,
+            "calls": 0,
+            "avg_us": 17633.48
+          },
+          {
+            "name": "cudaMemcpyAsync",
+            "total_ms": 6531.837,
+            "pct": 9.4,
+            "calls": 0,
+            "avg_us": 76.58
+          },
+          {
+            "name": "cudaHostRegister",
+            "total_ms": 2670.324,
+            "pct": 3.8,
+            "calls": 0,
+            "avg_us": 56815.4
+          },
+          {
+            "name": "cudaMallocHost",
+            "total_ms": 564.747,
+            "pct": 0.8,
+            "calls": 0,
+            "avg_us": 28237.33
+          },
+          {
+            "name": "cudaLaunchKernel",
+            "total_ms": 411.715,
+            "pct": 0.6,
+            "calls": 0,
+            "avg_us": 5.76
+          },
+          {
+            "name": "cudaHostUnregister",
+            "total_ms": 351.275,
+            "pct": 0.5,
+            "calls": 0,
+            "avg_us": 7473.93
+          },
+          {
+            "name": "cudaFreeHost",
+            "total_ms": 232.553,
+            "pct": 0.3,
+            "calls": 0,
+            "avg_us": 11627.65
+          },
+          {
+            "name": "cuLibraryLoadData",
+            "total_ms": 169.389,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 18820.96
+          },
+          {
+            "name": "cudaStreamCreateWithFlags",
+            "total_ms": 149.662,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 37415.4
+          },
+          {
+            "name": "cuMemUnmap",
+            "total_ms": 113.476,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 1031.6
+          },
+          {
+            "name": "cuKernelGetFunction",
+            "total_ms": 94.641,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 11.5
+          },
+          {
+            "name": "cudaStreamSynchronize",
+            "total_ms": 74.918,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 1872.94
+          },
+          {
+            "name": "cudaMemsetAsync",
+            "total_ms": 48.735,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 14.41
+          },
+          {
+            "name": "cuLaunchKernel",
+            "total_ms": 38.07,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 4.63
+          },
+          {
+            "name": "cudaEventRecord",
+            "total_ms": 27.213,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 3.73
+          },
+          {
+            "name": "cuMemSetAccess",
+            "total_ms": 20.127,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 182.97
+          },
+          {
+            "name": "cuKernelGetName",
+            "total_ms": 19.531,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 0.27
+          },
+          {
+            "name": "cuMemRelease",
+            "total_ms": 16.705,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 157.6
+          },
+          {
+            "name": "cudaGraphInstantiateWithFlags",
+            "total_ms": 16.241,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 178.47
+          },
+          {
+            "name": "cuMemCreate",
+            "total_ms": 15.95,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 149.07
+          }
+        ]
+      }
+    },
+    "gemma4_31k_dec64": {
+      "name": "gemma4_31k_dec64",
+      "wall_s": 86.062,
+      "hw_pre": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 43,
+        "ram_available_mib": 26126
+      },
+      "generated_count": 36,
+      "needles_found": [
+        "ZUBROVKA-7741",
+        "07:40",
+        "SP-88213-K"
+      ],
+      "decoded_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K<turn|>",
+      "stderr_info": {
+        "vram_dump": null,
+        "load": {
+          "load_s": 7.2,
+          "cached_experts": 153,
+          "total_experts": 3840,
+          "cached_gib": 0.5,
+          "cpu_threads": 6
+        },
+        "kv_promotions": [
+          {
+            "promoted_mib": 32,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0,
+            "ms": 30.8
+          }
+        ],
+        "expert_resizes": [],
+        "cli_stats": {
+          "prompt_tokens": 30801,
+          "prompt_tok_s": 454.0,
+          "generated_tokens": 36,
+          "decode_tok_s": 21.02,
+          "finish": "stop",
+          "experts_vram_pct": 48.4,
+          "cpu_experts_ms_per_tok": 0.0,
+          "router_wait_ms_per_tok": 1.9,
+          "swapped_experts": 387,
+          "ahead_sent": 1034,
+          "ahead_used": 2516,
+          "tail_left_out": 0,
+          "guessed_right": 25,
+          "guessed_total": 28,
+          "raw_line": "prompt 30801 tokens 454.0 tok/s, generated 36 tokens 21.02 tok/s (stop); experts from VRAM 48.4%, CPU experts 0.0 ms/token, router wait 1.9 ms/token, 387 experts swapped into VRAM, 1034 experts uploaded ahead for 2516 uses, 0 left out, 25 of 28 guessed tokens right"
+        },
+        "notable_lines": [
+          "strata-fourgbvram: --kv-policy hybrid: KV prefers VRAM while expert cache >= 123 MiB (auto); overflow falls back to RAM",
+          "strata-fourgbvram: --kv-policy hybrid: promoted 32 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 30.8 ms"
+        ]
+      },
+      "nsys": {
+        "kernel_count": 61,
+        "kernel_total_ms": 65222.038,
+        "mem_total_ms": 24457.192,
+        "api_total_ms": 70257.056,
+        "top_kernels": [
+          {
+            "name": "strata::fourgbvram::gather_pieces_kernel(const strata::fourgbvram::GatherPiece *, int)",
+            "total_ms": 22341.721,
+            "pct": 34.3,
+            "instances": 1482,
+            "avg_us": 15075.39,
+            "med_us": 16499.81
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)1>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 15207.216,
+            "pct": 23.3,
+            "instances": 7728,
+            "avg_us": 1967.81,
+            "med_us": 1363.58
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)8, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 6077.962,
+            "pct": 9.3,
+            "instances": 3233,
+            "avg_us": 1879.98,
+            "med_us": 1565.08
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_nn_align2>(T1::Params)",
+            "total_ms": 4794.785,
+            "pct": 7.4,
+            "instances": 5160,
+            "avg_us": 929.22,
+            "med_us": 680.54
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_softmax_block_kernel(float *, __half *, int, long long, long long, int, int, int, int, long long, float *, float *, float *, bool, strata::fourgbvram::AttnBias, int)",
+            "total_ms": 3275.853,
+            "pct": 5.0,
+            "instances": 6740,
+            "avg_us": 486.03,
+            "med_us": 446.41
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_128x128_ldg8_stages_32x1_tn",
+            "total_ms": 2764.431,
+            "pct": 4.2,
+            "instances": 3315,
+            "avg_us": 833.92,
+            "med_us": 843.71
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::rms_norm_kernel(const float *, const float *, float *, int, float, int)",
+            "total_ms": 1949.713,
+            "pct": 3.0,
+            "instances": 10632,
+            "avg_us": 183.38,
+            "med_us": 262.91
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::head_norm_rope_kernel<(bool)0>(const float *, int, const float *, float *, int, int, int, float, const float *, long long, float, const int *, int, const long long *, int, strata::fourgbvram::RopeYarn)",
+            "total_ms": 1120.375,
+            "pct": 1.7,
+            "instances": 3900,
+            "avg_us": 287.28,
+            "med_us": 210.08
+          },
+          {
+            "name": "strata::kernels::<unnamed>::i8m_quantize4_kernel(const float *, const int *, long long, int, long long, unsigned int *, float *, float *)",
+            "total_ms": 855.473,
+            "pct": 1.3,
+            "instances": 9697,
+            "avg_us": 88.22,
+            "med_us": 90.94
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_256x64_ldg8_stages_32x1_tn",
+            "total_ms": 713.488,
+            "pct": 1.1,
+            "instances": 1500,
+            "avg_us": 475.66,
+            "med_us": 525.28
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::axpy_kernel(const float *, float, float *, int, bool)",
+            "total_ms": 676.442,
+            "pct": 1.0,
+            "instances": 5730,
+            "avg_us": 118.05,
+            "med_us": 143.97
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_scale_kernel(float *, const float *, int, bool)",
+            "total_ms": 630.26,
+            "pct": 1.0,
+            "instances": 6740,
+            "avg_us": 93.51,
+            "med_us": 75.5
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::moe_sum_kernel(const float *, const float *, float *, int, int)",
+            "total_ms": 590.168,
+            "pct": 0.9,
+            "instances": 930,
+            "avg_us": 634.59,
+            "med_us": 652.99
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_tn_align1>(T1::Params)",
+            "total_ms": 578.858,
+            "pct": 0.9,
+            "instances": 1450,
+            "avg_us": 399.21,
+            "med_us": 174.34
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::gemm_tile_kernel<(int)32, (int)64, (int)4, (int)4>(const float *, const float *, float *, int, int, int)",
+            "total_ms": 528.223,
+            "pct": 0.8,
+            "instances": 930,
+            "avg_us": 567.98,
+            "med_us": 567.84
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::geglu_rows_kernel(const float *, float *, int, strata::fourgbvram::ExpertScales)",
+            "total_ms": 353.691,
+            "pct": 0.5,
+            "instances": 2993,
+            "avg_us": 118.17,
+            "med_us": 105.86
+          },
+          {
+            "name": "strata::kernels::<unnamed>::native_quantize_q8_1_kernel(const float *, strata::kernels::<unnamed>::Q81Block *, int)",
+            "total_ms": 312.059,
+            "pct": 0.5,
+            "instances": 5122,
+            "avg_us": 60.93,
+            "med_us": 2.53
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_ungroup_kernel(const float *, float *, int, int, int, int, const float *, const float *, float *)",
+            "total_ms": 302.303,
+            "pct": 0.5,
+            "instances": 2130,
+            "avg_us": 141.93,
+            "med_us": 141.18
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::attn_group_kernel(const float *, __half *, int, int, int, int)",
+            "total_ms": 277.563,
+            "pct": 0.4,
+            "instances": 2130,
+            "avg_us": 130.31,
+            "med_us": 129.38
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x128_nn_align1>(T1::Params)",
+            "total_ms": 222.23,
+            "pct": 0.3,
+            "instances": 1100,
+            "avg_us": 202.03,
+            "med_us": 159.9
+          },
+          {
+            "name": "ampere_s1688gemm_fp16_64x128_sliced1x2_ldg8_tn",
+            "total_ms": 153.69,
+            "pct": 0.2,
+            "instances": 420,
+            "avg_us": 365.93,
+            "med_us": 360.21
+          },
+          {
+            "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_256x128_nn_align1>(T1::Params)",
+            "total_ms": 152.748,
+            "pct": 0.2,
+            "instances": 350,
+            "avg_us": 436.42,
+            "med_us": 430.4
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::attn_score_reg_kernel<(int)4, (int)4, (bool)0>(const float *, const __half *, float *, int, int, int, long long, int, int, float, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+            "total_ms": 151.656,
+            "pct": 0.2,
+            "instances": 85,
+            "avg_us": 1784.19,
+            "med_us": 2035.87
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_multi_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)4, (int)4, (int)2, (bool)0, (bool)0>(const T1::Block *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int, const T1::Block *, float *, int)",
+            "total_ms": 151.238,
+            "pct": 0.2,
+            "instances": 1648,
+            "avg_us": 91.77,
+            "med_us": 49.98
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::store_f16_kernel(const float *, __half *, int)",
+            "total_ms": 146.117,
+            "pct": 0.2,
+            "instances": 1860,
+            "avg_us": 78.56,
+            "med_us": 84.35
+          },
+          {
+            "name": "strata::fourgbvram::<unnamed>::geglu_kernel(const float *, const float *, float *, int)",
+            "total_ms": 134.944,
+            "pct": 0.2,
+            "instances": 1380,
+            "avg_us": 97.79,
+            "med_us": 147.54
+          },
+          {
+            "name": "void strata::fourgbvram::<unnamed>::attn_value_t_kernel<(int)2, (bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+            "total_ms": 104.701,
+            "pct": 0.2,
+            "instances": 50,
+            "avg_us": 2094.01,
+            "med_us": 2075.72
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)1, strata::kernels::MmvqSlots>(T3, int, int)",
+            "total_ms": 97.564,
+            "pct": 0.1,
+            "instances": 563,
+            "avg_us": 173.29,
+            "med_us": 171.97
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)2, strata::kernels::MmvqSlots>(T3, int, int)",
+            "total_ms": 71.604,
+            "pct": 0.1,
+            "instances": 563,
+            "avg_us": 127.18,
+            "med_us": 125.18
+          },
+          {
+            "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)2, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+            "total_ms": 58.474,
+            "pct": 0.1,
+            "instances": 92,
+            "avg_us": 635.59,
+            "med_us": 578.06
+          }
+        ],
+        "mem_ops": [
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "total_ms": 22041.485,
+            "pct": 90.1,
+            "count": 85149,
+            "avg_us": 258.86
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "total_ms": 2334.395,
+            "pct": 9.5,
+            "count": 1579,
+            "avg_us": 1478.4
+          },
+          {
+            "operation": "[CUDA memset]",
+            "total_ms": 80.133,
+            "pct": 0.3,
+            "count": 3682,
+            "avg_us": 21.76
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "total_ms": 1.179,
+            "pct": 0.0,
+            "count": 28,
+            "avg_us": 42.11
+          }
+        ],
+        "top_api": [
+          {
+            "name": "cudaEventSynchronize",
+            "total_ms": 58300.874,
+            "pct": 83.0,
+            "calls": 0,
+            "avg_us": 16007.93
+          },
+          {
+            "name": "cudaMemcpyAsync",
+            "total_ms": 6561.978,
+            "pct": 9.3,
+            "calls": 0,
+            "avg_us": 75.64
+          },
+          {
+            "name": "cudaHostRegister",
+            "total_ms": 2639.344,
+            "pct": 3.8,
+            "calls": 0,
+            "avg_us": 56156.26
+          },
+          {
+            "name": "cudaMallocHost",
+            "total_ms": 556.43,
+            "pct": 0.8,
+            "calls": 0,
+            "avg_us": 27821.5
+          },
+          {
+            "name": "cudaLaunchKernel",
+            "total_ms": 481.157,
+            "pct": 0.7,
+            "calls": 0,
+            "avg_us": 6.06
+          },
+          {
+            "name": "cudaHostUnregister",
+            "total_ms": 339.835,
+            "pct": 0.5,
+            "calls": 0,
+            "avg_us": 7230.53
+          },
+          {
+            "name": "cudaStreamSynchronize",
+            "total_ms": 258.788,
+            "pct": 0.4,
+            "calls": 0,
+            "avg_us": 1990.68
+          },
+          {
+            "name": "cudaFreeHost",
+            "total_ms": 227.55,
+            "pct": 0.3,
+            "calls": 0,
+            "avg_us": 11377.48
+          },
+          {
+            "name": "cuLibraryLoadData",
+            "total_ms": 180.956,
+            "pct": 0.3,
+            "calls": 0,
+            "avg_us": 20106.18
+          },
+          {
+            "name": "cudaStreamCreateWithFlags",
+            "total_ms": 138.806,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 34701.41
+          },
+          {
+            "name": "cuMemUnmap",
+            "total_ms": 113.91,
+            "pct": 0.2,
+            "calls": 0,
+            "avg_us": 1035.55
+          },
+          {
+            "name": "cuKernelGetFunction",
+            "total_ms": 96.585,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 11.73
+          },
+          {
+            "name": "cudaGraphLaunch",
+            "total_ms": 49.701,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 50.15
+          },
+          {
+            "name": "cudaMemsetAsync",
+            "total_ms": 47.68,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 13.85
+          },
+          {
+            "name": "cudaGraphInstantiateWithFlags",
+            "total_ms": 44.896,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 165.67
+          },
+          {
+            "name": "cudaEventRecord",
+            "total_ms": 37.345,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 4.06
+          },
+          {
+            "name": "cuLaunchKernel",
+            "total_ms": 36.419,
+            "pct": 0.1,
+            "calls": 0,
+            "avg_us": 4.42
+          },
+          {
+            "name": "cuKernelGetName",
+            "total_ms": 23.141,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 0.29
+          },
+          {
+            "name": "cudaStreamWaitEvent",
+            "total_ms": 21.516,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 4.88
+          },
+          {
+            "name": "cuMemSetAccess",
+            "total_ms": 19.884,
+            "pct": 0.0,
+            "calls": 0,
+            "avg_us": 180.77
+          }
+        ]
+      }
+    }
+  },
+  "delta_31k_decode": {
+    "delta_tokens": 35,
+    "dec_generated": 36,
+    "pf_generated": 1,
+    "reported_decode_ms": 1665.08,
+    "reported_ms_per_tok": 47.574,
+    "reported_tok_s": 21.02,
+    "kern_delta_total_ms": 727.287,
+    "kern_delta_ms_per_tok": 20.7796,
+    "mem_delta_total_ms": 759.74,
+    "mem_delta_ms_per_tok": 21.7069,
+    "cuda_sync_delta_ms": 699.819,
+    "cuda_sync_ms_per_tok": 19.9948,
+    "top_kernels_delta": [
+      {
+        "name": "void strata::kernels::<unnamed>::native_mmvq_multi_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)4, (int)4, (int)2, (bool)0, (bool)0>(const T1::Block *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int, const T1::Block *, float *, int)",
+        "delta_ms": 151.238,
+        "per_tok_ms": 4.3211,
+        "delta_calls": 1648,
+        "calls_per_tok": 47.09,
+        "dec_ms": 151.238,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::attn_score_reg_kernel<(int)4, (int)4, (bool)0>(const float *, const __half *, float *, int, int, int, long long, int, int, float, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+        "delta_ms": 148.14,
+        "per_tok_ms": 4.2326,
+        "delta_calls": 80,
+        "calls_per_tok": 2.29,
+        "dec_ms": 151.656,
+        "pf_ms": 3.516
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::attn_value_t_kernel<(int)2, (bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+        "delta_ms": 104.701,
+        "per_tok_ms": 2.9914,
+        "delta_calls": 50,
+        "calls_per_tok": 1.43,
+        "dec_ms": 104.701,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)1, strata::kernels::MmvqSlots>(T3, int, int)",
+        "delta_ms": 96.533,
+        "per_tok_ms": 2.7581,
+        "delta_calls": 548,
+        "calls_per_tok": 15.66,
+        "dec_ms": 97.564,
+        "pf_ms": 1.031
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_mmvq_slots_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)2, strata::kernels::MmvqSlots>(T3, int, int)",
+        "delta_ms": 70.838,
+        "per_tok_ms": 2.024,
+        "delta_calls": 548,
+        "calls_per_tok": 15.66,
+        "dec_ms": 71.604,
+        "pf_ms": 0.765
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_small_mmvq_kernel<strata::kernels::<unnamed>::Q40Block, (int)4, (bool)1>(const T1 *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int)",
+        "delta_ms": 38.98,
+        "per_tok_ms": 1.1137,
+        "delta_calls": 39,
+        "calls_per_tok": 1.11,
+        "dec_ms": 39.122,
+        "pf_ms": 0.142
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_small_mmvq_kernel<strata::kernels::<unnamed>::Q80Block, (int)8, (bool)0>(const T1 *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int)",
+        "delta_ms": 32.148,
+        "per_tok_ms": 0.9185,
+        "delta_calls": 660,
+        "calls_per_tok": 18.86,
+        "dec_ms": 32.148,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::attn_score_kernel<(bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, float, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+        "delta_ms": 31.769,
+        "per_tok_ms": 0.9077,
+        "delta_calls": 340,
+        "calls_per_tok": 9.71,
+        "dec_ms": 33.126,
+        "pf_ms": 1.358
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_mmvq_multi_kernel<strata::kernels::<unnamed>::SmallTraits<strata::kernels::<unnamed>::Q40Block, (int)4>, (int)3, (int)4, (int)2, (bool)0, (bool)0>(const T1::Block *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int, const T1::Block *, float *, int)",
+        "delta_ms": 30.743,
+        "per_tok_ms": 0.8784,
+        "delta_calls": 412,
+        "calls_per_tok": 11.77,
+        "dec_ms": 30.743,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::attn_value_kernel<(bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+        "delta_ms": 28.146,
+        "per_tok_ms": 0.8042,
+        "delta_calls": 340,
+        "calls_per_tok": 9.71,
+        "dec_ms": 29.51,
+        "pf_ms": 1.364
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::attn_softmax_kernel(float *, int, long long, int, int, int, long long, const long long *, float *, int, const float *, float *)",
+        "delta_ms": 27.353,
+        "per_tok_ms": 0.7815,
+        "delta_calls": 420,
+        "calls_per_tok": 12.0,
+        "dec_ms": 28.352,
+        "pf_ms": 0.999
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::gemv_rows_kernel<float>(const T1 *, const T1 *, const float *, float *, float *, int, int, int, int)",
+        "delta_ms": 23.011,
+        "per_tok_ms": 0.6574,
+        "delta_calls": 590,
+        "calls_per_tok": 16.86,
+        "dec_ms": 23.011,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::attn_value_t_kernel<(int)1, (bool)0>(const float *, const __half *, float *, int, int, int, int, long long, int, int, int, int, long long, const long long *, const signed char *, const unsigned short *, unsigned long)",
+        "delta_ms": 16.14,
+        "per_tok_ms": 0.4611,
+        "delta_calls": 30,
+        "calls_per_tok": 0.86,
+        "dec_ms": 18.818,
+        "pf_ms": 2.678
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::rms_norm_kernel(const float *, const float *, float *, int, float, int)",
+        "delta_ms": 7.647,
+        "per_tok_ms": 0.2185,
+        "delta_calls": 2920,
+        "calls_per_tok": 83.43,
+        "dec_ms": 1949.713,
+        "pf_ms": 1942.065
+      },
+      {
+        "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_nn_align2>(T1::Params)",
+        "delta_ms": 7.348,
+        "per_tok_ms": 0.2099,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 4794.785,
+        "pf_ms": 4787.436
+      },
+      {
+        "name": "ampere_s1688gemm_fp16_128x128_ldg8_stages_32x1_tn",
+        "delta_ms": 5.939,
+        "per_tok_ms": 0.1697,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 2764.431,
+        "pf_ms": 2758.492
+      },
+      {
+        "name": "strata::kernels::<unnamed>::native_quantize_q8_1_kernel(const float *, strata::kernels::<unnamed>::Q81Block *, int)",
+        "delta_ms": 5.819,
+        "per_tok_ms": 0.1663,
+        "delta_calls": 3057,
+        "calls_per_tok": 87.34,
+        "dec_ms": 312.059,
+        "pf_ms": 306.24
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::axpy_kernel(const float *, float, float *, int, bool)",
+        "delta_ms": 5.31,
+        "per_tok_ms": 0.1517,
+        "delta_calls": 1860,
+        "calls_per_tok": 53.14,
+        "dec_ms": 676.442,
+        "pf_ms": 671.132
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::copy3_kernel(const unsigned int *, unsigned int *, int, const unsigned int *, unsigned int *, int, const unsigned int *, unsigned int *, int)",
+        "delta_ms": 3.598,
+        "per_tok_ms": 0.1028,
+        "delta_calls": 290,
+        "calls_per_tok": 8.29,
+        "dec_ms": 3.876,
+        "pf_ms": 0.277
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::add_scaled_kernel(strata::fourgbvram::ScaledRows, int, int)",
+        "delta_ms": 2.741,
+        "per_tok_ms": 0.0783,
+        "delta_calls": 296,
+        "calls_per_tok": 8.46,
+        "dec_ms": 2.828,
+        "pf_ms": 0.087
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::likeliest_kernel(const float *, int, strata::fourgbvram::Likeliest *)",
+        "delta_ms": 2.05,
+        "per_tok_ms": 0.0586,
+        "delta_calls": 30,
+        "calls_per_tok": 0.86,
+        "dec_ms": 2.05,
+        "pf_ms": 0.0
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::store_f16_at_kernel(const float *, __half *, int, int, const long long *, int)",
+        "delta_ms": 1.195,
+        "per_tok_ms": 0.0341,
+        "delta_calls": 600,
+        "calls_per_tok": 17.14,
+        "dec_ms": 1.322,
+        "pf_ms": 0.127
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::geglu_rows_kernel(const float *, float *, int, strata::fourgbvram::ExpertScales)",
+        "delta_ms": 0.915,
+        "per_tok_ms": 0.0261,
+        "delta_calls": 557,
+        "calls_per_tok": 15.91,
+        "dec_ms": 353.691,
+        "pf_ms": 352.776
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::geglu_kernel(const float *, const float *, float *, int)",
+        "delta_ms": 0.704,
+        "per_tok_ms": 0.0201,
+        "delta_calls": 420,
+        "calls_per_tok": 12.0,
+        "dec_ms": 134.944,
+        "pf_ms": 134.24
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::copy2_kernel(const unsigned int *, unsigned int *, int, const unsigned int *, unsigned int *, int)",
+        "delta_ms": 0.538,
+        "per_tok_ms": 0.0154,
+        "delta_calls": 70,
+        "calls_per_tok": 2.0,
+        "dec_ms": 21.271,
+        "pf_ms": 20.732
+      },
+      {
+        "name": "strata::fourgbvram::<unnamed>::softcap_kernel(float *, unsigned long, float)",
+        "delta_ms": 0.481,
+        "per_tok_ms": 0.0138,
+        "delta_calls": 10,
+        "calls_per_tok": 0.29,
+        "dec_ms": 0.494,
+        "pf_ms": 0.013
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::native_small_mmvq_kernel<strata::kernels::<unnamed>::Q40Block, (int)4, (bool)0>(const T1 *, const strata::kernels::<unnamed>::Q81Block *, float *, int, int)",
+        "delta_ms": 0.24,
+        "per_tok_ms": 0.0069,
+        "delta_calls": 9,
+        "calls_per_tok": 0.26,
+        "dec_ms": 11.94,
+        "pf_ms": 11.7
+      },
+      {
+        "name": "ampere_s16816gemm_fp16_256x128_ldg8_stages_32x3_tn",
+        "delta_ms": 0.1,
+        "per_tok_ms": 0.0029,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 13.93,
+        "pf_ms": 13.829
+      },
+      {
+        "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_64x64_32x6_nn_align2>(T1::Params)",
+        "delta_ms": 0.027,
+        "per_tok_ms": 0.0008,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 33.3,
+        "pf_ms": 33.273
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)4, (int)64, (bool)1>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+        "delta_ms": 0.019,
+        "per_tok_ms": 0.0005,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 17.0,
+        "pf_ms": 16.981
+      },
+      {
+        "name": "void strata::kernels::<unnamed>::i8m_kernel<(int)2, (int)4, (int)64, (bool)0>(const unsigned char *, unsigned long, unsigned long, int, int, const unsigned char *, const float *, const float *, const int *, int, const int *, const int *, const long long *, float *, long long)",
+        "delta_ms": 0.013,
+        "per_tok_ms": 0.0004,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 11.593,
+        "pf_ms": 11.58
+      },
+      {
+        "name": "void cutlass::Kernel2<cutlass_75_tensorop_s1688gemm_f16_64x64_nn_align1>(T1::Params)",
+        "delta_ms": 0.005,
+        "per_tok_ms": 0.0002,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 3.576,
+        "pf_ms": 3.57
+      },
+      {
+        "name": "void strata::fourgbvram::<unnamed>::gemv_kernel<float>(const T1 *, const float *, float *, int, int, int)",
+        "delta_ms": 0.004,
+        "per_tok_ms": 0.0001,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 1.712,
+        "pf_ms": 1.708
+      },
+      {
+        "name": "void cutlass::Kernel2<cutlass_80_wmma_tensorop_s161616gemm_f16_32x32_128x2_tn_align8>(T1::Params)",
+        "delta_ms": 0.002,
+        "per_tok_ms": 0.0001,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.368,
+        "pf_ms": 0.366
+      },
+      {
+        "name": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_64x64_32x6_tn_align8>(T1::Params)",
+        "delta_ms": 0.001,
+        "per_tok_ms": 0.0,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.184,
+        "pf_ms": 0.183
+      }
+    ],
+    "mem_ops_delta": [
+      {
+        "name": "[CUDA memcpy Host-to-Device]",
+        "delta_ms": 672.15,
+        "per_tok_ms": 19.2043,
+        "delta_calls": 1289,
+        "calls_per_tok": 36.83,
+        "dec_ms": 22041.485,
+        "pf_ms": 21369.335
+      },
+      {
+        "name": "[CUDA memcpy Device-to-Host]",
+        "delta_ms": 87.327,
+        "per_tok_ms": 2.4951,
+        "delta_calls": 175,
+        "calls_per_tok": 5.0,
+        "dec_ms": 2334.395,
+        "pf_ms": 2247.068
+      },
+      {
+        "name": "[CUDA memset]",
+        "delta_ms": 0.264,
+        "per_tok_ms": 0.0076,
+        "delta_calls": 300,
+        "calls_per_tok": 8.57,
+        "dec_ms": 80.133,
+        "pf_ms": 79.868
+      },
+      {
+        "name": "[CUDA memcpy Device-to-Device]",
+        "delta_ms": -0.001,
+        "per_tok_ms": -0.0,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 1.179,
+        "pf_ms": 1.18
+      }
+    ],
+    "api_delta": [
+      {
+        "name": "cudaEventSynchronize",
+        "delta_ms": 515.96,
+        "per_tok_ms": 14.7417,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 58300.874,
+        "pf_ms": 57784.914
+      },
+      {
+        "name": "cudaStreamSynchronize",
+        "delta_ms": 183.871,
+        "per_tok_ms": 5.2534,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 258.788,
+        "pf_ms": 74.918
+      },
+      {
+        "name": "cudaLaunchKernel",
+        "delta_ms": 69.443,
+        "per_tok_ms": 1.9841,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 481.157,
+        "pf_ms": 411.715
+      },
+      {
+        "name": "cudaGraphLaunch",
+        "delta_ms": 46.029,
+        "per_tok_ms": 1.3151,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 49.701,
+        "pf_ms": 3.671
+      },
+      {
+        "name": "cudaMemcpyAsync",
+        "delta_ms": 30.142,
+        "per_tok_ms": 0.8612,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 6561.978,
+        "pf_ms": 6531.837
+      },
+      {
+        "name": "cudaGraphInstantiateWithFlags",
+        "delta_ms": 28.655,
+        "per_tok_ms": 0.8187,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 44.896,
+        "pf_ms": 16.241
+      },
+      {
+        "name": "cuLibraryLoadData",
+        "delta_ms": 11.567,
+        "per_tok_ms": 0.3305,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 180.956,
+        "pf_ms": 169.389
+      },
+      {
+        "name": "cudaEventRecord",
+        "delta_ms": 10.132,
+        "per_tok_ms": 0.2895,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 37.345,
+        "pf_ms": 27.213
+      },
+      {
+        "name": "cudaEventQuery",
+        "delta_ms": 9.456,
+        "per_tok_ms": 0.2702,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 18.936,
+        "pf_ms": 9.48
+      },
+      {
+        "name": "cudaStreamWaitEvent",
+        "delta_ms": 6.906,
+        "per_tok_ms": 0.1973,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 21.516,
+        "pf_ms": 14.61
+      },
+      {
+        "name": "cudaGraphExecDestroy",
+        "delta_ms": 4.842,
+        "per_tok_ms": 0.1383,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 7.591,
+        "pf_ms": 2.749
+      },
+      {
+        "name": "cuKernelGetName",
+        "delta_ms": 3.61,
+        "per_tok_ms": 0.1031,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 23.141,
+        "pf_ms": 19.531
+      },
+      {
+        "name": "cuKernelGetFunction",
+        "delta_ms": 1.944,
+        "per_tok_ms": 0.0555,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 96.585,
+        "pf_ms": 94.641
+      },
+      {
+        "name": "cudaGraphDestroy",
+        "delta_ms": 1.538,
+        "per_tok_ms": 0.044,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 2.17,
+        "pf_ms": 0.632
+      },
+      {
+        "name": "cudaMemGetInfo",
+        "delta_ms": 1.275,
+        "per_tok_ms": 0.0364,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 11.088,
+        "pf_ms": 9.813
+      },
+      {
+        "name": "cuMemUnmap",
+        "delta_ms": 0.434,
+        "per_tok_ms": 0.0124,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 113.91,
+        "pf_ms": 113.476
+      },
+      {
+        "name": "cudaStreamEndCapture",
+        "delta_ms": 0.337,
+        "per_tok_ms": 0.0096,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.516,
+        "pf_ms": 0.179
+      },
+      {
+        "name": "cudaStreamBeginCapture",
+        "delta_ms": 0.217,
+        "per_tok_ms": 0.0062,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 1.022,
+        "pf_ms": 0.806
+      },
+      {
+        "name": "cuStreamGetGreenCtx",
+        "delta_ms": 0.214,
+        "per_tok_ms": 0.0061,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 6.521,
+        "pf_ms": 6.308
+      },
+      {
+        "name": "cudaMalloc",
+        "delta_ms": 0.176,
+        "per_tok_ms": 0.005,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 2.008,
+        "pf_ms": 1.832
+      },
+      {
+        "name": "cuMemMap",
+        "delta_ms": 0.021,
+        "per_tok_ms": 0.0006,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.52,
+        "pf_ms": 0.499
+      },
+      {
+        "name": "cuLibraryGetKernel",
+        "delta_ms": 0.012,
+        "per_tok_ms": 0.0004,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.185,
+        "pf_ms": 0.172
+      },
+      {
+        "name": "cudaGetDriverEntryPointByVersion",
+        "delta_ms": 0.004,
+        "per_tok_ms": 0.0001,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.008,
+        "pf_ms": 0.004
+      },
+      {
+        "name": "cuModuleGetLoadingMode",
+        "delta_ms": 0.001,
+        "per_tok_ms": 0.0,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.004,
+        "pf_ms": 0.004
+      },
+      {
+        "name": "cuMemGetAllocationGranularity",
+        "delta_ms": 0.0,
+        "per_tok_ms": 0.0,
+        "delta_calls": 0,
+        "calls_per_tok": 0.0,
+        "dec_ms": 0.001,
+        "pf_ms": 0.001
+      }
+    ]
+  }
+}

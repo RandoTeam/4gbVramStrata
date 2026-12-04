@@ -1,6 +1,7 @@
 // src/fourgbvram/gemma4.cpp - Gemma 4's layers.  The reference for the math is llama.cpp's gemma4 graph.
 #include "gemma4.hpp"
 
+#include "fattn.hpp"
 #include "runtime.hpp"
 #include "strata/fourgbvram/kernels.hpp"
 #include "strata/kernels/native_mmvq.hpp"
@@ -15,6 +16,7 @@ namespace {
 
 constexpr float kMinWeightSum = 6.103515625e-5f;   // the floor ggml's MoE graph puts under the gate sum
 constexpr size_t kScoreFloats = size_t(16) << 20;  // the attention's scores of the tokens it takes at a time
+constexpr size_t kMaxFdecFloats = size_t(17) << 20; // 68 MiB ceiling: fits fdec_floats(131072, kv_full=2, dim=512)
 
 // A value a file gives once for the model or once a layer.
 int64_t of_layer(const MetaValue& v, int il) {
@@ -22,6 +24,8 @@ int64_t of_layer(const MetaValue& v, int il) {
     if ((size_t) il >= v.items.size()) throw std::runtime_error("a per-layer value of the GGUF ends before its layers");
     return (int64_t) v.items[(size_t) il].u;
 }
+
+size_t align_up(size_t n, size_t grain) { return (n + grain - 1) / grain * grain; }
 
 }  // namespace
 
@@ -389,7 +393,57 @@ Gemma4::~Gemma4() {
     // bound one's is here.
     if (twin_k_.base) vmm_free(twin_k_);
     if (twin_v_.base) vmm_free(twin_v_);
+    if (score_map_.base) vmm_free(score_map_);
 }
+
+size_t Gemma4::decode_score_need(int64_t rows) const {
+    const size_t r = (size_t) std::clamp<int64_t>(rows, 1, opt_.max_context);
+    size_t need = (size_t) chunk_few_ * n_head_ * r;
+    if (!k8v5() && kv_full_ > 0) {
+        const size_t fdec_need =
+            (size_t) ((r + 255) / 256) * (size_t) kv_full_ * 32 * ((size_t) dim_full_ + 2);
+        if (fdec_need > need && fdec_need <= kMaxFdecFloats) need = fdec_need;
+    }
+    return need;
+}
+
+size_t Gemma4::score_use_floats() const { return score_map_.base && buf_rows_ < kStageRows ? score_mapped_ : score_floats_; }
+
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+void Gemma4::score_cover(int64_t rows) {
+    if (!score_map_.base) return;
+    const size_t grain = pool_on_ ? pg_ : grain_;
+    const size_t need_b = std::min(align_up(decode_score_need(rows) * sizeof(float), grain), score_map_.reserved);
+    if (need_b <= score_map_.mapped) return;
+    const size_t more = need_b - score_map_.mapped;
+    size_t free_b = 0, total_b = 0;
+    ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
+    size_t reserve = std::max<size_t>((size_t(std::max(reserve_mib_, 0)) << 20) / 4, size_t(64) << 20);
+    if (pool_on_) {
+        free_b = vpool_bytes();
+        reserve = 0;
+    }
+    const size_t cut = free_b < more + reserve ? more + reserve - free_b : 0;
+    if (exp_ && cut) shrink_cache(cut);
+    vmm_map(score_map_, need_b, SIZE_MAX, "the decode score map");
+    score_mapped_ = score_map_.mapped / sizeof(float);
+    if (exp_ && vmm_ && !pool_on_ && opt_.kv_policy == KvPolicy::kHybrid) held_is_budget();
+}
+
+size_t Gemma4::score_trim(int64_t rows) {
+    if (!score_map_.base) return 0;
+    const size_t grain = pool_on_ ? pg_ : grain_;
+    const int64_t floor_rows = std::min<int64_t>(opt_.max_context, int64_t(4096));
+    const size_t keep_b =
+        std::min(align_up(decode_score_need(std::max(rows, floor_rows)) * sizeof(float), grain), score_map_.reserved);
+    if (keep_b >= score_map_.mapped) return 0;
+    ck(cudaStreamSynchronize(cs(st_)), "the attention's scores");
+    const size_t had = score_map_.mapped;
+    vmm_unmap(score_map_, keep_b);
+    score_mapped_ = score_map_.mapped / sizeof(float);
+    return had - score_map_.mapped;
+}
+#endif
 
 // VRAM for the twin through `halves` a side, taken from the expert cache as cover() takes it for the KV:
 // what is free first, and what that falls short of, the cache gives up (its least used experts, shrink_cache()).
@@ -429,7 +483,50 @@ void Gemma4::assign_scratch() {
                                  ? (size_t) buf_rows_
                                  : (size_t) std::min(buf_rows_, std::max({opt_.window, (opt_.batch + 1) * (opt_.batch_mtp ? 2 : 1), 1}));
     chunk_ = (int) std::clamp<size_t>(kScoreFloats / ((size_t) n_head_ * opt_.max_context), 1, max_chunk);
-    score_ = fbuf((size_t) chunk_ * n_head_ * opt_.max_context);
+    int kv_full = 0;
+    for (int il = 0; il < (int) swa_.size(); ++il)
+        if (!swa_[(size_t) il]) kv_full = std::max(kv_full, kv_[(size_t) il]);
+    kv_full_ = kv_full;
+    size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
+    if (!k8v5() && kv_full > 0) {
+        const size_t fdec_need =
+            (size_t) ((opt_.max_context + 255) / 256) * (size_t) kv_full * 32 * ((size_t) dim_full_ + 2);
+        if (fdec_need > score_floats && fdec_need <= kMaxFdecFloats) score_floats = fdec_need;
+    }
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    if (two_scratch_ && buf_rows_ < kStageRows && vmm_ && opt_.kv_grow && !split_) {
+        chunk_few_ = chunk_;
+        score_cap_floats_ = score_floats;
+        if (!score_map_.base) {
+            vmm_reserve(score_map_, score_cap_floats_ * sizeof(float));
+            const int64_t init_rows = std::min<int64_t>(opt_.max_context, int64_t(4096));
+            const size_t grain = pool_on_ ? pg_ : grain_;
+            const size_t init_b =
+                std::min(align_up(decode_score_need(init_rows) * sizeof(float), grain), score_map_.reserved);
+            vmm_map(score_map_, init_b, SIZE_MAX, "the decode score map");
+            score_mapped_ = score_map_.mapped / sizeof(float);
+        }
+        score_floats_ = score_cap_floats_;
+        score_ = (float*) score_map_.base;
+    } else
+#endif
+    {
+        score_floats_ = score_floats;
+        score_ = fbuf(score_floats_);
+    }
+    const char* fd = std::getenv("STRATA_FDEC");
+    if (!k8v5() && kv_full > 0 && !(fd && std::atoi(fd) == 0) && !fdec_) {
+        fdec_ = fdec_fits(dim_full_, n_head_, kv_full, (int) opt_.max_context, score_floats_);
+        fdec_from_ = fd && std::atoi(fd) == 1 ? 0 : 4096;
+        if (!fdec_logged_ && (fdec_ || (fd && std::atoi(fd) == 1))) {
+            std::fprintf(stderr, "strata-fourgbvram: STRATA_FDEC: decode attention %s\n",
+                         !fdec_ ? "unchanged (no kernel for it on this card)"
+                         : fdec_from_ ? "through the tensor-core decode kernel from 4,096 tokens of context "
+                                        "(STRATA_FDEC=0 turns it off)"
+                                      : "through the tensor-core decode kernel");
+            fdec_logged_ = true;
+        }
+    }
     mlp_ = fbuf(n * n_embd_);
     rin_ = fbuf(n * n_embd_);
     if (!guess_.empty()) {   // one token at a time
@@ -772,20 +869,30 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
             if (int8k()) v = B.vals;   // --kv int8k: the values are the fp16 cache itself
             else dequant_int8_to_f16(B.v_code, B.v_delta, B.v_f16, blocks, st_);
             attend_batch(blas_, q_, B.k_f16, v, pos, n, score_, (size_t) chunk_ * n_head_ * opt_.max_context,
-                         awork_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
+                         awork_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all, {}, {}, nullptr,
+                         nullptr, 0, nullptr, nullptr, nullptr, nullptr, INT64_MAX,
+                         (!B.swa && int8k()) ? kv_host_from(B.vals) : INT64_MAX);
         } else if (int8k()) {
             attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos, n, score_, chunk_, att_,
                             B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all, at,
                             !at ? 0 : B.swa ? std::min(window_ + n - 1, opt_.max_context) : room(n));
-        } else {
+        } else if (!(!B.swa && !sees_all && fdec_ &&
+                     (at ? (fdec_from_ == 0 || room(n) > fdec_from_) : pos >= fdec_from_) &&
+                     fdec_q8(q_, Kvq8{B.k_code, B.k_delta}, Kvq8{B.v_code, B.v_delta}, pos, n, at, at ? room(n) : 0,
+                             att_, B.dim, n_head_, B.n_kv, 1.f, score_, score_use_floats(), st_))) {
             attend_int8(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), cache_int8(B, true), pos, n, score_, chunk_, att_,
                       B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all, at,
                       !at ? 0 : B.swa ? std::min(window_ + n - 1, opt_.max_context) : room(n));
         }
     } else if (n >= kStageRows)
         attend_batch(blas_, q_, B.keys, B.vals, pos, n, score_, (size_t) chunk_ * n_head_ * opt_.max_context, awork_,
-                     att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
-    else
+                     att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all, {}, {}, nullptr, nullptr, 0,
+                     nullptr, nullptr, nullptr, nullptr,
+                     B.swa ? INT64_MAX : kv_host_from(B.keys), B.swa ? INT64_MAX : kv_host_from(B.vals));
+    else if (!(!B.swa && !sees_all && fdec_ &&
+               (at ? (fdec_from_ == 0 || room(n) > fdec_from_) : pos >= fdec_from_) &&
+               fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, B.dim, n_head_, B.n_kv, 1.f, score_,
+                        score_use_floats(), st_)))
         attend(q_, B.keys, B.vals, pos, n, score_, chunk_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring,
                sees_all, at, !at ? 0 : B.swa ? std::min(window_ + n - 1, opt_.max_context) : room(n));
     lin(B.wo, att_, ao_, n);
@@ -852,16 +959,22 @@ void Gemma4::attn_rows(Block& B, int n) {
             int8_t* vc8 = (int8_t*) seq_buf(r.seq, B.v_code);
             uint16_t* vd8 = (uint16_t*) seq_buf(r.seq, B.v_delta);
             store_int8_at(v_ + i * kv, vc8, vd8, B.n_kv, B.dim, 1, ai, ring, st_);
-            attend_int8(q_ + i * hq, KvInt8{q8c_, q8d_}, KvInt8{kc8, kd8}, KvInt8{vc8, vd8}, r.pos, 1, score_, chunk_,
-                        att_ + i * hq, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, false, ai, sized);
+            if (!(!B.swa && fdec_ && (fdec_from_ == 0 || sized > fdec_from_) &&
+                  fdec_q8(q_ + i * hq, Kvq8{kc8, kd8}, Kvq8{vc8, vd8}, r.pos, 1, ai, sized, att_ + i * hq, B.dim,
+                          n_head_, B.n_kv, 1.f, score_, score_use_floats(), st_)))
+                attend_int8(q_ + i * hq, KvInt8{q8c_, q8d_}, KvInt8{kc8, kd8}, KvInt8{vc8, vd8}, r.pos, 1, score_,
+                            chunk_, att_ + i * hq, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, false, ai, sized);
             continue;
         }
         uint16_t* kc = (uint16_t*) seq_buf(r.seq, B.keys);
         uint16_t* vc = (uint16_t*) seq_buf(r.seq, B.vals);
         store_f16_at(k_ + i * kv, kc, (int) kv, ai, 1, ring, st_);
         store_f16_at(v_ + i * kv, vc, (int) kv, ai, 1, ring, st_);
-        attend(q_ + i * hq, kc, vc, r.pos, 1, score_, chunk_, att_ + i * hq, B.dim, n_head_, B.n_kv, 1.f, st_, window,
-               ring, false, ai, sized);
+        if (!(!B.swa && fdec_ && (fdec_from_ == 0 || sized > fdec_from_) &&
+              fdec_f16(q_ + i * hq, kc, vc, r.pos, 1, ai, sized, att_ + i * hq, B.dim, n_head_, B.n_kv, 1.f, score_,
+                       score_use_floats(), st_)))
+            attend(q_ + i * hq, kc, vc, r.pos, 1, score_, chunk_, att_ + i * hq, B.dim, n_head_, B.n_kv, 1.f, st_,
+                   window, ring, false, ai, sized);
     }
     lin(B.wo, att_, ao_, n);
 }
@@ -975,12 +1088,19 @@ void Gemma4::draft_step(int32_t token, int i) {
         } else if (int8k())
             attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos_ - 1, 1, score_, chunk_,
                             att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
-        else if (int8())
-            attend_int8(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), cache_int8(B, true), pos_ - 1, 1, score_, chunk_,
-                      att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
-        else
-            attend(q_, B.keys, B.vals, pos_ - 1, 1, score_, chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_,
-                   G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
+        else if (int8()) {
+            if (!(!G.swa && fdec_ && pos_ - 1 >= fdec_from_ &&
+                  fdec_q8(q_, Kvq8{B.k_code, B.k_delta}, Kvq8{B.v_code, B.v_delta}, pos_ - 1, 1, nullptr, 0, att_,
+                          G.dim, n_head_, B.n_kv, 1.f, score_, score_use_floats(), st_)))
+                attend_int8(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), cache_int8(B, true), pos_ - 1, 1, score_,
+                          chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
+        } else {
+            if (!(!G.swa && fdec_ && pos_ - 1 >= fdec_from_ &&
+                  fdec_f16(q_, B.keys, B.vals, pos_ - 1, 1, nullptr, 0, att_, G.dim, n_head_, B.n_kv, 1.f, score_,
+                           score_use_floats(), st_)))
+                attend(q_, B.keys, B.vals, pos_ - 1, 1, score_, chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_,
+                       G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
+        }
         lin(G.wo, att_, ao_, 1);
         rms_norm(ao_, fp(G.post_attn), cur_, a, 1, d_eps_, st_);
         axpy(cur_, 1.f, x, a, true, st_);

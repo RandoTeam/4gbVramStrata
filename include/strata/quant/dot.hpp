@@ -73,4 +73,11 @@ bool nvfp4_gu_rows(Arith a, const uint8_t* gate, size_t g_row, const uint8_t* up
 bool nvfp4_down_rows(Arith a, const uint8_t* down, size_t d_row, int n,
                      const void* const* act, int nt, float* out, int r0, int r1) noexcept;
 
+/// Batched multi-row/multi-token Q4_0 x Q8_0 AVX2 kernels (pre-unpacked L1 activation blocks across rows [r0, r1)).
+/// Output layout: out[t * (r1 - r0) + (r - r0)] for t in [0, nt), r in [r0, r1). Returns false if unsupported.
+bool q4_0_gu_rows(Arith a, const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                  const void* const* act, int nt, float* g_out, float* u_out, int r0, int r1) noexcept;
+bool q4_0_down_rows(Arith a, const uint8_t* down, size_t d_row, int n,
+                    const void* const* act, int nt, float* out, int r0, int r1) noexcept;
+
 }  // namespace strata::quant

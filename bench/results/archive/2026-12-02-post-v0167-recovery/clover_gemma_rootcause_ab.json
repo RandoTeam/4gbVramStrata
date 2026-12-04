@@ -1,0 +1,300 @@
+[
+  {
+    "arm": "clover_th6_def",
+    "median_prefill": 499.3,
+    "median_decode": 40.3,
+    "runs": [
+      {
+        "ready_s": 7.54,
+        "req_wall_s": 7.5,
+        "loaded_s": 6.3,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 488.9,
+        "generated": 128,
+        "decode_tok_s": 35.6,
+        "drafts": "40/60",
+        "vram_hit_pct": 67.1,
+        "cpu_ms_tok": 13.8,
+        "router_wait_ms_tok": 35.5,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3895 ms (488.9 tok/s), 128 generated in 3595 ms (35.6 tok/s), drafts accepted 40 of 60; experts from VRAM 67.1% (28077/41862), CPU experts 13.8 ms/tok, router wait 35.5 ms/tok"
+      },
+      {
+        "ready_s": 7.38,
+        "req_wall_s": 6.94,
+        "loaded_s": 6.1,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 506.6,
+        "generated": 128,
+        "decode_tok_s": 40.4,
+        "drafts": "58/77",
+        "vram_hit_pct": 67.1,
+        "cpu_ms_tok": 12.6,
+        "router_wait_ms_tok": 33.7,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3758 ms (506.6 tok/s), 128 generated in 3168 ms (40.4 tok/s), drafts accepted 58 of 77; experts from VRAM 67.1% (27896/41559), CPU experts 12.6 ms/tok, router wait 33.7 ms/tok"
+      },
+      {
+        "ready_s": 7.23,
+        "req_wall_s": 7.0,
+        "loaded_s": 6.0,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 499.3,
+        "generated": 128,
+        "decode_tok_s": 40.3,
+        "drafts": "57/83",
+        "vram_hit_pct": 67.7,
+        "cpu_ms_tok": 12.1,
+        "router_wait_ms_tok": 34.6,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3813 ms (499.3 tok/s), 128 generated in 3173 ms (40.3 tok/s), drafts accepted 57 of 83; experts from VRAM 67.7% (29695/43867), CPU experts 12.1 ms/tok, router wait 34.6 ms/tok"
+      }
+    ]
+  },
+  {
+    "arm": "clover_th8",
+    "median_prefill": 483.1,
+    "median_decode": 40.5,
+    "runs": [
+      {
+        "ready_s": 6.48,
+        "req_wall_s": 7.04,
+        "loaded_s": 5.5,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 483.1,
+        "generated": 128,
+        "decode_tok_s": 41.5,
+        "drafts": "57/73",
+        "vram_hit_pct": 65.8,
+        "cpu_ms_tok": 11.8,
+        "router_wait_ms_tok": 35.2,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3941 ms (483.1 tok/s), 128 generated in 3086 ms (41.5 tok/s), drafts accepted 57 of 73; experts from VRAM 65.8% (26924/40902), CPU experts 11.8 ms/tok, router wait 35.2 ms/tok"
+      },
+      {
+        "ready_s": 6.63,
+        "req_wall_s": 7.17,
+        "loaded_s": 5.3,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 476.0,
+        "generated": 128,
+        "decode_tok_s": 40.5,
+        "drafts": "54/78",
+        "vram_hit_pct": 65.7,
+        "cpu_ms_tok": 11.6,
+        "router_wait_ms_tok": 36.1,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 4000 ms (476.0 tok/s), 128 generated in 3164 ms (40.5 tok/s), drafts accepted 54 of 78; experts from VRAM 65.7% (28246/42994), CPU experts 11.6 ms/tok, router wait 36.1 ms/tok"
+      },
+      {
+        "ready_s": 6.48,
+        "req_wall_s": 7.13,
+        "loaded_s": 5.4,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 491.0,
+        "generated": 128,
+        "decode_tok_s": 39.5,
+        "drafts": "54/75",
+        "vram_hit_pct": 66.1,
+        "cpu_ms_tok": 12.8,
+        "router_wait_ms_tok": 34.8,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3878 ms (491.0 tok/s), 128 generated in 3242 ms (39.5 tok/s), drafts accepted 54 of 75; experts from VRAM 66.1% (27767/42011), CPU experts 12.8 ms/tok, router wait 34.8 ms/tok"
+      }
+    ]
+  },
+  {
+    "arm": "clover_th6_noaff",
+    "median_prefill": 498.1,
+    "median_decode": 40.3,
+    "runs": [
+      {
+        "ready_s": 6.93,
+        "req_wall_s": 7.0,
+        "loaded_s": 5.7,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 500.7,
+        "generated": 128,
+        "decode_tok_s": 40.1,
+        "drafts": "57/81",
+        "vram_hit_pct": 67.3,
+        "cpu_ms_tok": 12.1,
+        "router_wait_ms_tok": 34.8,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3803 ms (500.7 tok/s), 128 generated in 3190 ms (40.1 tok/s), drafts accepted 57 of 81; experts from VRAM 67.3% (29102/43262), CPU experts 12.1 ms/tok, router wait 34.8 ms/tok"
+      },
+      {
+        "ready_s": 6.63,
+        "req_wall_s": 7.06,
+        "loaded_s": 5.5,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 491.2,
+        "generated": 128,
+        "decode_tok_s": 40.3,
+        "drafts": "58/83",
+        "vram_hit_pct": 66.8,
+        "cpu_ms_tok": 12.6,
+        "router_wait_ms_tok": 34.3,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3876 ms (491.2 tok/s), 128 generated in 3178 ms (40.3 tok/s), drafts accepted 58 of 83; experts from VRAM 66.8% (28959/43324), CPU experts 12.6 ms/tok, router wait 34.3 ms/tok"
+      },
+      {
+        "ready_s": 6.63,
+        "req_wall_s": 6.92,
+        "loaded_s": 5.5,
+        "vram_slots": 897,
+        "threads": 6,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 498.1,
+        "generated": 128,
+        "decode_tok_s": 41.5,
+        "drafts": "58/77",
+        "vram_hit_pct": 67.4,
+        "cpu_ms_tok": 11.6,
+        "router_wait_ms_tok": 34.5,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3822 ms (498.1 tok/s), 128 generated in 3085 ms (41.5 tok/s), drafts accepted 58 of 77; experts from VRAM 67.4% (28265/41919), CPU experts 11.6 ms/tok, router wait 34.5 ms/tok"
+      }
+    ]
+  },
+  {
+    "arm": "clover_th8_nofattn",
+    "median_prefill": 484.0,
+    "median_decode": 36.3,
+    "runs": [
+      {
+        "ready_s": 6.18,
+        "req_wall_s": 7.1,
+        "loaded_s": 5.1,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 489.3,
+        "generated": 128,
+        "decode_tok_s": 40.0,
+        "drafts": "54/76",
+        "vram_hit_pct": 66.6,
+        "cpu_ms_tok": 12.1,
+        "router_wait_ms_tok": 34.3,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3891 ms (489.3 tok/s), 128 generated in 3196 ms (40.0 tok/s), drafts accepted 54 of 76; experts from VRAM 66.6% (28250/42411), CPU experts 12.1 ms/tok, router wait 34.3 ms/tok"
+      },
+      {
+        "ready_s": 6.18,
+        "req_wall_s": 7.73,
+        "loaded_s": 5.0,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 483.5,
+        "generated": 128,
+        "decode_tok_s": 33.8,
+        "drafts": "23/47",
+        "vram_hit_pct": 66.1,
+        "cpu_ms_tok": 13.7,
+        "router_wait_ms_tok": 36.3,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3938 ms (483.5 tok/s), 128 generated in 3783 ms (33.8 tok/s), drafts accepted 23 of 47; experts from VRAM 66.1% (28111/42499), CPU experts 13.7 ms/tok, router wait 36.3 ms/tok"
+      },
+      {
+        "ready_s": 6.18,
+        "req_wall_s": 7.47,
+        "loaded_s": 5.0,
+        "vram_slots": 897,
+        "threads": 8,
+        "prompt_tokens": 1904,
+        "prefill_tok_s": 484.0,
+        "generated": 128,
+        "decode_tok_s": 36.3,
+        "drafts": "34/49",
+        "vram_hit_pct": 65.4,
+        "cpu_ms_tok": 12.8,
+        "router_wait_ms_tok": 36.2,
+        "serve_line": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3934 ms (484.0 tok/s), 128 generated in 3527 ms (36.3 tok/s), drafts accepted 34 of 49; experts from VRAM 65.4% (26286/40183), CPU experts 12.8 ms/tok, router wait 36.2 ms/tok"
+      }
+    ]
+  },
+  {
+    "arm": "gemma4_th6",
+    "median_prefill": 424.25,
+    "median_decode": 29.65,
+    "runs": [
+      {
+        "ready_s": 10.55,
+        "req_wall_s": 9.49,
+        "loaded_s": 9.3,
+        "vram_slots": 162,
+        "threads": 6,
+        "prompt_tokens": 1921,
+        "prefill_tok_s": 423.5,
+        "generated": 128,
+        "decode_tok_s": 25.9,
+        "drafts": "97/111",
+        "vram_hit_pct": 53.5,
+        "cpu_ms_tok": 27.6,
+        "router_wait_ms_tok": 36.7,
+        "serve_line": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4536 ms (423.5 tok/s), 128 generated in 4936 ms (25.9 tok/s), drafts accepted 97 of 111; experts from VRAM 53.5% (18620/34800), CPU experts 27.6 ms/tok, router wait 36.7 ms/tok"
+      },
+      {
+        "ready_s": 11.3,
+        "req_wall_s": 8.36,
+        "loaded_s": 9.9,
+        "vram_slots": 162,
+        "threads": 6,
+        "prompt_tokens": 1921,
+        "prefill_tok_s": 425.0,
+        "generated": 128,
+        "decode_tok_s": 33.4,
+        "drafts": "98/106",
+        "vram_hit_pct": 52.2,
+        "cpu_ms_tok": 19.7,
+        "router_wait_ms_tok": 36.4,
+        "serve_line": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4520 ms (425.0 tok/s), 128 generated in 3829 ms (33.4 tok/s), drafts accepted 98 of 106; experts from VRAM 52.2% (17423/33360), CPU experts 19.7 ms/tok, router wait 36.4 ms/tok"
+      }
+    ]
+  },
+  {
+    "arm": "gemma4_th8",
+    "median_prefill": 423.9,
+    "median_decode": 30.35,
+    "runs": [
+      {
+        "ready_s": 8.29,
+        "req_wall_s": 8.85,
+        "loaded_s": 7.0,
+        "vram_slots": 162,
+        "threads": 8,
+        "prompt_tokens": 1921,
+        "prefill_tok_s": 425.7,
+        "generated": 128,
+        "decode_tok_s": 29.6,
+        "drafts": "94/113",
+        "vram_hit_pct": 45.8,
+        "cpu_ms_tok": 22.3,
+        "router_wait_ms_tok": 37.0,
+        "serve_line": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4512 ms (425.7 tok/s), 128 generated in 4321 ms (29.6 tok/s), drafts accepted 94 of 113; experts from VRAM 45.8% (16387/35760), CPU experts 22.3 ms/tok, router wait 37.0 ms/tok"
+      },
+      {
+        "ready_s": 8.29,
+        "req_wall_s": 8.69,
+        "loaded_s": 7.0,
+        "vram_slots": 162,
+        "threads": 8,
+        "prompt_tokens": 1921,
+        "prefill_tok_s": 422.1,
+        "generated": 128,
+        "decode_tok_s": 31.1,
+        "drafts": "96/110",
+        "vram_hit_pct": 43.5,
+        "cpu_ms_tok": 21.5,
+        "router_wait_ms_tok": 36.7,
+        "serve_line": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4551 ms (422.1 tok/s), 128 generated in 4116 ms (31.1 tok/s), drafts accepted 96 of 110; experts from VRAM 43.5% (15130/34800), CPU experts 21.5 ms/tok, router wait 36.7 ms/tok"
+      }
+    ]
+  }
+]

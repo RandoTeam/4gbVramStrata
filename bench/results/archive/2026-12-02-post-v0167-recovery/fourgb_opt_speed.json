@@ -1,0 +1,513 @@
+[
+  {
+    "arm": "clover_v0167",
+    "ready_s": 7.63,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 6.3 s; 897 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 7.37,
+        "content": "",
+        "reasoning": "We need answer in own words, three sentences. Need answer question based on document. Need concise. Let's parse.\n\nQuestion: \"in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer in three sentences. Document says: \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept. That check is what makes a short answer faster than its raw per-token cost, and",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3862 ms (493.1 tok/s), 128 generated in 3493 ms (36.6 tok/s), drafts accepted 43 of 63; experts from VRAM 66.4% (27685/41705), CPU experts 13.7 ms/tok, router wait 34.9 ms/tok, 1823 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 0,
+          "prompt_read": 1904,
+          "prefill_ms": 3862,
+          "prefill_tok_s": 493.1,
+          "generated_tokens": 128,
+          "decode_ms": 3493,
+          "decode_tok_s": 36.64,
+          "drafts": "43/63",
+          "gpu_hit_pct": 66.4,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 3.57,
+        "content": "",
+        "reasoning": "We need answer in own words, three sentences. Need use document. Question: why speed of answer depend on predictable text, and what draft head has to do. Need answer three sentences. Need concise.\n\nLet's craft: The draft head guesses next tokens cheaply; the model verifies them in one pass, and accepted guesses are kept, so predictable text yields more accepted guesses and thus more tokens per pass. When guesses are wrong, only first token is kept and rest discarded, so unpredictable text forces the model to recompute more tokens. Therefore the measured acceptance rate of draft guesses is the best predictor of answer speed.\n\nNeed ensure",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 1903
+          }
+        },
+        "engine_log": "strata-fourgbvram: the expert cache 1245 -> 1346 experts (1.36 GiB) for the VRAM free now, 128 MiB left\nstrata serve: prompt 1904 tokens = 1903 reused + 1 read in 55 ms (18.2 tok/s), 128 generated in 3513 ms (36.4 tok/s); experts from VRAM 76.5% (27099/35430), CPU experts 9.7 ms/tok, router wait 10.3 ms/tok, 326 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 1903,
+          "prompt_read": 1,
+          "prefill_ms": 55,
+          "prefill_tok_s": 18.2,
+          "generated_tokens": 128,
+          "decode_ms": 3513,
+          "decode_tok_s": 36.44,
+          "drafts": null,
+          "gpu_hit_pct": 76.5,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "clover_bell_nographs",
+    "ready_s": 7.42,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 6.2 s; 895 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 7.82,
+        "content": "",
+        "reasoning": "We need answer. Need answer in three sentences. Need use document. Question: \"in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed craft exactly three sentences. Need explain based on doc. Let's parse relevant doc.\n\nParagraph 4: \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept. That check is what makes a short answer faster than its raw per-token",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3900 ms (488.2 tok/s), 128 generated in 3905 ms (32.8 tok/s), drafts accepted 49 of 73; experts from VRAM 56.1% (28079/50036), CPU experts 16.4 ms/tok, router wait 26.4 ms/tok, 1768 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 0,
+          "prompt_read": 1904,
+          "prefill_ms": 3900,
+          "prefill_tok_s": 488.2,
+          "generated_tokens": 128,
+          "decode_ms": 3905,
+          "decode_tok_s": 32.78,
+          "drafts": "49/73",
+          "gpu_hit_pct": 56.1,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 3.77,
+        "content": "",
+        "reasoning": "We need answer in three sentences. Need use document. Question: \"in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer in own words, three sentences. Based on doc: draft head guesses next few tokens cheaply; checking them costs one pass. When guesses right, answer moves several tokens at a time; when wrong, model keeps first token and throws rest. Measured share accepted guesses is best predictor of speed. Speed depends on predictability because predictable text leads to more accepted draft tokens",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 1903
+          }
+        },
+        "engine_log": "strata-fourgbvram: the expert cache 1243 -> 1344 experts (1.35 GiB) for the VRAM free now, 128 MiB left\nstrata serve: prompt 1904 tokens = 1903 reused + 1 read in 56 ms (17.8 tok/s), 128 generated in 3709 ms (34.5 tok/s), drafts accepted 27 of 44; experts from VRAM 66.4% (30809/46400), CPU experts 12.4 ms/tok, router wait 0.0 ms/tok, 202 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 1903,
+          "prompt_read": 1,
+          "prefill_ms": 56,
+          "prefill_tok_s": 17.8,
+          "generated_tokens": 128,
+          "decode_ms": 3709,
+          "decode_tok_s": 34.51,
+          "drafts": "27/44",
+          "gpu_hit_pct": 66.4,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "clover_bell_graphs",
+    "ready_s": 7.22,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 6.0 s; 895 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 7.42,
+        "content": "",
+        "reasoning": "We need answer in own words, three sentences. Need answer question based on document. Need concise. Let's parse.\n\nQuestion: \"in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer in three sentences. Document says: \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept. That check is what makes a short answer faster than its raw per-token cost, and",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3818 ms (498.6 tok/s), 128 generated in 3592 ms (35.6 tok/s), drafts accepted 49 of 75; experts from VRAM 56.5% (28462/50354), CPU experts 14.9 ms/tok, router wait 25.9 ms/tok, 1791 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 0,
+          "prompt_read": 1904,
+          "prefill_ms": 3818,
+          "prefill_tok_s": 498.6,
+          "generated_tokens": 128,
+          "decode_ms": 3592,
+          "decode_tok_s": 35.63,
+          "drafts": "49/75",
+          "gpu_hit_pct": 56.5,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 3.89,
+        "content": "",
+        "reasoning": "We need answer in own words, three sentences. Need use document. Question: why speed of answer depend on predictable text, and what draft head has to do with it? Answer in three sentences.\n\nNeed craft concise. Document says: draft head guesses next few tokens cheap; checking them costs one pass. When guesses right answer moves several tokens at a time; when wrong model keeps first token and throws rest. Measured share accepted guesses is best predictor of how fast answer written. Speed depends on predictability because predictable text yields more accepted guesses, so more tokens per model pass; unpredictable text causes more rejections and token-by-token generation",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1904,
+          "completion_tokens": 128,
+          "total_tokens": 2032,
+          "prompt_tokens_details": {
+            "cached_tokens": 1903
+          }
+        },
+        "engine_log": "strata serve: prompt 1904 tokens = 1903 reused + 1 read in 36 ms (27.9 tok/s), 128 generated in 3846 ms (33.3 tok/s), drafts accepted 9 of 26; experts from VRAM 64.5% (29941/46400), CPU experts 13.7 ms/tok, router wait 0.0 ms/tok, 206 swapped; KV 44 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1904,
+          "prompt_reused": 1903,
+          "prompt_read": 1,
+          "prefill_ms": 36,
+          "prefill_tok_s": 27.9,
+          "generated_tokens": 128,
+          "decode_ms": 3846,
+          "decode_tok_s": 33.28,
+          "drafts": "9/26",
+          "gpu_hit_pct": 64.5,
+          "kv_vram_mib": 44,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "gemma4_v0167",
+    "ready_s": 9.03,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 7.4 s; 162 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 8.85,
+        "content": "",
+        "reasoning": "\n*   Role: Senior C++ Engineer.\n*   Source: Provided document \"How the engine keeps a mixture-of-experts model on a small card\".\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it?\"\n*   Constraint: Answer in exactly three sentences.\n\n    *   \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept. That check is",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1921,
+          "completion_tokens": 128,
+          "total_tokens": 2049,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4612 ms (416.5 tok/s), 128 generated in 4217 ms (30.4 tok/s), drafts accepted 97 of 114; experts from VRAM 53.5% (19007/35520), CPU experts 22.3 ms/tok, router wait 36.8 ms/tok, 586 swapped; KV 80 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1921,
+          "prompt_reused": 0,
+          "prompt_read": 1921,
+          "prefill_ms": 4612,
+          "prefill_tok_s": 416.5,
+          "generated_tokens": 128,
+          "decode_ms": 4217,
+          "decode_tok_s": 30.35,
+          "drafts": "97/114",
+          "gpu_hit_pct": 53.5,
+          "kv_vram_mib": 80,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 3.71,
+        "content": "",
+        "reasoning": "\n*   Role: Senior C++ Engineer.\n*   Source: Provided document \"How the engine keeps a mixture-of-experts model on a small card\".\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it?\"\n*   Constraint: Answer in exactly three sentences.\n\n    *   \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept.\"\n    *",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1921,
+          "completion_tokens": 128,
+          "total_tokens": 2049,
+          "prompt_tokens_details": {
+            "cached_tokens": 1920
+          }
+        },
+        "engine_log": "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 76 ms (13.1 tok/s), 128 generated in 3625 ms (35.3 tok/s), drafts accepted 90 of 100; experts from VRAM 58.3% (19459/33360), CPU experts 18.0 ms/tok, router wait 6.4 ms/tok, 13 swapped; KV 80 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1921,
+          "prompt_reused": 1920,
+          "prompt_read": 1,
+          "prefill_ms": 76,
+          "prefill_tok_s": 13.1,
+          "generated_tokens": 128,
+          "decode_ms": 3625,
+          "decode_tok_s": 35.31,
+          "drafts": "90/100",
+          "gpu_hit_pct": 58.3,
+          "kv_vram_mib": 80,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "gemma4_bell",
+    "ready_s": 10.64,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 9.2 s; 161 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 9.58,
+        "content": "",
+        "reasoning": "\n*   Role: Senior C++ Engineer.\n*   Source: Provided document about Mixture-of-Experts (MoE) models and engine optimization.\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it?\"\n*   Constraint: Answer in exactly three sentences.\n\n    *   \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept.\"\n    *   \"",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1921,
+          "completion_tokens": 128,
+          "total_tokens": 2049,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4473 ms (429.5 tok/s), 128 generated in 5090 ms (25.1 tok/s), drafts accepted 94 of 112; experts from VRAM 29.8% (10644/35760), CPU experts 28.1 ms/tok, router wait 29.5 ms/tok, 612 swapped; KV 80 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1921,
+          "prompt_reused": 0,
+          "prompt_read": 1921,
+          "prefill_ms": 4473,
+          "prefill_tok_s": 429.5,
+          "generated_tokens": 128,
+          "decode_ms": 5090,
+          "decode_tok_s": 25.15,
+          "drafts": "94/112",
+          "gpu_hit_pct": 29.8,
+          "kv_vram_mib": 80,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 4.26,
+        "content": "",
+        "reasoning": "\n*   Role: Senior C++ Engineer.\n*   Source: Provided document about Mixture-of-Experts (MoE) models and engine optimization.\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it?\"\n*   Constraint: Answer in exactly three sentences.\n\n    *   \"Writing an answer is one token at a time: the draft head guesses a few tokens ahead, the model checks them all in one pass, and the accepted ones are kept.\"\n    *   \"",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1921,
+          "completion_tokens": 128,
+          "total_tokens": 2049,
+          "prompt_tokens_details": {
+            "cached_tokens": 1920
+          }
+        },
+        "engine_log": "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 83 ms (12.1 tok/s), 128 generated in 4177 ms (30.6 tok/s), drafts accepted 85 of 93; experts from VRAM 40.4% (13283/32880), CPU experts 21.1 ms/tok, router wait 0.0 ms/tok, 7 swapped; KV 80 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1921,
+          "prompt_reused": 1920,
+          "prompt_read": 1,
+          "prefill_ms": 83,
+          "prefill_tok_s": 12.1,
+          "generated_tokens": 128,
+          "decode_ms": 4177,
+          "decode_tok_s": 30.64,
+          "drafts": "85/93",
+          "gpu_hit_pct": 40.4,
+          "kv_vram_mib": 80,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "inkling_v0167",
+    "ready_s": 17.65,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 16.4 s; 334 of 3072 routed experts in VRAM (1.3 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 15.46,
+        "content": "",
+        "reasoning": "The user wants a 3-sentence answer in my own words, based on the document. Need answer why speed of an answer depends on predictability and draft head role.\n\nNeed craft concise. Mention writing is one token at a time; draft head guesses a few tokens ahead cheaply; model checks them in one pass; accepted guesses move several tokens at once, wrong guesses keep only first token and discard rest. Predictable text means more guesses accepted, fewer passes, faster; unpredictable text means fewer accepted, more checks/restarts, slower.\n\nNeed ensure three sentences exactly",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1981,
+          "completion_tokens": 128,
+          "total_tokens": 2109,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1981 tokens = 0 reused + 1981 read in 9600 ms (206.3 tok/s), 128 generated in 5853 ms (21.9 tok/s); experts from VRAM 79.8% (42036/52645), CPU experts 20.5 ms/tok, router wait 64.7 ms/tok, 842 swapped; KV 96 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1981,
+          "prompt_reused": 0,
+          "prompt_read": 1981,
+          "prefill_ms": 9600,
+          "prefill_tok_s": 206.3,
+          "generated_tokens": 128,
+          "decode_ms": 5853,
+          "decode_tok_s": 21.87,
+          "drafts": null,
+          "gpu_hit_pct": 79.8,
+          "kv_vram_mib": 96,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 5.28,
+        "content": "",
+        "reasoning": "The user wants a three-sentence answer in my own words, based on the document. Need answer why speed of an answer depends on predictability of text and draft head role.\n\nNeed craft concise 3 sentences. Mention writing is one token at a time; draft head guesses several tokens ahead cheaply; model checks all guesses in one pass; accepted guesses move answer several tokens at a time, wrong guesses keep only first token and discard rest. Predictable text -> draft head guesses right more often -> more accepted -> faster; unpredictable -> fewer accepted -> slower.\n\nNeed ensure",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1981,
+          "completion_tokens": 128,
+          "total_tokens": 2109,
+          "prompt_tokens_details": {
+            "cached_tokens": 1980
+          }
+        },
+        "engine_log": "strata serve: prompt 1981 tokens = 1980 reused + 1 read in 70 ms (14.3 tok/s), 128 generated in 5207 ms (24.6 tok/s); experts from VRAM 87.3% (42892/49152), CPU experts 13.1 ms/tok, router wait 0.0 ms/tok, 56 swapped; KV 96 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1981,
+          "prompt_reused": 1980,
+          "prompt_read": 1,
+          "prefill_ms": 70,
+          "prefill_tok_s": 14.3,
+          "generated_tokens": 128,
+          "decode_ms": 5207,
+          "decode_tok_s": 24.58,
+          "drafts": null,
+          "gpu_hit_pct": 87.3,
+          "kv_vram_mib": 96,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  },
+  {
+    "arm": "inkling_fastload",
+    "ready_s": 10.44,
+    "startup": {
+      "fourgb_loaded": "strata-fourgbvram: loaded in 9.2 s; 334 of 3072 routed experts in VRAM (1.3 GiB), 6 CPU threads"
+    },
+    "requests": [
+      {
+        "elapsed_s": 15.06,
+        "content": "",
+        "reasoning": "The user asks the question: \" in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\nNeed answer in three sentences.\n\n",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1981,
+          "completion_tokens": 128,
+          "total_tokens": 2109,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "engine_log": "strata serve: prompt 1981 tokens = 0 reused + 1981 read in 9550 ms (207.4 tok/s), 128 generated in 5503 ms (23.3 tok/s); experts from VRAM 82.4% (43394/52640), CPU experts 18.2 ms/tok, router wait 64.6 ms/tok, 797 swapped; KV 96 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1981,
+          "prompt_reused": 0,
+          "prompt_read": 1981,
+          "prefill_ms": 9550,
+          "prefill_tok_s": 207.4,
+          "generated_tokens": 128,
+          "decode_ms": 5503,
+          "decode_tok_s": 23.26,
+          "drafts": null,
+          "gpu_hit_pct": 82.4,
+          "kv_vram_mib": 96,
+          "kv_ram_mib": 0
+        },
+        "name": "p1"
+      },
+      {
+        "elapsed_s": 5.19,
+        "content": "",
+        "reasoning": "The user asks: \" in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer based document. Need three sentences. Need explain: draft head guesses next few tokens, check them all in one pass, accepted ones kept. The measured share of accepted guesses is single best predictor of how fast an answer will be written.\n\nNeed answer in own words. 3 sentences.\n\nNeed answer: The speed of an answer depends on how predictable its text is because draft",
+        "finish_reason": "length",
+        "usage": {
+          "prompt_tokens": 1981,
+          "completion_tokens": 128,
+          "total_tokens": 2109,
+          "prompt_tokens_details": {
+            "cached_tokens": 1980
+          }
+        },
+        "engine_log": "strata serve: prompt 1981 tokens = 1980 reused + 1 read in 63 ms (15.8 tok/s), 128 generated in 5124 ms (25.0 tok/s); experts from VRAM 86.3% (42415/49152), CPU experts 13.5 ms/tok, router wait 0.0 ms/tok, 116 swapped; KV 96 MiB VRAM / 0 MiB RAM",
+        "telemetry": {
+          "overflow_count": 0,
+          "segments": 1,
+          "prompt_tokens": 1981,
+          "prompt_reused": 1980,
+          "prompt_read": 1,
+          "prefill_ms": 63,
+          "prefill_tok_s": 15.8,
+          "generated_tokens": 128,
+          "decode_ms": 5124,
+          "decode_tok_s": 24.98,
+          "drafts": null,
+          "gpu_hit_pct": 86.3,
+          "kv_vram_mib": 96,
+          "kv_ram_mib": 0
+        },
+        "name": "p2"
+      }
+    ]
+  }
+]

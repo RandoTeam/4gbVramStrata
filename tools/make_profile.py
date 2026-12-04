@@ -70,12 +70,15 @@ def write_profile(path, ranked, n_expert=N_EXPERT):
             f.write(struct.pack("<%di" % n_expert, *table[layer]))
 
 
-def rank_profile(base_pairs, trace_freq, n_expert=N_EXPERT, no_base=False, reorder=False):
+def rank_profile(base_pairs, trace_freq, n_expert=N_EXPERT, no_base=False, reorder=False,
+                 keep_base_top=0, min_count=1):
     """The ranked (layer, expert) list and the counts it was built from (`base`, `trace`, `fill`).
 
     Default: the base's order, then the traces' pairs most frequent first, then the fill.  With `reorder` (or
     `no_base`) the traces' pairs come first, so a base that already ranks every pair no longer hides them; the base
-    (unless `no_base`) and then the fill follow.  A base is never reordered against itself - it only ever fills."""
+    (unless `no_base`) and then the fill follow.  When `reorder`, not `no_base`, and `keep_base_top > 0`, the top
+    `keep_base_top` base pairs stay pinned ahead of trace pairs with count >= `min_count` so universal GPU hubs are
+    preserved while hot workload experts enter pinned RAM."""
     ranked, seen, counts = [], set(), defaultdict(int)
 
     def take(pairs, key):
@@ -86,18 +89,29 @@ def rank_profile(base_pairs, trace_freq, n_expert=N_EXPERT, no_base=False, reord
                 ranked.append(p)
                 counts[key] += 1
 
-    trace_pairs = [p for p, _ in sorted(trace_freq.items(), key=lambda kv: (-kv[1], kv[0]))]
-    if no_base or reorder:
-        take(trace_pairs, "trace")
-    if not no_base:
-        take(base_pairs, "base")
-    if not (no_base or reorder):
-        take(trace_pairs, "trace")
+    sorted_trace = sorted(trace_freq.items(), key=lambda kv: (-kv[1], kv[0]))
+    hot_trace_pairs = [p for p, c in sorted_trace if c >= min_count]
+    cold_trace_pairs = [p for p, c in sorted_trace if c < min_count]
+    trace_pairs = [p for p, _ in sorted_trace]
+    if reorder and not no_base and keep_base_top > 0:
+        take(base_pairs[:keep_base_top], "base")
+        take(hot_trace_pairs, "trace")
+        take(base_pairs[keep_base_top:], "base")
+        if cold_trace_pairs:
+            take(cold_trace_pairs, "trace")
+    else:
+        if no_base or reorder:
+            take(trace_pairs, "trace")
+        if not no_base:
+            take(base_pairs, "base")
+        if not (no_base or reorder):
+            take(trace_pairs, "trace")
     take(((layer, e) for e in range(n_expert) for layer in range(N_LAYER)), "fill")
     return ranked, counts
 
 
 def main():
+    global N_LAYER
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("traces", nargs="*", help="routing traces from --dump-routing")
     ap.add_argument("--base", default=str(ROOT / "data" / "expert-profile.bin"), help="ranking to keep first")
@@ -105,9 +119,17 @@ def main():
     ap.add_argument("--reorder", action="store_true",
                     help="rank the traces' pairs before the base's (the base, then the fill, follow); needed with a "
                          "base that already ranks every pair, where --base alone cannot change the order")
+    ap.add_argument("--keep-base-top", type=int, default=0,
+                    help="with --reorder, keep the top N base pairs first before trace promotion (default 0)")
+    ap.add_argument("--min-count", type=int, default=1,
+                    help="minimum trace count before a trace pair is promoted under --keep-base-top (default 1)")
     ap.add_argument("--out", default=str(ROOT / "data" / "expert-profile.bin"))
     ap.add_argument("--n-expert", type=int, default=N_EXPERT, help="experts per layer (default 512)")
+    ap.add_argument("--n-layer", type=int, default=N_LAYER, help="routing layers (default 48; q4_lite is 40)")
     a = ap.parse_args()
+    if a.n_layer <= 0:
+        ap.error("--n-layer must be positive")
+    N_LAYER = a.n_layer
 
     ne = a.n_expert
     freq = defaultdict(int)
@@ -115,7 +137,15 @@ def main():
         for p, c in read_trace(t, ne).items():
             freq[p] += c
     base_pairs = [] if a.no_base else read_profile(a.base, ne)
-    ranked, counts = rank_profile(base_pairs, freq, ne, no_base=a.no_base, reorder=a.reorder)
+    ranked, counts = rank_profile(
+        base_pairs,
+        freq,
+        ne,
+        no_base=a.no_base,
+        reorder=a.reorder,
+        keep_base_top=max(0, a.keep_base_top),
+        min_count=max(1, a.min_count),
+    )
     write_profile(a.out, ranked, ne)
     assert read_profile(a.out, ne) == ranked, "the profile did not survive the round trip"
     print(f"wrote {a.out}: {len(ranked)} ranked pairs ({counts['base']} from the base, {counts['trace']} from the "

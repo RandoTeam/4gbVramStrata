@@ -1,0 +1,18 @@
+{
+  "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+  "ok": false,
+  "canvas_ok": false,
+  "non_blank": false,
+  "center_non_black_pct": 100.0,
+  "center_rgb_std": 2.42,
+  "canvases": [],
+  "error_count": 1,
+  "errors": [
+    {
+      "type": "error",
+      "message": "SyntaxError: unexpected token: identifier",
+      "line": 196
+    }
+  ],
+  "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover_html.png"
+}

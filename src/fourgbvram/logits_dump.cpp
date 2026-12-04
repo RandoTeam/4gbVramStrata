@@ -35,7 +35,7 @@ const char* const kUsage =
     "  --vocab N              write a row's first N scores (Inkling 2: 200058, the unpadded vocabulary)\n"
     "  --max-context N        the engine's context (default 4096)\n"
     "  --prompt-batch N       the prompt's tokens a call, as strata-fourgbvram's\n"
-    "  --kv fp16|fp8          the attention caches' format, as strata-fourgbvram's\n"
+    "  --kv fp16|fp8|q8_0     the attention caches' format, as strata-fourgbvram's\n"
     "  --threads N            the CPU experts' threads\n"
     "  --no-graphs            no recorded launches\n"
     "  --no-gpu-experts       every routed expert on the CPU\n"
@@ -155,7 +155,8 @@ int main(int argc, char** argv) {
                 const std::string f = val();
                 if (f == "fp16") o.kv_format = strata::fourgbvram::KvFmt::kFp16;
                 else if (f == "fp8") o.kv_format = strata::fourgbvram::KvFmt::kFp8;
-                else throw std::runtime_error("--kv is fp16 or fp8");
+                else if (f == "q8_0") o.kv_format = strata::fourgbvram::KvFmt::kQ8_0;
+                else throw std::runtime_error("--kv is fp16, fp8 or q8_0");
             } else if (a == "--threads") o.threads = number(a, val(), 0);
             else if (a == "--no-graphs") o.graphs = false;
             else if (a == "--no-gpu-experts") o.gpu_experts = false;

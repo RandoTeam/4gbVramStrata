@@ -74,6 +74,8 @@ the visible answer starts: use 2000 and up.
 - **Never measure while a build or another heavy job runs.** The same gate read 27.5 tokens/s quiet and 15.9 during a
   CUDA build; that mistake cost a day and a false regression report.
 - **Never delete or truncate a log.** `bench/speed/runs.log` is append-only; the server logs are evidence.
+- **Keep one continuous append-only progression:** Every verified optimization phase MUST save its artifacts in its own dated folder under `bench/results/archive/<YYYY-MM-DD>-<tag>/`, append (never edit or delete) records to `bench/baselines/HISTORY.jsonl`, and append a new dated comparison block in `docs/BENCH-4GB.md` anchored to the frozen release baselines in `bench/baselines/REGISTRY.json`. Never mix HTTP vs CLI tasks, different prompts, or `powersave` vs `performance` governors in the same comparison column.
+- **Report briefly after every step:** Break multi-step optimization phases into short, independently verifiable steps (~15–20 min each) and send a concise interim report to the user after each step (what changed, 1–3 concrete before/after numbers, pass/fail) rather than running large opaque test batches.
 - Every number names its prompt, binary, settings, number of runs and task. A number that did not reproduce is marked
   "not reproduced" beside the number that replaced it, never quietly rewritten.
 
@@ -143,6 +145,7 @@ one line — mechanism, expected effect, how it would be measured — before any
 
 ## Do not
 
+- **Do not lower KV-cache or model weight precision without explicit owner approval and proven necessity.** Do not propose or enable lossy KV quantization (`--kv int8`, `--kv k8v5`, `--kv q4_0`) or lower weight quants on models that already fit cleanly (e.g., Gemma 4 `FP16` KV or Inkling `FP8` KV): small local models lose reasoning and long-context fidelity under extra quantization. Prioritize mathematically lossless optimizations (kernels, staging, memory layout, CPU-GPU overlap, scheduling).
 - Do not port Strata 0.2.x (multi-GPU, Mac) or add DFlash2 on 4 GB: 0.7 GB of drafter is about 660 expert slots.
 - Do not quote inherited pages (`docs/DETAILS.md`, `docs/BACKENDS.md`, `docs/AMD_HIP.md`, `docs/INTEL.md`, …) as
   evidence for this laptop; their numbers were measured on a 5090, an 8 GB laptop, AMD, Intel or Mac.

@@ -2554,11 +2554,11 @@ int64_t FileExpertSource::prefetch_begin(int64_t layer, const int64_t* experts, 
     prefetch_end();
     async_todo_.clear();
     async_fill_us_ = 0;
-    static const int mode_env = [] {   // as the dispatch reads it (0.2.0: unset = 4 for the GGUF read in place on Linux)
+    static const int mode_env = [] {   // as the dispatch reads it (0.2.0: unset = 4 for the GGUF read in place on Linux, 3 with partial RAM copy)
         const char* v = std::getenv("STRATA_COLD_OVERLAP");
         return v == nullptr || v[0] == '\0' ? -1 : std::atoi(v);
     }();
-    const int mode = mode_env >= 0 ? mode_env : (linux_file_defaults() ? 4 : 0);
+    const int mode = mode_env >= 0 ? mode_env : default_cold_mode();
     claim_todo(layer, experts, n, async_todo_, pending, mode >= 3);
     if (mode == 4) {   // zero-copy only: the blobs that must be read are read here, as `prefetch` reads them
         const auto t0 = std::chrono::steady_clock::now();
@@ -3030,7 +3030,7 @@ bool FileExpertSource::drop_mapping_verified(std::string& why) {
 }
 
 bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__linux__)
     if (const char* v = std::getenv("STRATA_STARTUP_UNBUFFERED"); v != nullptr && v[0] != '\0' && std::atoi(v) == 0) {
         why = "STRATA_STARTUP_UNBUFFERED=0";
         return false;
@@ -3055,6 +3055,7 @@ bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
         if (m == nullptr) { why = "the first blob is not mapped"; return false; }
         std::memcpy(ref.data(), m, ref.size());
     }
+#if defined(_WIN32)
     // NTFS runs the unbuffered reads of a file one at a time while it is mapped or open buffered (drop_mapping), so
     // the view(s), the section(s) and the handle(s) all go (both experts.bin and GGUF shards in place).
     if (!maps_.empty()) {
@@ -3074,6 +3075,7 @@ bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
         file_ = nullptr;
     }
     unmapped_ = true;
+#endif
     std::string fail;
     if (open_direct(fail)) {
         // the first blob both ways: a drive that does not read it unbuffered keeps the mapped copy
@@ -3083,8 +3085,13 @@ bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
             startup_ub_ = true;
             startup_blob_bytes_ = file_blob_bytes_.load();
             startup_us_ = file_us_.load();
-            char note[96];
-            std::snprintf(note, sizeof note, "the view closed until the RAM copy is built; %.0f ms",
+            char note[128];
+            std::snprintf(note, sizeof note,
+#if defined(_WIN32)
+                          "the view closed until the RAM copy is built; %.0f ms",
+#else
+                          "O_DIRECT handles open for startup fill (page cache bypassed); %.0f ms",
+#endif
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             why = note;
             return true;
@@ -3092,14 +3099,20 @@ bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
         fail = "an unbuffered read of the first blob failed or differed from the mapping";
         for (void* d : direct_) close_direct(d);
         direct_.clear();
-        std::lock_guard<std::mutex> lk(stage_mu_);
-        stage_blob_ = 0;
+        if (role_ptr_.empty()) {
+            std::lock_guard<std::mutex> lk(stage_mu_);
+            stage_blob_ = 0;
+        }
     }
+#if defined(_WIN32)
     std::string again;
     why = map_view(again) ? fail : fail + "; " + again;
+#else
+    why = fail;
+#endif
     return false;
 #else
-    why = "Windows only";
+    why = "Windows and Linux only";
     return false;
 #endif
 }
@@ -3107,23 +3120,28 @@ bool FileExpertSource::begin_startup_unbuffered(std::string& why) {
 bool FileExpertSource::end_startup_unbuffered(std::string& why) {
     if (!startup_ub_) return true;
     startup_ub_ = false;
-    // the view first: closing the unbuffered handles beside a buffered one purges nothing
-    if (!map_view(why)) {
+    // the view first (Windows): closing the unbuffered handles beside a buffered one purges nothing
+    if (unmapped_ && !map_view(why)) {
         why += ": the file tier reads it unbuffered";
         return false;   // as after drop_mapping: every read goes through read_direct
     }
     for (void* d : direct_) close_direct(d);
     direct_.clear();
-    {   // the mapped tier hands out the mapping: the startup's stage buffers go
+    {   // clear startup staging buffers cleanly while preserving stage_blob_ when GGUF-in-place still stages reads
         std::lock_guard<std::mutex> lk(stage_mu_);
+        if (!stage_ev_.empty()) (void) cudaDeviceSynchronize();
+        stage_free_events();
         stage_buf_.clear();
+        stage_idx_.clear();
+        stage_ev_.clear();
+        stage_ev_live_.clear();
         stage_key_.clear();
         stage_epoch_.clear();
         stage_used_.clear();
         stage_busy_.clear();
         stage_pf_.clear();
         stage_of_.clear();
-        stage_blob_ = 0;
+        if (role_ptr_.empty()) stage_blob_ = 0;
     }
     file_blob_bytes_.store(startup_blob_bytes_);
     file_us_.store(startup_us_);
@@ -3887,7 +3905,8 @@ bool FileExpertSource::copy_blob(int64_t layer, int64_t expert, uint8_t* dst) {
 // copy_blob made one ~2 MB request each - and NTFS serves the unbuffered reads of a mapped file one at a time, so the
 // request size is what sets the rate (see read_direct).  The blobs the RAM copy holds are copied as before.
 bool FileExpertSource::copy_blobs(const int32_t* layers, const int32_t* experts, uint8_t* const* dst, size_t n) {
-    if ((direct_.empty() && pdirect_.empty()) || n <= 1) return ExpertSource::copy_blobs(layers, experts, dst, n);
+    if ((direct_.empty() && pdirect_.empty()) || (pdirect_.empty() && n <= 1))
+        return ExpertSource::copy_blobs(layers, experts, dst, n);
     thread_local std::vector<Fill> fills;
     fills.clear();
     uint64_t bytes = 0;
@@ -3990,32 +4009,38 @@ bool FileExpertSource::pin_cache_complement(
     const auto pin_t0 = std::chrono::steady_clock::now();
     if (base_ == nullptr) { err = "FileExpertSource: open the mapped experts before pinning a complement"; return false; }
     if (complement_ready_) { err = "FileExpertSource: the cache complement is already pinned"; return false; }
-    if (!cache.valid()) { err = "FileExpertSource: the GPU expert cache is not open"; return false; }
-    if (cache.fills() != cache.resident()) {
-        err = "FileExpertSource: the GPU expert cache is not fully filled";
-        return false;
-    }
-    const cudaError_t sync = cudaDeviceSynchronize();
-    if (sync != cudaSuccess) {
-        err = std::string("FileExpertSource: GPU expert cache is not ready: ") + cudaGetErrorString(sync);
-        (void) cudaGetLastError();
-        return false;
+    const bool cache_open = cache.valid();
+    if (cache_open) {
+        if (cache.fills() != cache.resident()) {
+            err = "FileExpertSource: the GPU expert cache is not fully filled";
+            return false;
+        }
+        const cudaError_t sync = cudaDeviceSynchronize();
+        if (sync != cudaSuccess) {
+            err = std::string("FileExpertSource: GPU expert cache is not ready: ") + cudaGetErrorString(sync);
+            (void) cudaGetLastError();
+            return false;
+        }
     }
 
     // The GPU cache's experts, and the bytes each slot's expert takes here (for the lend region below).
-    const int64_t n_slots = cache.slots();
+    // When the GPU cache is closed (Track 6A 0-slot mode), primary_gpu_pairs stays empty so the complement
+    // covers every routed expert (capped by budget_bytes if set).
+    const int64_t n_slots = cache_open ? cache.slots() : 0;
     std::vector<std::pair<int32_t, int32_t>> primary_gpu_pairs;
     std::vector<int32_t> pair_slot;
     std::vector<uint64_t> slot_bytes((size_t) std::max<int64_t>(n_slots, 0), 0);
-    primary_gpu_pairs.reserve((size_t) cache.resident());
-    pair_slot.reserve((size_t) cache.resident());
-    for (int64_t layer = 0; layer < n_layers_; ++layer) {
-        for (int64_t expert = 0; expert < n_expert_; ++expert) {
-            const int32_t slot = cache.slot_of(layer, expert);
-            if (slot == kNotResident) continue;
-            primary_gpu_pairs.emplace_back((int32_t) layer, (int32_t) expert);
-            pair_slot.push_back(slot);
-            if (slot >= 0 && slot < n_slots) slot_bytes[(size_t) slot] = layer_blob_bytes_[(size_t) layer];
+    if (cache_open) {
+        primary_gpu_pairs.reserve((size_t) cache.resident());
+        pair_slot.reserve((size_t) cache.resident());
+        for (int64_t layer = 0; layer < n_layers_; ++layer) {
+            for (int64_t expert = 0; expert < n_expert_; ++expert) {
+                const int32_t slot = cache.slot_of(layer, expert);
+                if (slot == kNotResident) continue;
+                primary_gpu_pairs.emplace_back((int32_t) layer, (int32_t) expert);
+                pair_slot.push_back(slot);
+                if (slot >= 0 && slot < n_slots) slot_bytes[(size_t) slot] = layer_blob_bytes_[(size_t) layer];
+            }
         }
     }
     std::vector<uint64_t> offsets;
@@ -4128,7 +4153,18 @@ bool FileExpertSource::pin_cache_complement(
                 if (stage_lend_reserve >= budget_bytes) break;
             }
         }
-        const uint64_t comp_cap = budget_bytes - stage_lend_reserve;
+        uint64_t single_lend_reserve = 0;
+        if (stage_lend_regions_.empty() && lend_from_slot >= 0 && lend_from_slot < n_slots && additional_gpu_pairs.empty()) {
+            const uint64_t max_reserve = budget_bytes / 4;
+            for (size_t i = 0; i < primary_gpu_pairs.size(); ++i) {
+                if (pair_slot[i] >= lend_from_slot && pair_slot[i] < n_slots) {
+                    const uint64_t b = layer_blob_bytes_[(size_t) primary_gpu_pairs[i].first];
+                    if (b > max_reserve - single_lend_reserve) break;
+                    single_lend_reserve += b;
+                }
+            }
+        }
+        const uint64_t comp_cap = budget_bytes - stage_lend_reserve - single_lend_reserve;
         uint64_t at = 0;
         int64_t held = 0;
         if (rank != nullptr)
@@ -4468,7 +4504,24 @@ bool FileExpertSource::pin_cache_complement(
                         if (numa.place) numa.touch_step((uint8_t*) arena, got, got + step);   // slices on their nodes
                         else
 #endif
-                            for (uint64_t at = got; at < got + step; at += kPage) ((volatile uint8_t*) arena)[at] = 0;
+                        {
+                            const size_t n_pages = (size_t) ((step + kPage - 1) / kPage);
+                            const size_t nt = std::min<size_t>(
+                                std::max<size_t>(1, (size_t) std::thread::hardware_concurrency() / 2),
+                                std::min<size_t>(6, std::max<size_t>(1, n_pages)));
+                            auto touch_range = [&](size_t p0, size_t p1) {
+                                for (size_t p = p0; p < p1; ++p) {
+                                    const uint64_t off = got + (uint64_t) p * kPage;
+                                    if (off < got + step) ((volatile uint8_t*) arena)[off] = 0;
+                                }
+                            };
+                            std::vector<std::thread> tpool;
+                            tpool.reserve(nt > 0 ? nt - 1 : 0);
+                            for (size_t ti = 1; ti < nt; ++ti)
+                                tpool.emplace_back(touch_range, ti * n_pages / nt, (ti + 1) * n_pages / nt);
+                            touch_range(0, n_pages / nt);
+                            for (auto& t : tpool) t.join();
+                        }
                         got += step;
                     }
                     // cut at an expert boundary: a blob that runs past the registered range would be refused by a
@@ -4561,7 +4614,7 @@ bool FileExpertSource::pin_cache_complement(
                 // (paced: lock_off was set above)
                 const strata::platform::LockResult lr =
                     lock_off < bytes ? strata::platform::lock_resident((uint8_t*) arena + lock_off, bytes - lock_off)
-                                     : strata::platform::LockResult{true, 0, ""};
+                                     : strata::platform::LockResult{true, 0, "", {}};
                 locked = lr.locked_bytes;
                 note += (note.empty() ? "" : "; ") + lr.note;
             }
@@ -5465,7 +5518,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
         const char* v = std::getenv("STRATA_COLD_OVERLAP");
         return v == nullptr || v[0] == '\0' ? -1 : std::clamp(std::atoi(v), 0, 4);
     }();
-    d.cold_mode = cold_env >= 0 ? cold_env : (d.src != nullptr && d.src->linux_file_defaults() ? 4 : 0);
+    d.cold_mode = cold_env >= 0 ? cold_env : (d.src != nullptr ? d.src->default_cold_mode() : 0);
     pt("begin");
     d.src->begin_layer(d.layers, ids, n_tok * k);
     pt("begun");
@@ -5478,7 +5531,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     int32_t kind[kMaxWindowEntries];       // per entry: -1 CPU, 0 VRAM, 1 PCIe
     if (d.plan != nullptr && n <= kMaxWindowEntries && n <= d.plan->cap) {
         int64_t distinct[kMaxWindowEntries], first_of[kMaxWindowEntries];
-        int nd = 0, nmiss = 0;
+        int nd = 0, nmiss = 0, npinned = 0;
         // a helper GPU (RemoteExperts) holding the expert computes it in its own VRAM once begin() claims the row: like
         // the peer tier's, such an expert is no miss of this plan and never part of the PCIe share, which would read it
         // over the primary's link instead (2x RX 6900 XT, IQ3_S, --remote-expert-opt with the probed share 0.39: ~4
@@ -5496,7 +5549,10 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                 distinct[nd++] = i;
                 const int32_t e = ids[i];
                 if (e >= 0 && e < d.n_expert && d.host_res[(size_t) d.layers * (size_t) d.n_expert + (size_t) e] < 0 &&
-                    !(d.peer != nullptr && d.peer->has(d.layers, e)) && !helper_holds(e)) ++nmiss;
+                    !(d.peer != nullptr && d.peer->has(d.layers, e)) && !helper_holds(e)) {
+                    ++nmiss;
+                    if (d.src != nullptr && d.src->pinned(d.layers, e)) ++npinned;
+                }
             }
         }
         // STRATA_ROUTE_TAIL_SKIP=R (default 7 on CUDA serve, =0 off; changes the output): a missed expert that EVERY token of the window routes
@@ -5522,6 +5578,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                     (d.peer != nullptr && d.peer->has(d.layers, e))) continue;   // resident
                 skip_d[q] = true;
                 --nmiss;
+                if (d.src != nullptr && d.src->pinned(d.layers, e)) --npinned;
                 ++d.tail_experts;
             }
         }
@@ -5544,11 +5601,13 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
         const bool pcie_ok = (d.pcie_num > 0 || d.pcie_model.on) && d.src->pcie_layer(d.layers);
         int m = pcie_ok ? d.pcie_model.pick(nmiss, (nmiss * d.pcie_num) >> 8) : 0;
         // STRATA_PCIE_MIN1 (opt-in): the share rounds to 0 for 1-2 misses per layer, so the PCIe lane idles on the typical
-        // decode step; with >= 2 misses give it at least one (the last in routing order).  It only flies if its blob is
-        // pinned (the fetch below checks), else it stays a CPU miss exactly as before.  Read once.
+        // decode step; with >= 2 misses give it at least one (the last pinned miss in routing order).  Wait-free and
+        // non-dropping under --resident-budget-gib: rank PCIe fetches over pinned misses only so unpinned tail misses
+        // cannot zero out the GPU's PCIe share.
         static const bool pcie_min1 = [] { const char* v = std::getenv("STRATA_PCIE_MIN1"); return v && std::atoi(v) != 0; }();
         if (pcie_min1 && pcie_ok && m < 1 && nmiss >= 2) m = 1;
-        int miss_rank = 0, groups = 0, entries = 0, fetches = 0;
+        m = std::min(m, npinned);
+        int pinned_rank = 0, groups = 0, entries = 0, fetches = 0;
         GpuPlanSink& P = *d.plan;
         const uint8_t* dma_src[64];
         int64_t pcie_i0[64];
@@ -5594,8 +5653,9 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                     kd = 0;                        // Foresight: a landed swap-space slot holds it - a GPU group like a hit
                 } else {
                     if (d.fs != nullptr) d.fs->note_miss(d.src, d.layers, e);
-                    if ((fetch_on ? pick[q] : miss_rank >= nmiss - m) && fetches < P.staging_cap && fetches < 64) {
-                        const uint8_t* src = d.src->pinned(d.layers, e) ? d.src->blob(d.layers, e) : nullptr;
+                    const bool is_pinned = d.src != nullptr && d.src->pinned(d.layers, e);
+                    if ((fetch_on ? pick[q] : (is_pinned && pinned_rank >= npinned - m)) && fetches < P.staging_cap && fetches < 64) {
+                        const uint8_t* src = is_pinned ? d.src->blob(d.layers, e) : nullptr;
                         if (src != nullptr) {
                             kd = 1;
                             dma_src[fetches] = src;
@@ -5603,7 +5663,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                             ++fetches;
                         }
                     }
-                    ++miss_rank;
+                    if (is_pinned) ++pinned_rank;
                 }
             }
             for (int64_t i = i0; i < n; ++i)

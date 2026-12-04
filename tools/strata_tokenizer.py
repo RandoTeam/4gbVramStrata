@@ -148,10 +148,11 @@ GPT4O_PATTERN = (
 
 PRE_PATTERNS = {"glm4": GLM4_PATTERN, "glm5": GLM4_PATTERN,   # every other name: QWEN35_PATTERN, as before
                 "gemma4": GEMMA4_PATTERN, "lfm2": GLM4_PATTERN, "kolibri1": QWEN2_PATTERN,
-                "qwen2": QWEN2_PATTERN, "inkling2": GPT4O_PATTERN}
-PRE_SEQUENCES = {"joyai-llm": DEEPSEEK3_SEQUENCE, "deepseek-v3": DEEPSEEK3_SEQUENCE, "flint": FLINT_SEQUENCE,
-                 "laguna": LAGUNA_SEQUENCE}
-IGNORE_MERGES = ("glm4", "glm5", "lfm2")
+                "qwen2": QWEN2_PATTERN, "inkling2": GPT4O_PATTERN,
+                "qwen4": QWEN35_PATTERN}   # Qwen4-35B-A3B: qwen35's split, ignore_merges on (PR #7774)
+PRE_SEQUENCES = {"joyai-llm": DEEPSEEK3_SEQUENCE, "deepseek-v3": DEEPSEEK3_SEQUENCE, "hunyuan-dense": DEEPSEEK3_SEQUENCE,
+                 "hy_v4": DEEPSEEK3_SEQUENCE, "flint": FLINT_SEQUENCE, "laguna": LAGUNA_SEQUENCE}
+IGNORE_MERGES = ("glm4", "glm5", "lfm2", "qwen4")
 RAW = ("gemma4",)                      # vocabularies of UTF-8 pieces
 MODELS = {"gpt2": None, "gemma4": "gemma4"}   # tokenizer.ggml.model -> the pre-tokenizer it implies, if any
 
@@ -557,17 +558,7 @@ class PromptEncoder:
         self.lock = threading.Lock()
         self.last_reused = 0                            # characters taken from an earlier prompt (for tests)
 
-    def encode(self, text: str, plain=(), store: bool = True) -> list[int]:
-        plain = tuple(sorted(plain))
-        with self.lock:
-            entries = self.entries                      # replaced, never changed in place
-        margin = self.tok.max_special_len - 1
-        src, cut_k = None, -1
-        for e in entries:
-            same = plain_agree_until(e[1], plain, common_prefix_len(e[0], text))
-            k = bisect.bisect_right(e[3], same - margin) - 1   # the last boundary c with c <= same - margin
-            if k >= 0 and (src is None or e[3][k] > src[3][cut_k]):
-                src, cut_k = e, k
+    def _finish(self, text: str, plain: tuple, store: bool, src, cut_k: int) -> list[int]:
         if src is None:
             ids, marks = self.tok.encode_marked(text, parse_special=True, plain=plain)
             ends, counts = [m[0] for m in marks], [m[1] for m in marks]
@@ -588,6 +579,44 @@ class PromptEncoder:
         with self.lock:
             self.entries = [(text, plain, ids, ends, counts)] + [e for e in self.entries if e is not old][:self.keep - 1]
         return list(ids)
+
+    def encode(self, text: str, plain=(), store: bool = True) -> list[int]:
+        plain = tuple(sorted(plain))
+        with self.lock:
+            entries = self.entries                      # replaced, never changed in place
+        for e in entries:
+            if text == e[0] and plain == e[1]:
+                self.last_reused = len(text)
+                return list(e[2])
+        margin = self.tok.max_special_len - 1
+        src, cut_k = None, -1
+        for e in entries:
+            same = plain_agree_until(e[1], plain, common_prefix_len(e[0], text))
+            k = bisect.bisect_right(e[3], same - margin) - 1   # the last boundary c with c <= same - margin
+            if k >= 0 and (src is None or e[3][k] > src[3][cut_k]):
+                src, cut_k = e, k
+        return self._finish(text, plain, store, src, cut_k)
+
+    def encode_known_prefix(self, text: str, shared_chars: int, plain=(), store: bool = True) -> list[int]:
+        """Encode `text` reusing an entry known to share at least `shared_chars` characters and plain spans."""
+        plain = tuple(sorted(plain))
+        with self.lock:
+            entries = self.entries
+        for e in entries:
+            if text == e[0] and plain == e[1]:
+                self.last_reused = len(text)
+                return list(e[2])
+        margin = self.tok.max_special_len - 1
+        src, cut_k = None, -1
+        for e in entries:
+            if len(e[0]) >= shared_chars and e[0][:shared_chars] == text[:shared_chars]:
+                same = plain_agree_until(e[1], plain, shared_chars)
+                k = bisect.bisect_right(e[3], same - margin) - 1
+                if k >= 0 and (src is None or e[3][k] > src[3][cut_k]):
+                    src, cut_k = e, k
+        if src is None:
+            return self.encode(text, plain, store=store)
+        return self._finish(text, plain, store, src, cut_k)
 
     def forget(self, ids: list[int]) -> None:
         """The prompt with these ids was refused: it is not kept."""
@@ -615,6 +644,8 @@ def extract(gguf_path, out_dir) -> dict:
         "pre_pattern_source": "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_GEMMA4)" if tk.raw
                               else "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_DEEPSEEK3_LLM)"
                               if tk.pre_sequence
+                              else "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_QWEN35, ignore_merges)"
+                              if tk.pre == "qwen4"
                               else "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_CHATGLM4)" if tk.ignore_merges
                               else "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_QWEN2)"
                               if tk.pre_pattern == QWEN2_PATTERN

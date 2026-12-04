@@ -83,4 +83,19 @@ inline KvShrinkPlan plan_kv_growth(KvPolicy policy, size_t free_bytes, size_t kv
     return {std::min(deficit, max_cut_bytes), true};
 }
 
+/// Returns how many bytes of host-spilled KV cache may safely be promoted into VRAM after prompt buffers
+/// are released, preserving both the expert-cache floor (`floor_bytes`) and enough reclaimable headroom
+/// (`prompt_need`, so a later take_prompt() can remap prompt/work buffers without OOM) plus `reserve_bytes`.
+inline size_t max_kv_promote_bytes(KvPolicy policy, size_t free_bytes, size_t arena_mapped,
+                                   size_t floor_bytes, size_t prompt_need, size_t reserve_bytes,
+                                   size_t host_kv_bytes) {
+    if (policy == KvPolicy::kHost || host_kv_bytes == 0) return 0;
+    const size_t limit = std::numeric_limits<size_t>::max();
+    const size_t total = free_bytes > limit - arena_mapped ? limit : free_bytes + arena_mapped;
+    const size_t protect = std::max(floor_bytes, prompt_need);
+    const size_t keep = protect > limit - reserve_bytes ? limit : protect + reserve_bytes;
+    if (total <= keep) return 0;
+    return std::min(host_kv_bytes, total - keep);
+}
+
 }  // namespace strata::fourgbvram

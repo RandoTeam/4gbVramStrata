@@ -60,8 +60,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.sh) as well as a module
 from serve.frontend import (INK_END, INK_MSG, INK_TEXT_OPEN, THINK_END, ChatTemplate, Event, InklingOutputParser,  # noqa: E402
-                            OutputParser, anthropic_to_messages, forced_call, gemma_model_turn, images_of,
-                            inkling_forced_call, literal_tags, mark_think_literals, openai_to_messages,
+                            OutputParser, anthropic_to_messages, ends_in_a_quote, forced_call, gemma_model_turn,
+                            images_of, inkling_forced_call, literal_tags, mark_think_literals, openai_to_messages,
                             tool_choice_of, unmark_think_literals, use_family)
 from serve.mcp import McpCancelled, hub_from_config  # noqa: E402
 from serve import runconfig  # noqa: E402
@@ -157,7 +157,7 @@ TURN_OPENERS = {"function": ("<|im_start|>",), "gemma": ("<|turn>",),
                 "inkling": ("<|message_system|>", "<|message_user|>", "<|message_tool|>", "<|message_model|>")}
 # A model whose turns are not its call format's: Laguna writes GLM's calls, and of its turn tags only <assistant> is
 # one token (<system>, <user> and <tool_response> are text)
-TURN_OPENERS_OF_PRE = {"laguna": ("<assistant>",)}
+TURN_OPENERS_OF_PRE = {"laguna": ("<assistant>",), "hunyuan-dense": ("<｜hy_User｜>", "<｜hy_Assistant｜>")}
 WARM_MIN_TOKENS = 2048           # a shorter prompt start is quick to read again: not kept
 # #606: a reply that repeats one token this many times in a row is ended there ("length"): a model in a loop, or a
 # broken state that answers one token forever (an issue saw 36,689 tokens of "!"). The config's "repeat_stop_tokens"
@@ -239,6 +239,7 @@ def focused_recovery_prompt(tok, ids, generated):
 
 
 LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1")
+QUOTE_CONTINUE_MAX = 8      # markers the answer may end on inside a quote that the reply goes on past
 QUEUE_BEAT_S = 10.0         # a request waiting for the single turn sends a keep-alive this often (#1619)
 KEEPALIVE_S = 10.0          # a held-back tool argument leaves the stream quiet: ping at least this often
 CTX_SLACK = 8               # `strata --serve` rejects prompt + max_new + 8 > context: keep the same margin here
@@ -293,11 +294,18 @@ except ValueError:
 ADMIT_MAX_WAIT_S = _timeout_env("STRATA_ADMIT_MAX_WAIT_S", 30.0) or 0.0
 STALL_CPU_EPS_S = 0.5       # CPU seconds the engine may use in the whole stall window and still count as frozen
 STALL_IO_EPS_B = 1 << 20    # bytes read or written in that window
+STALL_FAULTS_EPS = 256      # hard (major) page faults / page-ins only (soft faults never exempt a stalled engine)
 
 
-def engine_frozen(base: tuple[float, int], now: tuple[float, int]) -> bool:
-    """#1317: True when two (cpu seconds, io bytes) samples of the engine show no work between them."""
-    return (now[0] - base[0]) <= STALL_CPU_EPS_S and (now[1] - base[1]) <= STALL_IO_EPS_B
+def engine_frozen(base: tuple[float, ...], now: tuple[float, ...]) -> bool:
+    """#1317: True when two activity samples (cpu_s, io_bytes[, hard_faults]) show no work between them."""
+    if not base or not now or len(base) < 2 or len(now) < 2:
+        return False
+    if (now[0] - base[0]) > STALL_CPU_EPS_S or (now[1] - base[1]) > STALL_IO_EPS_B:
+        return False
+    if len(base) >= 3 and len(now) >= 3 and (now[2] - base[2]) > STALL_FAULTS_EPS:
+        return False
+    return True
 
 
 VISION_READY_S = _timeout_env("STRATA_VISION_READY_S", 300.0)
@@ -2130,14 +2138,44 @@ class StrataEngine:
                     if not self.can_stop:
                         heard = time.monotonic()
 
-    def _activity(self) -> tuple[float, int] | None:
-        """#1317: (CPU seconds, I/O bytes) the engine process has used so far, or None when they cannot be read."""
+    @staticmethod
+    def _hard_page_faults(pid: int, mi: Any) -> int | None:
+        if sys.platform.startswith("linux"):
+            try:
+                with open(f"/proc/{pid}/stat", "r", encoding="ascii") as f:
+                    raw = f.read()
+                rparen = raw.rfind(")")
+                if rparen >= 0:
+                    fields = raw[rparen + 2:].split()
+                    if len(fields) > 9:
+                        return int(fields[9])   # field 12: majflt (hard page faults only)
+            except OSError:
+                return None
+            return None
+        if sys.platform == "darwin":
+            pageins = getattr(mi, "pageins", None)
+            return int(pageins) if pageins is not None else None
+        # Windows: GetProcessMemoryInfo().PageFaultCount includes soft demand-zero faults; omit element 3 so
+        # Windows relies on cpu_times() + io_counters().
+        return None
+
+    def _activity(self) -> tuple[float, int, int] | tuple[float, int] | None:
+        """#1317: (CPU seconds, I/O bytes[, hard page faults]) the engine process has used so far, or None."""
         try:
             import psutil
             pr = psutil.Process(self.proc.pid)
             t = pr.cpu_times()
+            cpu_s = float(t.user + t.system)
             io = pr.io_counters()
-            return (t.user + t.system, io.read_bytes + io.write_bytes)
+            io_b = int(io.read_bytes + io.write_bytes)
+            try:
+                mi = pr.memory_info()
+                hard = self._hard_page_faults(int(self.proc.pid), mi)
+                if hard is not None:
+                    return (cpu_s, io_b, hard)
+            except Exception:  # noqa: BLE001
+                pass
+            return (cpu_s, io_b)
         except Exception:  # noqa: BLE001 - psutil missing, the process gone, no permission: no reading
             return None
 
@@ -3463,6 +3501,7 @@ class Service:
                                                  for s in openers) if len(t) == 1)
         self.engine.turn_ids = self.turn_ids            # the GEN line's turn_at (StrataEngine.turn_key)
         self.think_open_ids = []
+        self.think_end_ids = tokenizer.encode(THINK_END, parse_special=True) if self.call_format in ("function", "glm") else []
         if self.call_format == "gemma":
             # after its calls Gemma opens the tools' answer, which is the client's to give: the reply ends there.
             # Its template opens the reasoning for it after a tool's answer; run() looks for that at the prompt's end
@@ -3805,14 +3844,17 @@ class Service:
         if counter is not None and counter[0] == key:
             return counter[1]
         cfg, settings, tok, template = self.model_config(target)
-        other = Service(types.SimpleNamespace(max_context=0), tok, template,
-                        model_name=cfg.get("model_name", target["id"]))
-        other.apply_settings(settings)
-        other.read_shared(target["config"])
         try:
-            other.effort_end = bool(effort_end_args(cfg, engine_exe(cfg), tok))
-        except ValueError as e:
-            raise ValueError(f"{target['id']} cannot be loaded: its config: {e}") from None
+            other = Service(types.SimpleNamespace(max_context=0), tok, template,
+                            model_name=cfg.get("model_name", target["id"]))
+            other.apply_settings(settings)
+            other.read_shared(target["config"])
+            try:
+                other.effort_end = bool(effort_end_args(cfg, engine_exe(cfg), tok))
+            except ValueError as e:
+                raise ValueError(f"{target['id']} cannot be loaded: its config: {e}") from None
+        finally:
+            use_family("inkling" if self.call_format == "inkling" else None)
         self.counter = (key, other)
         return other
 
@@ -3930,8 +3972,14 @@ class Service:
                 self.set_aliases(value)
             else:
                 setattr(self, key, value)
-        if self.model_arch is None and getattr(self, "call_format", None) == "inkling":
-            self.model_arch = "inkling2_loop"
+        if self.model_arch is None:
+            pre = getattr(self.tok, "pre", "")
+            if getattr(self, "call_format", None) == "inkling" or pre == "inkling2":
+                self.model_arch = "inkling2_loop"
+            elif pre == "qwen35":
+                self.model_arch = "qwen35moe"
+            elif pre == "gemma4":
+                self.model_arch = "gemma4"
 
     def read_shared(self, config_path) -> None:
         """The Chat settings shared with other apps (POST /settings), kept next to the model's run config as
@@ -4799,7 +4847,10 @@ class Service:
         if self.drop_oldest:
             messages, ids = self.drop_oldest_turns(messages, tools, kwargs, ids, max_new)
             encoded_ids = ids
-        if force and kwargs.get("enable_thinking", True) is False:
+        thinking = kwargs.get("enable_thinking", True) is not False
+        if thinking and self.think_end_ids and ids[-len(self.think_end_ids):] == self.think_end_ids:
+            thinking = False
+        if force and not thinking:
             # (Inkling 2: the forced call is the reply's block, in place of the text block render_prompt() opened)
             if self.text_open_ids and ids[-len(self.text_open_ids):] == self.text_open_ids:
                 ids = ids[:-len(self.text_open_ids)]
@@ -4904,7 +4955,7 @@ class Service:
             write_temporary(combined, [p for p, _ in encoded])
         if req is not None and req.get("strata_prefix") is not None:
             req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images))
-        return ids, kwargs.get("enable_thinking", True) is not False, max_new
+        return ids, thinking, max_new
 
     PREFIX_END = "\u0001strata-prefix-end\u0001"          # marks where a message's shared part ends in the rendered prompt
 
@@ -5233,7 +5284,7 @@ class Service:
                         rate.clear()                    # the previous request's samples must not leak into this one
                     before = getattr(self.engine, "last", None)
                     last_print = time.time()
-                    prompt, thought, wraps = ids, 0, 0            # thought: the reasoning tokens so far (the budget's count)
+                    prompt, thought, wraps, quoted_n = ids, 0, 0, 0   # thought: reasoning tokens so far (budget count)
                     for ev in opening:
                         yield "event", ev
                     while True:
@@ -5242,9 +5293,10 @@ class Service:
                         gen = self.engine.generate(prompt, max_new - n, sampling, cancel, embeddings=emb) if emb \
                             else self.engine.generate(prompt, max_new - n, sampling, cancel)
                         recover_prompt = None
-                        seg, wrap, leaving = [], False, False   # this pass's tokens; the budget is reached; closed
-                        nonfinite = False               # #879: the engine ended this pass on non-finite logits
+                        seg, wrap, leaving, loop_wrapped = [], False, False, False   # this pass's tokens; wrapped; closed
                         opens = False                   # the thinking is over: write the forced call's opening
+                        quoted, marker = False, ""      # answer ended inside a quote: the turn-end marker is text
+                        nonfinite = False               # #879: the engine ended this pass on non-finite logits
                         try:
                             # A value the frontend holds back (a tool call's array or object argument is sent
                             # whole, once complete) can keep the stream silent for minutes while tokens are
@@ -5264,6 +5316,13 @@ class Service:
                                 if t in self.stop_ids:
                                     if force and parser.state == "reasoning" and parser.buf == parser.think_end:
                                         opens = True    # #537: the held </think> was the end: the call opens there
+                                        break
+                                    if (parser.state == "content" and quoted_n < QUOTE_CONTINUE_MAX and not detok.pending()
+                                            and not parser.buf.strip("\n") and ends_in_a_quote(parser)):
+                                        # A turn-end marker written inside an open quote is quoted text, not turn end.
+                                        n -= 1
+                                        quoted, marker = True, self.tok.decode([t])
+                                        quoted_n += 1
                                         break
                                     finish = "stop"
                                     raw_ids.append(t)
@@ -5304,10 +5363,14 @@ class Service:
                                         if self.reasoning_loop_recovery == "stop":
                                             looped = True        # #728: end the reply here, as for a repeated token
                                             break
-                                        if not emb:              # "recover": not for a request with pictures
+                                        if not emb:              # "recover" / "wrap": not for a request with pictures
                                             recover_prompt = focused_recovery_prompt(self.tok, ids, raw_ids)
                                             if recover_prompt is not None:
                                                 break
+                                        if self.reasoning_loop_recovery == "wrap":
+                                            wrap = True
+                                            loop_wrapped = True
+                                            break
                                 if budget and parser.state == "reasoning":
                                     thought += 1
                                     # at a clean point: no tag held back, no character split across tokens
@@ -5395,7 +5458,9 @@ class Service:
                             # #1053: the model wrote its reasoning and stopped before </think>: the client would get
                             # an empty answer.  Close the thinking once and let it answer.
                             close_retried = True
-                            extra = self.tok.encode(closed_with(REASONING_CLOSE, parser.think_end), parse_special=True)
+                            close_text = ((INK_END + INKLING_ANSWER_OPENER) if self.call_format == "inkling"
+                                          else closed_with(REASONING_CLOSE, parser.think_end))
+                            extra = self.tok.encode(close_text, parse_special=True)
                             if max_new - n - len(extra) >= 1:
                                 print("[strata] the reply ended inside its thinking with no answer: closing the "
                                       "thinking once and continuing (reasoning_close_retry)", flush=True)
@@ -5410,41 +5475,58 @@ class Service:
                                 prompt = prompt + seg + extra
                                 finish = "length"
                                 continue
-                        if not (wrap or opens) or cancel.is_set():
+                        if not (wrap or opens or quoted) or cancel.is_set():
                             break
                         # #123: the thinking reached reasoning_budget_tokens.  Close it the way the model would (a
                         # short wrap-up and </think>) and let it answer: the next pass's prompt is this one plus what
                         # was generated plus the wrap-up, so the engine continues from the prefix it already holds.
                         # A forced call (tool_choice) is opened the same way: after the wrap-up, or where the
                         # thinking ended, after the blank line the template puts before a call.
-                        if wrap:
-                            wraps += 1
-                            reached = thought
-                            if self.call_format == "inkling":
-                                # #273 / #7084: Inkling 2's thinking is a block of its own.  End it as the model does
-                                # and open the next one; keep a 512-token rewrap budget armed in case the model opens
-                                # a second thinking turn, and on the second wrap-up open the text block directly.
-                                opener = force or (INKLING_ANSWER_OPENER if wraps >= 2 else INK_MSG)
-                                if INKLING_REWRAP_BUDGET > 0 and budget and wraps < 2:
-                                    budget = min(budget, INKLING_REWRAP_BUDGET)
-                                    st["thinking_budget"] = budget
-                                    thought = 0
+                        if quoted:
+                            extra = self.tok.encode(marker, parse_special=False)
+                            if not extra or any(x in self.stop_ids for x in extra) or max_new - n - len(extra) < 1:
+                                finish = "stop"
+                                break
+                            print(f"[strata] the answer ended inside a quote, continuing after {marker}", flush=True)
+                        else:
+                            if wrap:
+                                wraps += 1
+                                reached = thought
+                                if self.call_format == "inkling":
+                                    # #273 / #7084: Inkling 2's thinking is a block of its own.  End it as the model does
+                                    # and open the next one; keep a 512-token rewrap budget armed in case the model opens
+                                    # a second thinking turn, and on the second wrap-up open the text block directly.
+                                    opener = force or (INKLING_ANSWER_OPENER if (wraps >= 2 or loop_wrapped) else INK_MSG)
+                                    if INKLING_REWRAP_BUDGET > 0 and budget and wraps < 2 and not loop_wrapped:
+                                        budget = min(budget, INKLING_REWRAP_BUDGET)
+                                        st["thinking_budget"] = budget
+                                        thought = 0
+                                    else:
+                                        budget = st["thinking_budget"] = None
+                                    text = (REASONING_WRAP_UP.partition("\n" + THINK_END)[0] + INK_END
+                                            + opener)
                                 else:
                                     budget = st["thinking_budget"] = None
-                                text = (REASONING_WRAP_UP.partition("\n" + THINK_END)[0] + INK_END
-                                        + opener)
+                                    text = closed_with(REASONING_WRAP_UP, parser.think_end) + (force or "")
+                            elif self.call_format == "inkling":     # a block of its own: no blank line before it
+                                text = force
                             else:
-                                budget = st["thinking_budget"] = None
-                                text = closed_with(REASONING_WRAP_UP, parser.think_end) + (force or "")
-                        elif self.call_format == "inkling":     # a block of its own: no blank line before it
-                            text = force
-                        else:
-                            text = "\n" * (2 - (len(tail) - len(tail.rstrip("\n")))) + force
-                        force = None
-                        extra = self.tok.encode(text, parse_special=True)
-                        if max_new - n - len(extra) < 1:
-                            break                       # no room left to answer: "length", as without a budget
-                        if wrap:
+                                text = "\n" * (2 - (len(tail) - len(tail.rstrip("\n")))) + force
+                            force = None
+                            extra = self.tok.encode(text, parse_special=True)
+                            if max_new - n - len(extra) < 1:
+                                break                       # no room left to answer: "length", as without a budget
+                        if loop_wrapped:
+                            recovery_count += 1
+                            with self.status_lock:
+                                st["reasoning_recoveries"] = recovery_count
+                            if trace is not None:
+                                trace["reasoning_recoveries"] = recovery_count
+                                trace["reasoning_repeat_coverage"] = round(repeat_coverage, 3)
+                            print(f"[strata] repeated reasoning detected at {n} tokens "
+                                  f"(coverage={repeat_coverage:.3f}); wrapping up the thinking "
+                                  "(reasoning_loop_recovery)", flush=True)
+                        elif wrap:
                             print(f"[strata] thinking budget reached ({reached} tokens): wrapping up the thinking",
                                   flush=True)
                         for t in extra:
@@ -6076,49 +6158,58 @@ def make_handler(svc: Service):
             is read, so a huge announced chunk is never allocated), BadBody 400 for a malformed one.  keep=False reads
             and drops it (the drain); `deadline` (monotonic) ends the read early."""
             parts, total = [], 0
-            while True:
-                if deadline is not None:
-                    wait = deadline - time.monotonic()
-                    if wait <= 0:
-                        return b"".join(parts)
-                    self.connection.settimeout(wait)
-                line = self.rfile.readline(1025)
-                if not line.endswith(b"\n"):
-                    raise BadBody(400, "malformed chunked request body")
-                try:
-                    size = int(line.split(b";", 1)[0].strip(), 16)
-                except ValueError:
-                    raise BadBody(400, "malformed chunk size in the request body") from None
-                if size < 0:
-                    raise BadBody(400, "malformed chunk size in the request body")
-                if size == 0:
-                    for _ in range(64):                       # the trailers, including the final blank line
-                        trailer = self.rfile.readline(8193)
-                        if trailer == b"\r\n":
+            try:
+                while True:
+                    if deadline is not None:
+                        wait = deadline - time.monotonic()
+                        if wait <= 0:
+                            self.close_connection = True
                             return b"".join(parts)
-                        if not trailer.endswith(b"\r\n"):
-                            raise BadBody(400, "malformed or incomplete chunked request trailers")
-                    raise BadBody(400, "too many chunked request trailers")
-                total += size
-                if total > limit:
-                    self.close_connection = True
-                    raise BadBody(413, f"the request body is larger than {limit >> 20} MiB")
-                left = size
-                while left > 0:
-                    piece = self.rfile.read(min(left, 1 << 20))
-                    if not piece:
-                        raise BadBody(400, "the chunked request body ended early")
-                    left -= len(piece)
-                    if keep:
-                        parts.append(piece)
-                if self.rfile.read(2) != b"\r\n":
-                    raise BadBody(400, "malformed chunked request body")
+                        self.connection.settimeout(wait)
+                    line = self.rfile.readline(1025)
+                    if not line.endswith(b"\n"):
+                        raise BadBody(400, "malformed chunked request body")
+                    try:
+                        size = int(line.split(b";", 1)[0].strip(), 16)
+                    except ValueError:
+                        raise BadBody(400, "malformed chunk size in the request body") from None
+                    if size < 0:
+                        raise BadBody(400, "malformed chunk size in the request body")
+                    if size == 0:
+                        for _ in range(64):                       # the trailers, including the final blank line
+                            trailer = self.rfile.readline(8193)
+                            if trailer == b"\r\n":
+                                return b"".join(parts)
+                            if not trailer.endswith(b"\r\n"):
+                                raise BadBody(400, "malformed or incomplete chunked request trailers")
+                        raise BadBody(400, "too many chunked request trailers")
+                    total += size
+                    if total > limit:
+                        self.close_connection = True
+                        raise BadBody(413, f"the request body is larger than {limit >> 20} MiB")
+                    left = size
+                    while left > 0:
+                        piece = self.rfile.read(min(left, 1 << 20))
+                        if not piece:
+                            raise BadBody(400, "the chunked request body ended early")
+                        left -= len(piece)
+                        if keep:
+                            parts.append(piece)
+                    if self.rfile.read(2) != b"\r\n":
+                        raise BadBody(400, "malformed chunked request body")
+            except (BadBody, OSError):
+                self.close_connection = True
+                raise
 
         def _body(self) -> bytes:
             self.body_read = True
             limit = body_limit()
             if self._chunked():
-                return self._read_chunked(limit)
+                try:
+                    return self._read_chunked(limit)
+                except (BadBody, OSError):
+                    self.close_connection = True
+                    raise
             try:
                 length = int(self.headers.get("Content-Length", 0))
             except ValueError:
@@ -6381,6 +6472,29 @@ def make_handler(svc: Service):
                 if self._authorized():
                     self._json(200, svc.mcp.status() if svc.mcp else {"servers": [], "tools": 0})
                 return
+            if path in ("/service-worker.js", "/sw.js"):
+                # Replace any stale service worker left on this origin (e.g. llama.cpp WebUI) so the browser drops it
+                # and loads 4gbVramStrata's own page instead of serving an offline cached WebUI.
+                body = (
+                    b'self.addEventListener("install", () => self.skipWaiting());\n'
+                    b'self.addEventListener("activate", (event) => {\n'
+                    b'  event.waitUntil((async () => {\n'
+                    b'    const keys = await caches.keys();\n'
+                    b'    await Promise.all(keys.map((k) => caches.delete(k)));\n'
+                    b'    await self.registration.unregister();\n'
+                    b'    const clients = await self.clients.matchAll({ type: "window" });\n'
+                    b'    for (const client of clients) client.navigate(client.url);\n'
+                    b'  })());\n'
+                    b'});\n'
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Service-Worker-Allowed", "/")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "" or (path == "/api-monitor" and svc.api_monitor):
                 body = (ROOT / "serve" / "web" / ("monitor.html" if path else "index.html")).read_bytes()
                 self.send_response(200)
@@ -6424,6 +6538,9 @@ def make_handler(svc: Service):
                 for k in ("started", "first_token"):
                     s.pop(k, None)
                 self._json(200, s)
+            elif path == "/codex/models":
+                if self._authorized():
+                    self._json(200, responses_api.codex_model_catalog(svc.models()))
             elif path in ("/v1/models", "/models"):
                 if self._authorized():
                     self._json(200, {"object": "list", "data": svc.v1_models()})
@@ -6467,6 +6584,7 @@ def make_handler(svc: Service):
             try:
                 self._post()
             except BadBody as e:                              # #893: a malformed or oversized chunked body
+                self.close_connection = True
                 self._json(e.status, {"error": {"type": "invalid_request_error", "message": str(e)}})
 
         def _post(self):
@@ -6714,9 +6832,11 @@ def make_handler(svc: Service):
                     self.connection.settimeout(2.0)
                     self._read_chunked(65536, keep=False)
                 except BadBody as e:
+                    self.close_connection = True
                     self._json(e.status, {"error": {"message": f"control request: {e}"}})
                     return False
                 except OSError:
+                    self.close_connection = True
                     self._json(400, {"error": {"message": "incomplete control request body"}})
                     return False
                 return True
@@ -6738,6 +6858,7 @@ def make_handler(svc: Service):
                 self.connection.settimeout(timeout)
                 self.body_read = True                    # nothing left for the drain to wait for (#594)
             if not complete:
+                self.close_connection = True
                 self._json(400, {"error": {"message": "incomplete control request body"}})
             return complete
 
@@ -6933,6 +7054,15 @@ def make_handler(svc: Service):
             req = svc.with_shared(req, "openai")
             bias_api.normalize(req.get("logit_bias"), len(getattr(svc.tok, "tokens", ())) or None)
             messages, tools, kw = openai_to_messages(req)
+            # STRATA_TOOL_GUIDANCE=1 (opt-in): the step-enforcing instruction that stabilises a multi-call plan
+            # (Qwen4 Q3_K_XL at greedy sometimes folds two steps into one).  Off by default.
+            if os.environ.get("STRATA_TOOL_GUIDANCE") == "1":
+                guide = ("Tool planning: when a task needs several tool calls, emit every step as its own call, "
+                         "in order, and never merge two steps into one call.")
+                if messages and messages[0].get("role") == "system":
+                    messages[0] = dict(messages[0], content=guide + "\n\n" + (messages[0].get("content") or ""))
+                else:
+                    messages = [{"role": "system", "content": guide}] + messages
             self._no_local_images(messages)
             if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                 tools = None
@@ -7760,11 +7890,11 @@ def model_settings(cfg: dict, overrides: dict | None = None) -> dict:
     budget = cfg.get("reasoning_budget_tokens")        # #123: a default thinking budget for every request
     if budget is not None:
         budget_tokens(budget)
-    loops = cfg.get("reasoning_loop_recovery", False)  # #728: false (default) | "stop" | "recover" (true)
+    loops = cfg.get("reasoning_loop_recovery", False)  # #728: false (default) | "stop" | "recover" (true) | "wrap"
     if loops is True:
         loops = "recover"
-    if loops is not False and loops not in ("stop", "recover"):
-        raise ValueError(f"\"reasoning_loop_recovery\" must be false, \"stop\" or \"recover\", not {loops!r}")
+    if loops is not False and loops not in ("stop", "recover", "wrap"):
+        raise ValueError(f"\"reasoning_loop_recovery\" must be false, \"stop\", \"recover\" or \"wrap\", not {loops!r}")
     try:
         timeout = float(cfg.get("before_load_timeout_s") or BEFORE_LOAD_TIMEOUT_S)
     except (TypeError, ValueError):
@@ -7979,6 +8109,9 @@ MODEL_CARD_SAMPLING = {
     # Qwen3.6-35B-A3B: presence_penalty 0 by default (penalty_present=1.5 degrades code generation)
     "qwen35moe": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
                   "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20}},
+    # Gemma 4 26B-A4B: Google's Gemma 4 model card recommends temperature=1.0, top_p=0.95, top_k=64
+    "gemma4": {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 64},
+               "instruct": {"temperature": 1.0, "top_p": 0.95, "top_k": 64}},
     # Inkling-2-Mini (#7092): generation_config.json specifies do_sample=true, temperature=1.0
     "inkling2": {"thinking": {"temperature": 1.0}, "instruct": {"temperature": 1.0}},
     "inkling2_loop": {"thinking": {"temperature": 1.0}, "instruct": {"temperature": 1.0}},

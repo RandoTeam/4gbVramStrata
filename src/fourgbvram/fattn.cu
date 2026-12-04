@@ -254,8 +254,10 @@ bool run(const float* q, Kvq8 kq8, Kvq8 vq8, const half* keys, const half* vals,
 // (16 in a launch recorded for 8,192), on a card with 188 multiprocessors: Qwen3.6 wrote 433 tokens/s after them
 // at 24 GB with 1024, 477 with 256, 415 with 128.
 constexpr int kSplit = 256;
-constexpr int kTile = 64;      // keys a block takes at a time: 16 a warp
+constexpr int kTile = 64;      // keys a block takes at a time: 16 a warp (8 a warp for dim=512)
 constexpr int kDecWarps = 4;
+constexpr int kDecWarps512 = 8;
+constexpr int kD512 = 512;
 constexpr int kDecRows = 32;   // 4 tokens x 8 heads, or 2 x 16; the scratch has the same size
 
 __device__ __forceinline__ void mma16816(float* c, const uint32_t* a, uint32_t b0, uint32_t b1) {
@@ -549,9 +551,239 @@ fdec_kernel(const float* __restrict__ q, const void* __restrict__ kc, const uint
         }
 }
 
+// Tensor-core Split-K decode for dim = 512, Group = 8 (Gemma 4 full layers): 8 warps x 8 keys in S = Q K^T
+// and 8 warps x 64 dims in O += P V, keeping Q and V tile loads compact so registers stay well below 255.
+template <int MT, bool F16, int Group>
+__global__ void __launch_bounds__(kDecWarps512 * WARP_SIZE)
+fdec_kernel_512(const float* __restrict__ q, const void* __restrict__ kc, const uint16_t* __restrict__ ks,
+                const void* __restrict__ vc, const uint16_t* __restrict__ vs, long long pos,
+                const long long* __restrict__ at, int first, int tokens, int total_tokens, bool whole, int n_head,
+                int kv_heads, float scale, float* __restrict__ part, float* __restrict__ ml, size_t rs) {
+    constexpr int Q = MT * 16, QS = kD512 + 8, PS = kTile + 8;
+    __shared__ __align__(16) half Qs[Q * QS];
+    __shared__ __align__(16) half Ps[Q * PS];
+    __shared__ float red[2][kDecWarps512][Q];
+    const int w = threadIdx.x / WARP_SIZE, lane = threadIdx.x % WARP_SIZE, g8 = lane / 4, t = lane % 4;
+    const int grp = blockIdx.y, split = blockIdx.x;
+    const long long base_pos = at ? *at : pos;
+    const long long p0 = base_pos + first, last = whole ? (base_pos + total_tokens - 1) : (p0 + tokens - 1),
+                    r0 = (long long) split * kSplit;
+    if (r0 > last) return;
+    const long long r1 = r0 + kSplit < last + 1 ? r0 + kSplit : last + 1;
+    for (int i = threadIdx.x; i < Q * kD512; i += blockDim.x) {
+        const int row = i / kD512, d = i % kD512, tok = row / Group;
+        const float x =
+            tok < tokens ? q[((size_t) (first + tok) * n_head + grp * Group + row % Group) * kD512 + d] : 0.f;
+        Qs[row * QS + d] = __float2half(x);
+    }
+    constexpr int E = F16 ? 2 : 1;
+    constexpr uint32_t kZero = F16 ? 0u : 0x80808080u;
+    const size_t width = rs, swidth = rs / 32;
+    const char* kg = (const char*) kc + (size_t) grp * kD512 * E;
+    const char* vg = (const char*) vc + ((size_t) grp * kD512 + 64 * w + 8 * g8) * E;
+    const uint16_t* ksg = F16 ? nullptr : ks + (size_t) grp * (kD512 / 32);
+    const uint16_t* vsg = F16 ? nullptr : vs + (size_t) grp * (kD512 / 32) + (64 * w + 8 * g8) / 32;
+    float m[MT][2], l[MT][2], o[MT][8][4];
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt) {
+        m[mt][0] = m[mt][1] = -INFINITY;
+        l[mt][0] = l[mt][1] = 0.f;
+#pragma unroll
+        for (int j = 0; j < 8; ++j) o[mt][j][0] = o[mt][j][1] = o[mt][j][2] = o[mt][j][3] = 0.f;
+    }
+    __syncthreads();
+    for (long long tb = r0; tb < r1; tb += kTile) {
+        float s[MT][4];
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt) s[mt][0] = s[mt][1] = s[mt][2] = s[mt][3] = 0.f;
+        uint4 ksc[2][2] = {};
+        if constexpr (!F16) {
+#pragma unroll
+            for (int j = 0; j < 2; ++j) {
+                const long long k2 = tb + 8 * w + 2 * t + j;
+                if (k2 <= last) {
+                    ksc[0][j] = *reinterpret_cast<const uint4*>(ksg + k2 * swidth);
+                    ksc[1][j] = *reinterpret_cast<const uint4*>(ksg + k2 * swidth + 8);
+                }
+            }
+        }
+        const long long key = tb + 8 * w + g8;
+        for (int b0 = 0; b0 < 16; b0 += 4) {
+            uint4 kx[4];
+#pragma unroll
+            for (int bi = 0; bi < 4; ++bi) {
+                const int b = b0 + bi;
+                kx[bi] = key > last ? make_uint4(kZero, kZero, kZero, kZero)
+                       : F16 ? *reinterpret_cast<const uint4*>(kg + (key * width + 32 * b + 8 * t) * E)
+                             : widen(*reinterpret_cast<const uint2*>(kg + key * width + 32 * b + 8 * t));
+            }
+#pragma unroll
+            for (int bi = 0; bi < 4; ++bi) {
+                const int b = b0 + bi;
+                float c[MT][4];
+#pragma unroll
+                for (int mt = 0; mt < MT; ++mt) c[mt][0] = c[mt][1] = c[mt][2] = c[mt][3] = 0.f;
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    const int d = 32 * b + 8 * t + 4 * h;
+                    uint32_t bk[2];
+                    if constexpr (F16) {
+                        bk[0] = h ? kx[bi].z : kx[bi].x;
+                        bk[1] = h ? kx[bi].w : kx[bi].y;
+                    } else {
+                        const uint32_t wd = (h ? kx[bi].y : kx[bi].x) ^ 0x80808080u;
+                        bk[0] = i8pair(wd, 0x4140);
+                        bk[1] = i8pair(wd, 0x4342);
+                    }
+#pragma unroll
+                    for (int mt = 0; mt < MT; ++mt) {
+                        const uint2 lo = *reinterpret_cast<const uint2*>(&Qs[(mt * 16 + g8) * QS + d]);
+                        const uint2 hi = *reinterpret_cast<const uint2*>(&Qs[(mt * 16 + g8 + 8) * QS + d]);
+                        const uint32_t a[4] = {lo.x, hi.x, lo.y, hi.y};
+                        mma16816(c[mt], a, bk[0], bk[1]);
+                    }
+                }
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    const float sc = F16 ? 1.f : scale_of(ksc[b >> 3][j], b & 7);
+#pragma unroll
+                    for (int mt = 0; mt < MT; ++mt) {
+                        s[mt][j] += c[mt][j] * sc;
+                        s[mt][2 + j] += c[mt][2 + j] * sc;
+                    }
+                }
+            }
+        }
+        float alpha[MT][2];
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+            for (int r = 0; r < 2; ++r) {
+                const int row = mt * 16 + g8 + 8 * r, tok = row / Group;
+                float mx = -INFINITY;
+#pragma unroll
+                for (int j = 0; j < 2; ++j) {
+                    const long long k2 = tb + 8 * w + 2 * t + j;
+                    float& x = s[mt][2 * r + j];
+                    const long long tok_last = whole ? last : (p0 + tok);
+                    x = tok < tokens && k2 <= tok_last ? x * scale : -INFINITY;
+                    mx = fmaxf(mx, x);
+                }
+                mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
+                mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 2));
+                if (t == 0) red[0][w][row] = mx;
+            }
+        __syncthreads();
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+            for (int r = 0; r < 2; ++r) {
+                const int row = mt * 16 + g8 + 8 * r;
+                float top = m[mt][r];
+#pragma unroll
+                for (int k = 0; k < kDecWarps512; ++k) top = fmaxf(top, red[0][k][row]);
+                alpha[mt][r] = top == -INFINITY ? 1.f : expf(m[mt][r] - top);
+                m[mt][r] = top;
+                const float x0 = s[mt][2 * r], x1 = s[mt][2 * r + 1];
+                const half2 p = __floats2half2_rn(x0 == -INFINITY ? 0.f : expf(x0 - top),
+                                                  x1 == -INFINITY ? 0.f : expf(x1 - top));
+                float sum = __low2float(p) + __high2float(p);
+                *reinterpret_cast<half2*>(&Ps[row * PS + 8 * w + 2 * t]) = p;
+                sum += __shfl_xor_sync(0xffffffffu, sum, 1);
+                sum += __shfl_xor_sync(0xffffffffu, sum, 2);
+                if (t == 0) red[1][w][row] = sum;
+#pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    o[mt][j][2 * r] *= alpha[mt][r];
+                    o[mt][j][2 * r + 1] *= alpha[mt][r];
+                }
+            }
+        __syncthreads();
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+            for (int r = 0; r < 2; ++r) {
+                const int row = mt * 16 + g8 + 8 * r;
+                float sum = 0.f;
+#pragma unroll
+                for (int k = 0; k < kDecWarps512; ++k) sum += red[1][k][row];
+                l[mt][r] = l[mt][r] * alpha[mt][r] + sum;
+            }
+        for (int kk = 0; kk < 4; ++kk) {
+            uint4 vx[4];
+            uint16_t vsc[4] = {};
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                const long long vkey = tb + 16 * kk + 2 * t + (i & 1) + 8 * (i >> 1);
+                vx[i] = vkey > last ? make_uint4(kZero, kZero, kZero, kZero)
+                      : F16 ? *reinterpret_cast<const uint4*>(vg + vkey * width * E)
+                            : widen(*reinterpret_cast<const uint2*>(vg + vkey * width));
+                if (!F16 && vkey <= last) vsc[i] = vsg[vkey * swidth];
+            }
+            uint32_t a[MT][4];
+#pragma unroll
+            for (int mt = 0; mt < MT; ++mt) {
+                const half* p = &Ps[(mt * 16 + g8) * PS + 16 * kk + 2 * t];
+                a[mt][0] = *reinterpret_cast<const uint32_t*>(p);
+                a[mt][1] = *reinterpret_cast<const uint32_t*>(p + 8 * PS);
+                a[mt][2] = *reinterpret_cast<const uint32_t*>(p + 8);
+                a[mt][3] = *reinterpret_cast<const uint32_t*>(p + 8 * PS + 8);
+            }
+            if constexpr (F16) {
+#pragma unroll
+                for (int j = 0; j < 8; ++j) {
+                    const uint32_t sel = j & 1 ? 0x7632 : 0x5410;
+                    const uint32_t b0 = __byte_perm(word(vx[0], j / 2), word(vx[1], j / 2), sel);
+                    const uint32_t b1 = __byte_perm(word(vx[2], j / 2), word(vx[3], j / 2), sel);
+#pragma unroll
+                    for (int mt = 0; mt < MT; ++mt) mma16816(o[mt][j], a[mt], b0, b1);
+                }
+                continue;
+            }
+            const half2 s01 = __halves2half2(__ushort_as_half(vsc[0]), __ushort_as_half(vsc[1]));
+            const half2 s89 = __halves2half2(__ushort_as_half(vsc[2]), __ushort_as_half(vsc[3]));
+#pragma unroll
+            for (int wd = 0; wd < 2; ++wd) {
+                const uint32_t x0 = (wd ? vx[0].y : vx[0].x) ^ 0x80808080u;
+                const uint32_t x1 = (wd ? vx[1].y : vx[1].x) ^ 0x80808080u;
+                const uint32_t x2 = (wd ? vx[2].y : vx[2].x) ^ 0x80808080u;
+                const uint32_t x3 = (wd ? vx[3].y : vx[3].x) ^ 0x80808080u;
+                const uint32_t lo01 = __byte_perm(x0, x1, 0x5140), hi01 = __byte_perm(x0, x1, 0x7362);
+                const uint32_t lo89 = __byte_perm(x2, x3, 0x5140), hi89 = __byte_perm(x2, x3, 0x7362);
+#pragma unroll
+                for (int jj = 0; jj < 4; ++jj) {
+                    const uint32_t sel = jj & 1 ? 0x4342 : 0x4140;
+                    const uint32_t b0 = mul2(i8pair(jj < 2 ? lo01 : hi01, sel), s01);
+                    const uint32_t b1 = mul2(i8pair(jj < 2 ? lo89 : hi89, sel), s89);
+#pragma unroll
+                    for (int mt = 0; mt < MT; ++mt) mma16816(o[mt][4 * wd + jj], a[mt], b0, b1);
+                }
+            }
+        }
+        __syncthreads();
+    }
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+        for (int r = 0; r < 2; ++r) {
+            const int row = mt * 16 + g8 + 8 * r;
+            if (row / Group >= tokens) continue;
+            const size_t idx = ((size_t) split * kv_heads + grp) * kDecRows + row;
+            float4* dst = reinterpret_cast<float4*>(part + idx * kD512 + 64 * w + 16 * t);
+            dst[0] = make_float4(o[mt][0][2 * r], o[mt][1][2 * r], o[mt][2][2 * r], o[mt][3][2 * r]);
+            dst[1] = make_float4(o[mt][4][2 * r], o[mt][5][2 * r], o[mt][6][2 * r], o[mt][7][2 * r]);
+            dst[2] = make_float4(o[mt][0][2 * r + 1], o[mt][1][2 * r + 1], o[mt][2][2 * r + 1], o[mt][3][2 * r + 1]);
+            dst[3] = make_float4(o[mt][4][2 * r + 1], o[mt][5][2 * r + 1], o[mt][6][2 * r + 1], o[mt][7][2 * r + 1]);
+            if (w == 0 && t == 0) {
+                ml[2 * idx] = m[mt][r];
+                ml[2 * idx + 1] = l[mt][r];
+            }
+        }
+}
+
 // The splits of a token and head added in their order, each by its sum against the largest max.  One CUDA block
 // a head and token, a thread a dimension.  A token reads only the splits up to its own row.
-template <int Group>
+template <int Group, int D>
 __global__ void fdec_merge_kernel(const float* __restrict__ part, const float* __restrict__ ml, float* __restrict__ out,
                                   long long pos, const long long* __restrict__ at, int first, int total_tokens,
                                   bool whole, int n_head, int kv_heads, float* __restrict__ ml_out) {
@@ -566,18 +798,20 @@ __global__ void fdec_merge_kernel(const float* __restrict__ part, const float* _
         const size_t idx = ((size_t) i * kv_heads + grp) * kDecRows + row;
         const float e = top == -INFINITY ? 0.f : expf(ml[2 * idx] - top);
         sum += ml[2 * idx + 1] * e;
-        acc += part[idx * kD + d] * e;
+        acc += part[idx * D + d] * e;
     }
     const size_t out_row = (size_t) (first + tok) * n_head + h;
     if (ml_out && d == 0) {
         ml_out[2 * out_row + 0] = top;
         ml_out[2 * out_row + 1] = sum;
     }
-    out[out_row * kD + d] = sum > 0.f ? acc / sum : 0.f;
+    out[out_row * D + d] = sum > 0.f ? acc / sum : 0.f;
 }
 
-// splits of 1,024 keys up to `rows`, each with its results for kDecRows query rows and a max and a sum each
-size_t fdec_floats(int rows, int kv_heads) { return (size_t) grid(rows, kSplit) * kv_heads * kDecRows * (kD + 2); }
+// splits of 256 keys up to `rows`, each with its results for kDecRows query rows and a max and a sum each
+size_t fdec_floats(int rows, int kv_heads, int dim) {
+    return (size_t) grid(rows, kSplit) * kv_heads * kDecRows * ((size_t) dim + 2);
+}
 
 }  // namespace
 
@@ -615,15 +849,18 @@ bool fattn_f16(const float* q, const uint16_t* keys, const uint16_t* vals, int64
 }
 
 bool fdec_fits(int dim, int n_head, int kv_heads, int rows, size_t scratch_floats) {
-    if (dim != kD || kv_heads <= 0 || (n_head != 8 * kv_heads && n_head != 16 * kv_heads) || rows <= 0) return false;
+    const bool ok256 = dim == kD && (n_head == 8 * kv_heads || n_head == 16 * kv_heads);
+    const bool ok512 = dim == kD512 && n_head == 8 * kv_heads;
+    if ((!ok256 && !ok512) || kv_heads <= 0 || rows <= 0) return false;
 #if !defined(STRATA_FOURGBVRAM_OWN)
     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
-    return GGML_CUDA_CC_IS_NVIDIA(cc) && ampere_mma_available(cc) && fdec_floats(rows, kv_heads) <= scratch_floats;
+    return GGML_CUDA_CC_IS_NVIDIA(cc) && ampere_mma_available(cc) &&
+           fdec_floats(rows, kv_heads, dim) <= scratch_floats;
 #else   // Ampere or later, which is what llama.cpp's ampere_mma_available() asks
     int dev = 0, major = 0;
     return cudaGetDevice(&dev) == cudaSuccess &&
            cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && major >= 8 &&
-           fdec_floats(rows, kv_heads) <= scratch_floats;
+           fdec_floats(rows, kv_heads, dim) <= scratch_floats;
 #endif
 }
 
@@ -637,17 +874,27 @@ bool run_dec(const float* q, const void* kc, const uint16_t* ks, const void* vc,
     if (n <= 0 || rows <= 0 || !kc || !vc || !fdec_fits(dim, n_head, kv_heads, rows, scratch_floats)) return false;
     if (!rs) rs = size_t(kv_heads) * dim;
     const int splits = grid(rows, kSplit);
-    float* ml = scratch + (size_t) splits * kv_heads * kDecRows * kD;
+    float* ml = scratch + (size_t) splits * kv_heads * kDecRows * dim;
     const cudaStream_t s = (cudaStream_t) stream;
     constexpr int kDecTokens = kDecRows / Group;
     for (int first = 0; first < n; first += kDecTokens) {
         const int c = std::min(kDecTokens, n - first);
         const dim3 blocks(splits, kv_heads);
+        if constexpr (Group == 8) {
+            if (dim == kD512) {
+                const auto k512 = c * Group <= 16 ? fdec_kernel_512<1, F16, Group> : fdec_kernel_512<2, F16, Group>;
+                k512<<<blocks, kDecWarps512 * WARP_SIZE, 0, s>>>(q, kc, ks, vc, vs, (long long) pos, at, first, c, n,
+                                                                 whole, n_head, kv_heads, scale, scratch, ml, rs);
+                fdec_merge_kernel<Group, kD512><<<dim3(n_head, c), kD512, 0, s>>>(
+                    scratch, ml, out, (long long) pos, at, first, n, whole, n_head, kv_heads, ml_out);
+                continue;
+            }
+        }
         const auto kernel = c * Group <= 16 ? fdec_kernel<1, F16, Group> : fdec_kernel<2, F16, Group>;
         kernel<<<blocks, kDecWarps * WARP_SIZE, 0, s>>>(q, kc, ks, vc, vs, (long long) pos, at, first, c, n, whole,
                                                         n_head, kv_heads, scale, scratch, ml, rs);
-        fdec_merge_kernel<Group><<<dim3(n_head, c), kD, 0, s>>>(scratch, ml, out, (long long) pos, at, first, n, whole,
-                                                                n_head, kv_heads, ml_out);
+        fdec_merge_kernel<Group, kD><<<dim3(n_head, c), kD, 0, s>>>(scratch, ml, out, (long long) pos, at, first, n,
+                                                                    whole, n_head, kv_heads, ml_out);
     }
     ck("decode attention");
     return true;

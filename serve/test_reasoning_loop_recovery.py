@@ -179,6 +179,21 @@ class ReasoningLoopRecovery(unittest.TestCase):
         self.assertEqual(len(engine.calls), 1)
         self.assertEqual(events[-1][1]['reasoning_recoveries'], 0)
 
+    def test_wrap_mode_closes_looping_reasoning_for_non_qwen_models(self):
+        engine = RecordingEngine(self.tok, [self.loop, 'Wrapped answer.'])
+        service = Service(engine, self.tok, None)
+        service.answer_room = False
+        service.reasoning_loop_recovery = "wrap"
+        ids = self.tok.encode('<|im_start|>user\nTask without xhigh<|im_end|>\n<|im_start|>assistant\n<think>\n',
+                              parse_special=True)
+        events = list(service.run(ids, True, [], 40000, {}, threading.Event()))
+        self.assertEqual(len(engine.calls), 2)
+        self.assertEqual(events[-1][1]['reasoning_recoveries'], 1)
+        self.assertEqual(events[-1][1]['finish'], 'stop')
+        content = ''.join(e.text or '' for kind, e in events if kind == 'event' and e.kind == 'content')
+        self.assertEqual(content, 'Wrapped answer.')
+        self.assertIn('</think>', self.tok.decode(engine.calls[1][0]))
+
     def test_cancel_during_reasoning_does_not_start_recovery(self):
         engine = RecordingEngine(self.tok, [self.loop, 'Unused'])
         service = Service(engine, self.tok, None)

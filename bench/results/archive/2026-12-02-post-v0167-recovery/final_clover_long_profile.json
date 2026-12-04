@@ -1,0 +1,95 @@
+{
+  "timestamp": "2026-12-02T17:58:34+00:00",
+  "tag": "final_clover",
+  "model": "clover",
+  "git_commit": "63028f5dd",
+  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe_sha256": "f9a9d2fe153fd2ec11c916181674e5756b9ceb6ec9694896f800d9cde5ac6287",
+  "config_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/strata-clover-apex-i-nanoplus.json",
+  "args": [
+    "--model",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf",
+    "--max-context",
+    "32768",
+    "--expert-profile",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt",
+    "--conversation-cache-mib",
+    "auto",
+    "--tail-skip",
+    "6",
+    "--no-graphs",
+    "--kv",
+    "q8_0",
+    "--kv-policy",
+    "hybrid"
+  ],
+  "env": {
+    "STRATA_CPU_AFFINITY": "0"
+  },
+  "request": {
+    "prompt_file": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/prompts/ru_html_room.txt",
+    "max_tokens": 16384,
+    "reasoning_effort": null,
+    "temperature": null
+  },
+  "pre_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 43,
+    "ram_available_mib": 24049
+  },
+  "client_timing": {
+    "wall_s": 312.57,
+    "ttft_s": 1.829,
+    "decode_wall_s": 310.74,
+    "sse_chunks": 11115,
+    "reasoning_chars": 1565,
+    "answer_chars": 30264,
+    "finish_reason": "stop",
+    "window_tok_s": {
+      "tok_1_100": 36.71,
+      "tok_100_250": 38.2,
+      "tok_250_500": 36.6,
+      "tok_500_1000": 37.49,
+      "tok_1000_1500": 36.85,
+      "tok_1500_11848": 38.27
+    }
+  },
+  "telemetry": {
+    "overflow_count": 0,
+    "segments": 1,
+    "prompt_tokens": 833,
+    "prompt_reused": 0,
+    "prompt_read": 833,
+    "prefill_ms": 1817,
+    "prefill_tok_s": 458.4,
+    "generated_tokens": 11848,
+    "decode_ms": 310743,
+    "decode_tok_s": 38.13,
+    "drafts": "1617/2784",
+    "gpu_hit_pct": 78.9,
+    "kv_vram_mib": 170,
+    "kv_ram_mib": 0
+  },
+  "html_extracted": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+  "html_bytes": 30575,
+  "html_gate": {
+    "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+    "ok": false,
+    "canvas_ok": false,
+    "non_blank": false,
+    "center_non_black_pct": 100.0,
+    "center_rgb_std": 2.42,
+    "canvases": [],
+    "error_count": 1,
+    "errors": [
+      {
+        "type": "error",
+        "message": "SyntaxError: unexpected token: identifier",
+        "line": 196
+      }
+    ],
+    "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover_html.png"
+  }
+}

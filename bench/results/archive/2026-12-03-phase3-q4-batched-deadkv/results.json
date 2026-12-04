@@ -1,0 +1,851 @@
+{
+  "timestamp": "2026-12-03T00:55:39+00:00",
+  "git_commit": "63028f5dd",
+  "cpu_governor": "powersave",
+  "binaries_sha256": {
+    "build-dev/strata-fourgbvram": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+    "engine-fourgbvram/strata-fourgbvram": "c35a23c3aa37a7124123590ebdc9c1e2ac383aef267a0492dea162ec37162d53"
+  },
+  "models": [
+    {
+      "key": "gemma4",
+      "name": "Gemma 4 26B-A4B QAT-UD-Q4_K_XL",
+      "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+      "args": [
+        "--model",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+        "--max-context",
+        "32768",
+        "--expert-profile",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
+        "--draft-model",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
+        "--kv-policy",
+        "hybrid"
+      ],
+      "port": 8090,
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 42,
+        "ram_available_mib": 25461,
+        "loadavg": "3.31 3.55 2.79 4/1427 2443115"
+      },
+      "ready_s": 10.53,
+      "startup": {
+        "kv_policy": "[strata] 2026-12-03 03:55:41 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt --draft-model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
+        "env": "[strata] 2026-12-03 03:55:41 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt --draft-model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
+        "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
+        "loaded": "strata-fourgbvram: loaded in 8.3 s; 162 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "kind": "prompt_txt",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 8.86,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1921,
+            "completion_tokens": 128,
+            "total_tokens": 2049,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "",
+          "reasoning_preview": "\n*   Role: Senior C++ Engineer.\n*   Source: The provided document \"How the engine keeps a mixture-of-experts model on a small card\".\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what doe",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 0,
+            "prompt_read": 1921,
+            "prefill_ms": 4497,
+            "prefill_tok_s": 427.2,
+            "generated_tokens": 128,
+            "decode_ms": 4336,
+            "decode_tok_s": 29.52,
+            "drafts": "95/117",
+            "gpu_hit_pct": 53.0,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 22.8,
+            "router_wait_ms_tok": 37.6
+          },
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 0 reused + 1921 read in 4497 ms (427.2 tok/s), 128 generated in 4336 ms (29.5 tok/s), drafts accepted 95 of 117; experts from VRAM 53.0% (19460/36720), CPU experts 22.8 ms/tok, router wait 37.6 ms/tok, 617 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "kind": "prompt_txt_warm",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 3.92,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1921,
+            "completion_tokens": 128,
+            "total_tokens": 2049,
+            "prompt_tokens_details": {
+              "cached_tokens": 1920
+            }
+          },
+          "content_preview": "",
+          "reasoning_preview": "\n*   Role: Senior C++ Engineer.\n*   Source: Provided document \"How the engine keeps a mixture-of-experts model on a small card\".\n*   Question: \"In your own words, why does the speed of an answer depend on how predictable its text is, and what does th",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1921,
+            "prompt_reused": 1920,
+            "prompt_read": 1,
+            "prefill_ms": 101,
+            "prefill_tok_s": 9.9,
+            "generated_tokens": 128,
+            "decode_ms": 3817,
+            "decode_tok_s": 33.53,
+            "drafts": "88/92",
+            "gpu_hit_pct": 58.5,
+            "kv_vram_mib": 80,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 19.3,
+            "router_wait_ms_tok": 6.3
+          },
+          "serve_lines": [
+            "strata serve: prompt 1921 tokens = 1920 reused + 1 read in 101 ms (9.9 tok/s), 128 generated in 3817 ms (33.5 tok/s), drafts accepted 88 of 92; experts from VRAM 58.5% (18517/31680), CPU experts 19.3 ms/tok, router wait 6.3 ms/tok, 14 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "ctx_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 17.59,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4109,
+            "completion_tokens": 317,
+            "total_tokens": 4426,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "*   Input text: A long report containing repetitive sentences (\"The maintenance handbook covers bearings, belts, lubrication intervals and the torque values for each assembly. A technician records every inspection in the log before the machine return",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4109,
+            "prompt_reused": 0,
+            "prompt_read": 4109,
+            "prefill_ms": 6862,
+            "prefill_tok_s": 598.8,
+            "generated_tokens": 317,
+            "decode_ms": 10671,
+            "decode_tok_s": 29.71,
+            "drafts": "232/292",
+            "gpu_hit_pct": 45.9,
+            "kv_vram_mib": 160,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 23.9,
+            "router_wait_ms_tok": 21.3
+          },
+          "serve_lines": [
+            "strata serve: prompt 4109 tokens = 0 reused + 4109 read in 6862 ms (598.8 tok/s), 317 generated in 10671 ms (29.7 tok/s), drafts accepted 232 of 292; experts from VRAM 45.9% (42893/93360), CPU experts 23.9 ms/tok, router wait 21.3 ms/tok, 625 swapped; KV 160 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_16k",
+          "kind": "needle",
+          "target": 16384,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 34.45,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 16387,
+            "completion_tokens": 306,
+            "total_tokens": 16693,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "*   Input text: A long, repetitive report containing a lot of filler text (\"The maintenance handbook covers bearings, belts, lubrication intervals and the torque values for each assembly. A technician records every inspection in the log before the ma",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 16387,
+            "prompt_reused": 0,
+            "prompt_read": 16387,
+            "prefill_ms": 22796,
+            "prefill_tok_s": 718.9,
+            "generated_tokens": 306,
+            "decode_ms": 11445,
+            "decode_tok_s": 26.74,
+            "drafts": "220/260",
+            "gpu_hit_pct": 46.9,
+            "kv_vram_mib": 400,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 24.9,
+            "router_wait_ms_tok": 69.4
+          },
+          "serve_lines": [
+            "strata serve: prompt 16387 tokens = 0 reused + 16387 read in 22796 ms (718.9 tok/s), 306 generated in 11445 ms (26.7 tok/s), drafts accepted 220 of 260; experts from VRAM 46.9% (39261/83760), CPU experts 24.9 ms/tok, router wait 69.4 ms/tok, 415 swapped; KV 400 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 200 MiB of KV cache from RAM to VRAM (KV 400 MiB VRAM / 0 MiB RAM) in 86.8 ms"
+          ],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_31k",
+          "kind": "needle",
+          "target": 30800,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 61.31,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 30807,
+            "completion_tokens": 310,
+            "total_tokens": 31117,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "*   Input text: A long, repetitive report containing maintenance information and some specific data points.\n    *   Task: Answer three specific questions based on the text.\n\n    *   Question 1: \"What is the calibration code for bay seven?\"\n    *   Qu",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30807,
+            "prompt_reused": 0,
+            "prompt_read": 30807,
+            "prefill_ms": 48468,
+            "prefill_tok_s": 635.6,
+            "generated_tokens": 310,
+            "decode_ms": 12153,
+            "decode_tok_s": 25.51,
+            "drafts": "227/258",
+            "gpu_hit_pct": 40.5,
+            "kv_vram_mib": 640,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 25.2,
+            "router_wait_ms_tok": 156.7
+          },
+          "serve_lines": [
+            "strata serve: prompt 30807 tokens = 0 reused + 30807 read in 48468 ms (635.6 tok/s), 310 generated in 12153 ms (25.5 tok/s), drafts accepted 227 of 258; experts from VRAM 40.5% (33335/82320), CPU experts 25.2 ms/tok, router wait 156.7 ms/tok, 228 swapped; KV 640 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [
+            "strata-fourgbvram: --kv-policy hybrid: promoted 448 MiB of KV cache from RAM to VRAM (KV 640 MiB VRAM / 0 MiB RAM) in 164.4 ms"
+          ],
+          "cache_lines": [
+            "strata-fourgbvram: the expert cache 293 -> 240 experts (0.75 GiB) for the VRAM free now, 186 MiB left"
+          ],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_31k_turn2_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 512,
+          "wall_s": 21.28,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4111,
+            "completion_tokens": 414,
+            "total_tokens": 4525,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "*   Input: A long text containing repetitive sentences (\"The maintenance handbook covers bearings, belts, lubrication intervals and the torque values for each assembly. A technician records every inspection in the log before the machine returns to se",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4111,
+            "prompt_reused": 0,
+            "prompt_read": 4111,
+            "prefill_ms": 7221,
+            "prefill_tok_s": 569.3,
+            "generated_tokens": 414,
+            "decode_ms": 14050,
+            "decode_tok_s": 29.47,
+            "drafts": "306/328",
+            "gpu_hit_pct": 46.0,
+            "kv_vram_mib": 160,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 24.4,
+            "router_wait_ms_tok": 19.0
+          },
+          "serve_lines": [
+            "strata serve: prompt 4111 tokens = 0 reused + 4111 read in 7221 ms (569.3 tok/s), 414 generated in 14050 ms (29.5 tok/s), drafts accepted 306 of 328; experts from VRAM 46.0% (49773/108240), CPU experts 24.4 ms/tok, router wait 19.0 ms/tok, 575 swapped; KV 160 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        }
+      ]
+    },
+    {
+      "key": "clover",
+      "name": "Clover-35B-A3B APEX-I-NANOPLUS",
+      "config": "strata-clover-apex-i-nanoplus.json",
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+      "args": [
+        "--model",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf",
+        "--max-context",
+        "32768",
+        "--expert-profile",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt",
+        "--conversation-cache-mib",
+        "auto",
+        "--tail-skip",
+        "6",
+        "--no-graphs",
+        "--kv",
+        "q8_0",
+        "--kv-policy",
+        "hybrid"
+      ],
+      "port": 8080,
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 47,
+        "ram_available_mib": 26572,
+        "loadavg": "7.88 5.35 3.60 6/1161 2445830"
+      },
+      "ready_s": 11.02,
+      "startup": {
+        "kv_policy": "[strata] 2026-12-03 03:58:23 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt --conversation-cache-mib auto --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
+        "env": "[strata] 2026-12-03 03:58:23 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt --conversation-cache-mib auto --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
+        "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
+        "loaded": "strata-fourgbvram: loaded in 8.6 s; 897 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "kind": "prompt_txt",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 7.18,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1904,
+            "completion_tokens": 128,
+            "total_tokens": 2032,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "",
+          "reasoning_preview": "We need answer. Need parse document. Question: \"in your own words, why does the speed of an answer depend on how predictable its text is, and what does the draft head have to do with it? Answer in three sentences.\"\n\nNeed answer in three sentences. Ne",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1904,
+            "prompt_reused": 0,
+            "prompt_read": 1904,
+            "prefill_ms": 3882,
+            "prefill_tok_s": 490.4,
+            "generated_tokens": 128,
+            "decode_ms": 3281,
+            "decode_tok_s": 39.01,
+            "drafts": "55/76",
+            "gpu_hit_pct": 67.2,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 12.9,
+            "router_wait_ms_tok": 33.1
+          },
+          "serve_lines": [
+            "strata serve: prompt 1904 tokens = 0 reused + 1904 read in 3882 ms (490.4 tok/s), 128 generated in 3281 ms (39.0 tok/s), drafts accepted 55 of 76; experts from VRAM 67.2% (28354/42198), CPU experts 12.9 ms/tok, router wait 33.1 ms/tok, 1676 swapped; KV 44 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "kind": "prompt_txt_warm",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 3.49,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1904,
+            "completion_tokens": 128,
+            "total_tokens": 2032,
+            "prompt_tokens_details": {
+              "cached_tokens": 1903
+            }
+          },
+          "content_preview": "",
+          "reasoning_preview": "We need answer in own words, three sentences. Need use document. Question: why speed of answer depend on predictable text, and what draft head has to do with it? Answer in three sentences.\n\nNeed craft concise. Document says: draft head guesses next f",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1904,
+            "prompt_reused": 1903,
+            "prompt_read": 1,
+            "prefill_ms": 54,
+            "prefill_tok_s": 18.7,
+            "generated_tokens": 128,
+            "decode_ms": 3425,
+            "decode_tok_s": 37.37,
+            "drafts": "4/13",
+            "gpu_hit_pct": 76.7,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 8.9,
+            "router_wait_ms_tok": 10.1
+          },
+          "serve_lines": [
+            "strata serve: prompt 1904 tokens = 1903 reused + 1 read in 54 ms (18.7 tok/s), 128 generated in 3425 ms (37.4 tok/s), drafts accepted 4 of 13; experts from VRAM 76.7% (29222/38118), CPU experts 8.9 ms/tok, router wait 10.1 ms/tok, 266 swapped; KV 44 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [
+            "strata-fourgbvram: the expert cache 1243 -> 1344 experts (1.35 GiB) for the VRAM free now, 128 MiB left"
+          ]
+        },
+        {
+          "id": "ctx_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 2048,
+          "wall_s": 30.95,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4115,
+            "completion_tokens": 954,
+            "total_tokens": 5069,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "Here are the answers based on the provided text:\n\n1. The calibration code for bay seven is **ZUBROVKA-7741**.\n2. The delivery slot for the north yard is **Thursday at 07:40**.\n3. The spare part number for the coolant pump is **SP-88213-K**.",
+          "reasoning_preview": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - The user provides a long, repetitive text block containing a maintenance handbook description, interspersed with three specific pieces of information.\n   - The text is heavily repetitive: \"",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4115,
+            "prompt_reused": 0,
+            "prompt_read": 4115,
+            "prefill_ms": 5962,
+            "prefill_tok_s": 690.2,
+            "generated_tokens": 954,
+            "decode_ms": 24982,
+            "decode_tok_s": 38.19,
+            "drafts": "254/379",
+            "gpu_hit_pct": 70.0,
+            "kv_vram_mib": 86,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 11.0,
+            "router_wait_ms_tok": 13.4
+          },
+          "serve_lines": [
+            "strata serve: prompt 4115 tokens = 0 reused + 4115 read in 5962 ms (690.2 tok/s), 954 generated in 24982 ms (38.2 tok/s), drafts accepted 254 of 379; experts from VRAM 70.0% (211997/302832), CPU experts 11.0 ms/tok, router wait 13.4 ms/tok, 2388 swapped; KV 86 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_16k",
+          "kind": "needle",
+          "target": 16384,
+          "effort": "low",
+          "max_tokens": 2048,
+          "wall_s": 36.2,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 16391,
+            "completion_tokens": 637,
+            "total_tokens": 17028,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "Here are the answers to your questions based on the provided text:\n\n1. **Calibration code for bay seven:** ZUBROVKA-7741\n2. **Delivery slot for the north yard:** Thursday at 07:40\n3. **Spare part number for the coolant pump:** SP-88213-K",
+          "reasoning_preview": "The user wants me to answer three questions based on the provided text.\nThe text contains a lot of repetitive sentences: \"The maintenance handbook covers bearings, belts, lubrication intervals and the torque values for each assembly. A technician rec",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 16391,
+            "prompt_reused": 0,
+            "prompt_read": 16391,
+            "prefill_ms": 18830,
+            "prefill_tok_s": 870.5,
+            "generated_tokens": 637,
+            "decode_ms": 17340,
+            "decode_tok_s": 36.74,
+            "drafts": "192/306",
+            "gpu_hit_pct": 70.5,
+            "kv_vram_mib": 214,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 11.2,
+            "router_wait_ms_tok": 35.4
+          },
+          "serve_lines": [
+            "strata serve: prompt 16391 tokens = 0 reused + 16391 read in 18830 ms (870.5 tok/s), 637 generated in 17340 ms (36.7 tok/s), drafts accepted 192 of 306; experts from VRAM 70.5% (148174/210303), CPU experts 11.2 ms/tok, router wait 35.4 ms/tok, 1579 swapped; KV 214 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_31k",
+          "kind": "needle",
+          "target": 30800,
+          "effort": "low",
+          "max_tokens": 2048,
+          "wall_s": 50.47,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 30806,
+            "completion_tokens": 546,
+            "total_tokens": 31352,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "Here are the answers to your questions based on the provided text:\n\n1. **Calibration code for bay seven:** ZUBROVKA-7741\n2. **Delivery slot for the north yard:** Thursday at 07:40\n3. **Spare part number for the coolant pump:** SP-88213-K",
+          "reasoning_preview": "The user wants me to answer three questions based on the provided text.\nThe text contains a lot of repetitive filler sentences: \"The maintenance handbook covers bearings, belts, lubrication intervals and the torque values for each assembly. A technic",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30806,
+            "prompt_reused": 0,
+            "prompt_read": 30806,
+            "prefill_ms": 35638,
+            "prefill_tok_s": 864.4,
+            "generated_tokens": 546,
+            "decode_ms": 14773,
+            "decode_tok_s": 36.96,
+            "drafts": "190/274",
+            "gpu_hit_pct": 69.0,
+            "kv_vram_mib": 340,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 10.8,
+            "router_wait_ms_tok": 71.9
+          },
+          "serve_lines": [
+            "strata serve: prompt 30806 tokens = 0 reused + 30806 read in 35638 ms (864.4 tok/s), 546 generated in 14773 ms (37.0 tok/s), drafts accepted 190 of 274; experts from VRAM 69.0% (120993/175284), CPU experts 10.8 ms/tok, router wait 71.9 ms/tok, 1380 swapped; KV 340 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        }
+      ]
+    },
+    {
+      "key": "inkling",
+      "name": "Inkling 2 Mini UD-Q3_K_XL",
+      "config": "strata-inkling-ud-q3_k_xl.json",
+      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
+      "args": [
+        "--model",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/inkling2-mini-UD-Q3_K_XL/Inkling-2-Mini-UD-Q3_K_XL.gguf",
+        "--max-context",
+        "32768",
+        "--expert-profile",
+        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/inkling-ud-q3_k_xl/expert-profile.txt",
+        "--attn-requant",
+        "q5_k",
+        "--loop-bf16",
+        "--tail-skip",
+        "4",
+        "--kv",
+        "fp8",
+        "--kv-policy",
+        "hybrid"
+      ],
+      "port": 8080,
+      "pre_hw": {
+        "vram_used_mib": 38,
+        "vram_free_mib": 3785,
+        "gpu_util_pct": 0,
+        "gpu_temp_c": 50,
+        "ram_available_mib": 26805,
+        "loadavg": "6.37 5.74 4.01 3/1167 2448249"
+      },
+      "ready_s": 14.53,
+      "startup": {
+        "kv_policy": "[strata] 2026-12-03 04:00:48 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/inkling2-mini-UD-Q3_K_XL/Inkling-2-Mini-UD-Q3_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/inkling-ud-q3_k_xl/expert-profile.txt --attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8 --kv-policy hybrid",
+        "env": "[strata] 2026-12-03 04:00:48 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/inkling2-mini-UD-Q3_K_XL/Inkling-2-Mini-UD-Q3_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/inkling-ud-q3_k_xl/expert-profile.txt --attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8 --kv-policy hybrid",
+        "loaded": "strata-fourgbvram: loaded in 11.9 s; 333 of 3072 routed experts in VRAM (1.3 GiB), 6 CPU threads"
+      },
+      "depths": [
+        {
+          "id": "chat_1_9k",
+          "kind": "prompt_txt",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 15.75,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1981,
+            "completion_tokens": 128,
+            "total_tokens": 2109,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "Writing is one token at a time, but the",
+          "reasoning_preview": "The user wants a three-sentence answer in my own words, based on the document. Need answer why answer speed depends on predictability and draft head role.\n\nNeed craft concise. Mention writing is one token at a time; draft head guesses several tokens ",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1981,
+            "prompt_reused": 0,
+            "prompt_read": 1981,
+            "prefill_ms": 9581,
+            "prefill_tok_s": 206.8,
+            "generated_tokens": 128,
+            "decode_ms": 6151,
+            "decode_tok_s": 20.81,
+            "drafts": null,
+            "gpu_hit_pct": 79.5,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 22.5,
+            "router_wait_ms_tok": 64.7
+          },
+          "serve_lines": [
+            "strata serve: prompt 1981 tokens = 0 reused + 1981 read in 9581 ms (206.8 tok/s), 128 generated in 6151 ms (20.8 tok/s); experts from VRAM 79.5% (41866/52672), CPU experts 22.5 ms/tok, router wait 64.7 ms/tok, 803 swapped; KV 96 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "chat_1_9k_warm",
+          "kind": "prompt_txt_warm",
+          "target": null,
+          "effort": null,
+          "max_tokens": 128,
+          "wall_s": 5.45,
+          "finish_reason": "length",
+          "usage": {
+            "prompt_tokens": 1981,
+            "completion_tokens": 128,
+            "total_tokens": 2109,
+            "prompt_tokens_details": {
+              "cached_tokens": 1980
+            }
+          },
+          "content_preview": "",
+          "reasoning_preview": "The user wants a three-sentence answer in my own words, based on the document. Need answer why answer speed depends on predictability and draft head role.\n\nNeed craft concise 3 sentences. Mention writing is one token at a time; draft head guesses sev",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 1981,
+            "prompt_reused": 1980,
+            "prompt_read": 1,
+            "prefill_ms": 68,
+            "prefill_tok_s": 14.7,
+            "generated_tokens": 128,
+            "decode_ms": 5375,
+            "decode_tok_s": 23.81,
+            "drafts": null,
+            "gpu_hit_pct": 86.9,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 14.3,
+            "router_wait_ms_tok": 0.0
+          },
+          "serve_lines": [
+            "strata serve: prompt 1981 tokens = 1980 reused + 1 read in 68 ms (14.7 tok/s), 128 generated in 5375 ms (23.8 tok/s); experts from VRAM 86.9% (42725/49152), CPU experts 14.3 ms/tok, router wait 0.0 ms/tok, 64 swapped; KV 96 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": []
+        },
+        {
+          "id": "ctx_4k",
+          "kind": "needle",
+          "target": 4096,
+          "effort": "low",
+          "max_tokens": 1024,
+          "wall_s": 25.73,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 4091,
+            "completion_tokens": 199,
+            "total_tokens": 4290,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "The user wants me to read a report and answer three questions. The report is mostly repetitive text with three specific facts embedded:\n- \"The calibration code for bay seven is ZUBROVKA-7741.\"\n- \"The delivery slot for the north yard is Thursday at 07",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 4091,
+            "prompt_reused": 0,
+            "prompt_read": 4091,
+            "prefill_ms": 15892,
+            "prefill_tok_s": 257.4,
+            "generated_tokens": 199,
+            "decode_ms": 9821,
+            "decode_tok_s": 20.26,
+            "drafts": null,
+            "gpu_hit_pct": 79.2,
+            "kv_vram_mib": 160,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 21.8,
+            "router_wait_ms_tok": 62.8
+          },
+          "serve_lines": [
+            "strata serve: prompt 4091 tokens = 0 reused + 4091 read in 15892 ms (257.4 tok/s), 199 generated in 9821 ms (20.3 tok/s); experts from VRAM 79.2% (63234/79853), CPU experts 21.8 ms/tok, router wait 62.8 ms/tok, 763 swapped; KV 160 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_16k",
+          "kind": "needle",
+          "target": 16384,
+          "effort": "low",
+          "max_tokens": 1024,
+          "wall_s": 67.88,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 16403,
+            "completion_tokens": 199,
+            "total_tokens": 16602,
+            "prompt_tokens_details": {
+              "cached_tokens": 12
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "The user wants me to read the report and answer three questions. The report is mostly repetitive text with three specific facts embedded:\n- \"The calibration code for bay seven is ZUBROVKA-7741.\"\n- \"The delivery slot for the north yard is Thursday at ",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 16403,
+            "prompt_reused": 12,
+            "prompt_read": 16391,
+            "prefill_ms": 57148,
+            "prefill_tok_s": 286.8,
+            "generated_tokens": 199,
+            "decode_ms": 10712,
+            "decode_tok_s": 18.58,
+            "drafts": null,
+            "gpu_hit_pct": 78.6,
+            "kv_vram_mib": 352,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 22.1,
+            "router_wait_ms_tok": 231.7
+          },
+          "serve_lines": [
+            "strata serve: prompt 16403 tokens = 12 reused + 16391 read in 57148 ms (286.8 tok/s), 199 generated in 10712 ms (18.6 tok/s); experts from VRAM 78.6% (63954/81336), CPU experts 22.1 ms/tok, router wait 231.7 ms/tok, 719 swapped; KV 352 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        },
+        {
+          "id": "ctx_31k",
+          "kind": "needle",
+          "target": 30800,
+          "effort": "low",
+          "max_tokens": 1024,
+          "wall_s": 124.82,
+          "finish_reason": "stop",
+          "usage": {
+            "prompt_tokens": 30805,
+            "completion_tokens": 199,
+            "total_tokens": 31004,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "content_preview": "1. ZUBROVKA-7741\n2. Thursday at 07:40\n3. SP-88213-K",
+          "reasoning_preview": "The user wants me to read the report and answer three questions. The report is mostly repetitive text with three specific facts embedded:\n- \"The calibration code for bay seven is ZUBROVKA-7741.\"\n- \"The delivery slot for the north yard is Thursday at ",
+          "telemetry": {
+            "overflow_count": 0,
+            "segments": 1,
+            "prompt_tokens": 30805,
+            "prompt_reused": 0,
+            "prompt_read": 30805,
+            "prefill_ms": 112624,
+            "prefill_tok_s": 273.5,
+            "generated_tokens": 199,
+            "decode_ms": 12038,
+            "decode_tok_s": 16.53,
+            "drafts": null,
+            "gpu_hit_pct": 78.4,
+            "kv_vram_mib": 544,
+            "kv_ram_mib": 0,
+            "cpu_ms_tok": 23.5,
+            "router_wait_ms_tok": 542.2
+          },
+          "serve_lines": [
+            "strata serve: prompt 30805 tokens = 0 reused + 30805 read in 112624 ms (273.5 tok/s), 199 generated in 12038 ms (16.5 tok/s); experts from VRAM 78.4% (62526/79720), CPU experts 23.5 ms/tok, router wait 542.2 ms/tok, 655 swapped; KV 544 MiB VRAM / 0 MiB RAM"
+          ],
+          "promote_lines": [],
+          "cache_lines": [
+            "strata-fourgbvram: the expert cache 456 -> 423 experts (1.69 GiB) for the VRAM free now, 170 MiB left"
+          ],
+          "needles_content": "3/3",
+          "needles_any": "3/3",
+          "missing_content": []
+        }
+      ]
+    }
+  ],
+  "post_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 49,
+    "ram_available_mib": 26790,
+    "loadavg": "5.20 5.49 4.36 7/1137 2452673"
+  }
+}

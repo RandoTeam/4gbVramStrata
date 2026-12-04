@@ -413,10 +413,11 @@ def mark_think_literals(messages: list[dict], tools: list[dict] | None, tags: di
     for m in messages:
         m = dict(m)
         content = m.get("content")
-        mine = own if m.get("role") == "assistant" else tags
+        assistant = m.get("role") == "assistant"
+        mine = own if assistant else tags
         for k, v in m.items():
             if k != "role":
-                m[k] = _mark_deep(v, mine)
+                m[k] = _mark_deep(v, tags if assistant and k == "reasoning_content" else mine)
         if m.get("role") == "user":
             kept = _keep_tool_result_wrap(content, tags)
             if kept is not None:
@@ -1249,6 +1250,19 @@ def gemma_model_turn(prompt: str, thinking: bool) -> str:
     return prompt
 
 
+def ends_in_a_quote(parser) -> bool:
+    """The answer so far ends just inside a quote the model opened: one quote character whose count on its line is
+    odd, from the parser's `line` (a parser without one never ends in a quote). A turn-end marker coming there is
+    the text the model writes about, not the end of its turn."""
+    line = getattr(parser, "line", "")
+    if not line or line[-1] not in ('"', "'", "`"):
+        return False
+    quote = line[-1]
+    if len(line) - len(line.rstrip(quote)) != 1:
+        return False                                          # ``` or "" is no opening quote
+    return line.count(quote) % 2 == 1
+
+
 RCALL_MAX = 32768        # the most of a `<tool_call>` inside the reasoning that is held while waiting for its end (#804)
 
 
@@ -1425,6 +1439,15 @@ class OutputParser:
         thinking: written right after a quote or backtick and followed by anything but a line break, as in `</think>`
         or "</think>...".  The end of the thinking is followed by a line break.  None while the character after the
         tag has not arrived."""
+        # A tag inside a quoted string the thinking opened on its line (e.g. a quoted test string) can sit far from
+        # its opening quote when followed by a typed \n escape. A backtick is excluded: real closes often follow one.
+        line = (self.line + self.buf[:i]).split("\n")[-1]
+        if line.strip(" \t") and not self.fence and any(line.count(q) % 2 == 1 for q in ('"', "'")):
+            after_here = self.buf[i + len(THINK_END):]
+            if not after_here or "\\n".startswith(after_here):
+                return None
+            if after_here.startswith("\\n"):
+                return True
         before = self.buf[i - 1] if i else self.line[-1:]
         if before not in ('"', "'", "`"):
             return False
@@ -1677,7 +1700,7 @@ class OutputParser:
                     out.append(Event("reasoning", self._track(self.buf[:i])))
                 self.buf = self.buf[i + len(self.think_end):]
                 self.state, self.lead = "content", True
-                self.fence, self.line, self.ticks = "", "", 0     # the answer's own text starts here
+                self.line, self.ticks = "", 0     # the answer's own text starts here (keep open fence across </think>)
             elif self.state == "content":
                 if self.opening:                                # the model's own opening of its reasoning
                     if self.buf.startswith(self.think_open):
@@ -1947,7 +1970,10 @@ def inkling_forced_call(force: str | None) -> str | None:
 
 def _held_tail(text: str, tags) -> int:
     """How many characters at the end of `text` may be the start of one of `tags`, and are held until it shows."""
-    for n in range(min(len(text), max(len(t) for t in tags) - 1), 0, -1):
+    max_hold = max(len(t) for t in tags) - 1
+    if not text or max_hold <= 0 or text.find("<", max(0, len(text) - max_hold)) < 0:
+        return 0
+    for n in range(min(len(text), max_hold), 0, -1):
         if any(t.startswith(text[-n:]) for t in tags):
             return n
     return 0
@@ -1968,15 +1994,31 @@ class InklingOutputParser(OutputParser):
     def __init__(self, thinking: bool = True, tools: list[dict] | None = None, stream_tools: bool = False,
                  recover: bool = False, declared_only: bool = False, deferred: bool = False,
                  call_format: str = "inkling", opened: bool = False):
-        super().__init__(thinking=thinking, tools=tools, stream_tools=stream_tools, recover=False,
-                         call_format="function", opened=False)
-        self.aliases = {}
         self.ink = ""            # the text not read yet
         # between | header | reasoning | content | call.  `opened`: the prompt ended on INK_TEXT_OPEN (a reply that
         # must not think), so the reply starts inside its text block
         self.mode = "content" if opened else "between"
+        super().__init__(thinking=thinking, tools=tools, stream_tools=stream_tools, recover=False,
+                         call_format="function", opened=False)
+        self.aliases = {}
         self.header = ""         # the block's header: a call's tool name
         self.scall = None        # ToolCall announced at header, finished in _call()
+
+    @property
+    def state(self) -> str:
+        return self.mode
+
+    @state.setter
+    def state(self, _value: str) -> None:
+        pass
+
+    @property
+    def buf(self) -> str:
+        return self.ink
+
+    @buf.setter
+    def buf(self, value: str) -> None:
+        self.ink = value
 
     def _callable(self, name: str | None) -> bool:
         return bool(name) and name in self.schemas
@@ -1986,6 +2028,8 @@ class InklingOutputParser(OutputParser):
         return not self.ink
 
     def feed(self, delta: str) -> list[Event]:
+        if not self.ink and delta and self.mode in ("reasoning", "content") and "<" not in delta:
+            return [Event(self.mode, delta)]
         self.ink += delta
         return self._read(False)
 

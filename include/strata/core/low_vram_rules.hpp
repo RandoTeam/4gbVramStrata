@@ -95,7 +95,7 @@ inline int low_vram_auto_reserve_mib(bool discrete, bool reserve_given, int cur_
 /// Preserves explicit --adapt-swaps (including 0) and leaves >= 25% caches untouched.
 inline int low_vram_adapt_swaps(int cur_swaps, bool swaps_given, int64_t resident_slots, int64_t total_experts) noexcept {
     if (swaps_given || cur_swaps <= 0 || total_experts <= 0) return cur_swaps;
-    if (resident_slots <= 0) return 0;
+    if (resident_slots <= 0 || resident_slots * 32 < total_experts) return 0;   // < 3.125% resident (<= 4-6 GB tiny cache: keep top Zipf profile slots, no PCIe swap thrash)
     if (resident_slots * 8 < total_experts) return std::min(cur_swaps, 16);   // < 12.5% resident (typical 8-12 GB)
     if (resident_slots * 4 < total_experts) return std::min(cur_swaps, 32);   // 12.5-25% resident (typical 12-16 GB)
     return cur_swaps;

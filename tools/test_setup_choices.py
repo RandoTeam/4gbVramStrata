@@ -85,6 +85,14 @@ class GgufDirShards(unittest.TestCase):
         self.assertEqual(self.shards(names + other), names)           # the one with the size in its name
         self.assertEqual(self.shards(other, model="Q2_0"), other)
 
+    def test_not_another_familys_shards_for_a_family_with_its_own_sizes(self):
+        # Unsloth's UD-Q4_K_XL shards of Qwen3.8 are not Inkling 2's single-file UD-Q4_K_XL
+        qwen_u = ["Qwen3.8-Flash-Next-UD-Q4_K_XL-%05d-of-00004.gguf" % i for i in range(1, 5)]
+        self.assertEqual(self.shards(qwen_u, "inkling", "UD-Q4_K_XL"), ["Inkling-2-Mini-UD-Q4_K_XL.gguf"])
+        self.assertEqual(self.shards(qwen_u + ["Inkling-2-Mini-UD-Q4_K_XL.gguf"], "inkling", "UD-Q4_K_XL"),
+                         ["Inkling-2-Mini-UD-Q4_K_XL.gguf"])
+        self.assertEqual(self.shards(qwen_u, "unsloth", "UD-Q4_K_XL"), qwen_u)   # its own family still finds them
+
     def test_nothing_recognisable_keeps_the_published_names(self):
         want = ["Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
                 "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"]

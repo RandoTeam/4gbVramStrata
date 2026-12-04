@@ -85,6 +85,10 @@ struct Options {
                                   ///< done (end_read()), so that each layer's experts are copied once a read, not
                                   ///< once a call; 0 (or no more than stage_mib): never; below 0: 2048 with the
                                   ///< 128 MiB default of stage_mib, else never
+    bool stage_ring = false;      ///< a prompt batch's staged experts go through the staging buffer's two halves in turn:
+                                  ///< the copy of a round (and of the next layer's first) goes on while the round before
+                                  ///< it is multiplied, where one buffer holds the card until a layer's rounds are done
+                                  ///< (STRATA_FOURGBVRAM_STAGE_RING=1, --stage-ring 1; off: as before)
     int stage_ahead = 1024;       ///< from this many tokens, a call routes to most of a layer's experts, and the
                                   ///< ones that are not cached start their copy before the layer has routed; in a
                                   ///< read of several calls and this many tokens every call does; 0: never.  Under
@@ -334,11 +338,7 @@ public:
               const std::function<bool(int, int)>* turn = nullptr, const CoRead* co = nullptr, int n_co = 0);
     /// The prompt's reads are done: the expert cache takes back what Options::stage_read_mib lent the staging
     /// buffer.  window() and step() do it too, if the caller has not.
-    void end_read() {
-        if (stage_lent_ || stage_cut_ > 0) narrow_stage();
-        if (carry_lent_ || carry_cut_ > 0) carry_give();
-        if (prompt_lends_) lend_prompt();
-    }
+    void end_read();
 
     /// Whether the architecture reads pictures.
     virtual bool sees() const { return false; }
@@ -528,6 +528,12 @@ protected:
     /// Whether assign_scratch() may be called again with other buf_rows_, so that the scratch has a layout for a
     /// few tokens and one for a prompt's batch (use_scratch()).
     virtual bool scratch_layouts() const { return false; }
+    /// Grow or trim VMM-backed decode score scratch outside scratch_few_ up to the context bound `rows`.
+    virtual void score_cover(int64_t rows) { (void) rows; }
+    virtual size_t score_trim(int64_t rows) {
+        (void) rows;
+        return 0;
+    }
     /// The widest input lin() gets, beside the model's width and the FFNs'.
     virtual int widest() const = 0;
     /// The copies of a token's embedding a layer's input starts from.
@@ -763,9 +769,10 @@ protected:
     template <class F>
     void* record(F&& work);
     void moe_rows(Layer& L, int il, int n);
-    void stage(const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false);
+    void stage(const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false, size_t at = 0);
     void stage_rest(const Layer& L, const int32_t* experts, const std::vector<int>& which, int m, void* stream,
-                    bool alone);
+                    bool alone, size_t at = 0);
+    bool ring_plan(int* half);
     // The pinned mirror (build_mirror()): the routed experts the card does not hold, in pinned host memory in a
     // card slot's layout.
     void build_mirror();
@@ -834,6 +841,8 @@ protected:
     bool vpool_claim_to_budget(size_t margin, size_t limit, size_t& claimed);
     size_t vpool_bytes() const { return vpool_.size() * pg_; }
     size_t kv_step_bytes() const;
+    /// First row index in VMM-managed KV buffer `p` backed by host RAM, or INT64_MAX if all mapped rows are in VRAM.
+    int64_t kv_host_from(const void* p) const;
     void shrink_cache(size_t bytes);
     int grow_cache(size_t bytes, bool later = false);
     /// The buffers only a prompt's calls use (alloc()): mapped apart, and the expert cache's between prompts.
@@ -849,6 +858,11 @@ protected:
     bool work_lent_ = false;
     void take_prompt();
     void lend_prompt();
+    size_t unmap_prompt();
+    size_t unmap_stage();
+    size_t unmap_carry();
+    size_t promote_host_kv();
+    size_t demote_vram_kv(size_t target_bytes);
     /// The scratch in two layouts (scratch_layouts()): one for a call of fewer than kStageRows tokens, which stays,
     /// and one for a prompt's batch, which is part of prompt_map_ and lent with it.  use_scratch(true) gives the
     /// buffers their places in the prompt's, use_scratch(false) in the other.  Recordings are made and replayed
@@ -856,6 +870,7 @@ protected:
     bool two_scratch_ = false, prompt_scratch_ = false;
     float* scratch_few_ = nullptr;
     float* scratch_batch_ = nullptr;
+    size_t scratch_few_bytes_ = 0;
     void use_scratch(bool batch);
     void fill_now();
     void widen_stage();
@@ -864,6 +879,7 @@ protected:
     bool mind_card_vram();
     size_t trim_card_kv(int64_t end);
     int64_t kv_rows_for(int64_t end) const;   ///< the rows cover() maps for `end`
+    int64_t room_bound(int64_t end) const;    ///< power-of-two capacity ceiling >= end (clamped to max_context)
     int64_t kv_grow() const;    ///< cover()'s step: kKvGrow, or kKvGrowBatch with batch slots off Metal
     int64_t kv_ahead() const;   ///< and the rows it maps past the call's
     void held_is_budget();
@@ -954,6 +970,9 @@ protected:
     size_t ahead_stride_ = 0;
     AdaptivePcieSplit pcie_split_;
     PreQuantAct moe_pq_;
+    std::unique_ptr<Workers> load_pool_;   ///< reused across upload(kGuessMat) calls during load()
+    std::vector<uint8_t> load_q_;          ///< reusable host staging buffer for load() requantization
+    std::vector<float> load_f_;            ///< reusable float buffer for load() requantization
     std::atomic<bool> map_quit_{false};
     /// Options::lock_experts without the mirror: the experts whose pages are locked (layer * n_expert + expert), first
     /// by mapper_, then by relock() between requests once mapper_ is done (locks_ready_)
@@ -1055,7 +1074,7 @@ protected:
     uint32_t tok_type_ = 0;
 
     uint8_t* dense_ = nullptr;   ///< the dense weights' arena
-    size_t dense_bytes_ = 0, dense_at_ = 0;
+    size_t dense_bytes_ = 0, dense_at_ = 0, draft_dense_bytes_ = 0;
     uint8_t* exp_ = nullptr;     ///< the routed experts' arena
     size_t exp_at_ = 0;
     Mapped arena_;               ///< its VRAM, when the card maps VRAM a piece at a time
@@ -1240,6 +1259,16 @@ protected:
     void* up_ = nullptr;                          ///< the stream of the uploads that start before the routing
     void* ev_ahead_ = nullptr;                    ///< marks the last of them
     void* ev_free_ = nullptr;                     ///< marks a layer's last read of the staging buffer
+    void* ev_slot_free_[2] = {};                  ///< stage_ring: marks the last read of each half of the buffer
+    void* ev_slot_ready_[2] = {};                 ///< stage_ring: marks the copy that filled each half
+    size_t ring_stride_ = 0, ring_for_ = 0;       ///< stage_ring: a half's bytes, for the stage_bytes_ they were made for
+    int ring_half_ = 0;                           ///< stage_ring: the experts a half holds (0: too few for it)
+    unsigned ring_seq_ = 0;                       ///< stage_ring: the rounds so far, the half of the next is its parity
+    bool ring_staging_ = false;                   ///< stage_ring: stage() is filling a half for the ring
+    int ring_il_ = -1;                            ///< stage_ring: the layer whose experts the two halves hold, or -1: the last call
+                                                  ///< copied them all ahead and nothing else, so the next call of it finds them
+    std::vector<int32_t> ring_ahead_;             ///< stage_ring: those experts, in the halves' order
+    unsigned ring_held_base_ = 0;                 ///< stage_ring: the half the first of them is in, by parity
     void* ev_hr_ = nullptr;                       ///< marks the card's last read of h_r_ by draft_input()
     int staged_il_ = -1;                          ///< the layer whose experts the buffer holds for its next call, or -1
     std::vector<int32_t> staged_;                 ///< those experts, in the buffer's order: one round of the layer's
@@ -1249,6 +1278,8 @@ protected:
     Mapped stage_map_;                            ///< stage_'s VRAM when it can grow for a read (stage_read_mib)
     size_t stage_narrow_ = 0, stage_wide_ = 0;    ///< stage_bytes_ outside a read and inside one
     bool stage_lent_ = false;                     ///< the expert cache has lent the buffer VRAM (widen_stage())
+    bool preserve_wide_stage_ = false;            ///< keep widened stage_ during read()'s initial cover() under hybrid KV
+    size_t kv_trim_reclaim_ = 0;                  ///< dead KV bytes unmapped in read() to clear room for widen_stage()
     size_t stage_cut_ = 0;                        ///< what the cache gave up for it, which it takes back
     int stage_turn_ = 0;
     std::vector<int32_t> ids_, count_, first_, group_, round_, round_row_;

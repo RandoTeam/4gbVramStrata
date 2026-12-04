@@ -272,7 +272,7 @@ if(STRATA_METAL_POLY)
     STRATA_FOURGBVRAM_INKLING_FLASH_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/fourgbvram/inkling_flash.metal")
   target_link_libraries(strata_fourgbvram_metal_kernels PUBLIC strata_quant)
   add_executable(strata-fourgbvram ${S}/fourgbvram/main.cpp ${S}/fourgbvram/engine.cpp ${S}/fourgbvram/qwen35.cpp
-    ${S}/fourgbvram/gemma4.cpp ${S}/fourgbvram/lfm2moe.cpp ${S}/fourgbvram/glm5next.cpp ${S}/fourgbvram/deepseek4.cpp ${S}/fourgbvram/flint.cpp
+    ${S}/fourgbvram/gemma4.cpp ${S}/fourgbvram/lfm2moe.cpp ${S}/fourgbvram/glm5next.cpp ${S}/fourgbvram/deepseek4.cpp ${S}/fourgbvram/flint.cpp ${S}/fourgbvram/hy_v3.cpp
     ${S}/fourgbvram/kolibri1.cpp ${S}/fourgbvram/inkling2.cpp ${S}/fourgbvram/inkling2_pictures.cpp ${S}/fourgbvram/cpu_experts.cpp ${S}/fourgbvram/spill.cpp ${S}/platform/memory.cpp
     ${S}/core/conversation_memory.cpp ${S}/core/conversation_file.cpp ${S}/spec/draft_policy.cpp
     ${S}/spec/suffix_drafter.cpp)

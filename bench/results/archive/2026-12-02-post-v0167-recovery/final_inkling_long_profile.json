@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-12-02T18:17:54+00:00",
+  "tag": "final_inkling",
+  "model": "inkling",
+  "git_commit": "63028f5dd",
+  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe_sha256": "f9a9d2fe153fd2ec11c916181674e5756b9ceb6ec9694896f800d9cde5ac6287",
+  "config_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/strata-inkling-ud-q3_k_xl.json",
+  "args": [
+    "--model",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/inkling2-mini-UD-Q3_K_XL/Inkling-2-Mini-UD-Q3_K_XL.gguf",
+    "--max-context",
+    "32768",
+    "--expert-profile",
+    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/inkling-ud-q3_k_xl/expert-profile.txt",
+    "--attn-requant",
+    "q5_k",
+    "--loop-bf16",
+    "--tail-skip",
+    "4",
+    "--kv",
+    "fp8",
+    "--kv-policy",
+    "hybrid"
+  ],
+  "env": {},
+  "request": {
+    "prompt_file": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/prompts/ru_html_room.txt",
+    "max_tokens": 16384,
+    "reasoning_effort": null,
+    "temperature": null
+  },
+  "pre_hw": {
+    "vram_used_mib": 38,
+    "vram_free_mib": 3785,
+    "gpu_util_pct": 0,
+    "gpu_temp_c": 47,
+    "ram_available_mib": 23816
+  },
+  "client_timing": {
+    "wall_s": 783.48,
+    "ttft_s": 5.25,
+    "decode_wall_s": 778.23,
+    "sse_chunks": 16271,
+    "reasoning_chars": 5340,
+    "answer_chars": 33885,
+    "finish_reason": "length",
+    "window_tok_s": {
+      "tok_1_100": 22.04,
+      "tok_100_250": 24.59,
+      "tok_250_500": 22.14,
+      "tok_500_1000": 23.62,
+      "tok_1000_1500": 22.36,
+      "tok_1500_16351": 20.83
+    }
+  },
+  "telemetry": {
+    "overflow_count": 0,
+    "segments": 3,
+    "prompt_tokens": 933,
+    "prompt_reused": 0,
+    "prompt_read": 933,
+    "prefill_ms": 5071,
+    "prefill_tok_s": 184.0,
+    "generated_tokens": 16351,
+    "decode_ms": 777004,
+    "decode_tok_s": 21.04,
+    "drafts": null,
+    "gpu_hit_pct": 84.2,
+    "kv_vram_mib": 352,
+    "kv_ram_mib": 0
+  },
+  "html_extracted": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_inkling.html",
+  "html_bytes": 6440,
+  "html_gate": {
+    "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_inkling.html",
+    "ok": false,
+    "canvas_ok": false,
+    "non_blank": true,
+    "center_non_black_pct": 100.0,
+    "center_rgb_std": 6.48,
+    "canvases": [],
+    "error_count": 0,
+    "errors": [],
+    "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_inkling_html.png"
+  }
+}

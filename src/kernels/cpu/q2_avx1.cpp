@@ -197,7 +197,7 @@ void rows_bp(const uint8_t* w, size_t row_bytes, int npairs, const ActQ* const* 
 
 const bool kBitplane = [] {
     const char* e = std::getenv("STRATA_Q2_BITPLANE");
-    return e != nullptr && e[0] == '1';
+    return e == nullptr || e[0] != '0';
 }();
 
 // ActQ::qp / psum / pscale from q and scale: q2_avx2.cpp's bitplane_image, which is already pure SSE2/SSSE3

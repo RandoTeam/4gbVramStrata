@@ -1,0 +1,340 @@
+{
+  "timestamp": "2026-12-03T08:00:32+00:00",
+  "git_commit": "63028f5dd",
+  "exe_sha256": "bc23833235c696a289da740f3fc18254c0f48f5852e4dd93015fafae14ceb313",
+  "cpu_governor": "powersave",
+  "models": {
+    "clover": {
+      "runs": [
+        {
+          "round": 0,
+          "ring": 0,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 45,
+            "ram_available_mib": 25568,
+            "loadavg": "3.69 4.46 3.39 1/1452 2850442"
+          },
+          "ready_s": 10.53,
+          "chat_1_9k": {
+            "wall_s": 5.74,
+            "prefill_tok_s": 495.1,
+            "decode_tok_s": 33.99,
+            "prompt_tokens": 1904,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 32.91,
+            "prefill_tok_s": 853.5,
+            "decode_tok_s": 37.4,
+            "prompt_tokens": 16385,
+            "prompt_reused": 0,
+            "generated_tokens": 512,
+            "kv_vram_mib": 214,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 1,
+          "ring": 1,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25615,
+            "loadavg": "5.40 4.84 3.58 4/1449 2851729"
+          },
+          "ready_s": 8.01,
+          "chat_1_9k": {
+            "wall_s": 5.15,
+            "prefill_tok_s": 580.1,
+            "decode_tok_s": 34.5,
+            "prompt_tokens": 1904,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 27.57,
+            "prefill_tok_s": 886.1,
+            "decode_tok_s": 35.2,
+            "prompt_tokens": 16385,
+            "prompt_reused": 0,
+            "generated_tokens": 319,
+            "kv_vram_mib": 214,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 2,
+          "ring": 1,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25701,
+            "loadavg": "4.95 4.80 3.63 4/1454 2852695"
+          },
+          "ready_s": 7.51,
+          "chat_1_9k": {
+            "wall_s": 5.28,
+            "prefill_tok_s": 555.6,
+            "decode_tok_s": 34.76,
+            "prompt_tokens": 1904,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 29.01,
+            "prefill_tok_s": 880.7,
+            "decode_tok_s": 34.4,
+            "prompt_tokens": 16385,
+            "prompt_reused": 0,
+            "generated_tokens": 357,
+            "kv_vram_mib": 214,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 3,
+          "ring": 0,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25748,
+            "loadavg": "5.86 5.06 3.78 3/1453 2853688"
+          },
+          "ready_s": 7.51,
+          "chat_1_9k": {
+            "wall_s": 5.53,
+            "prefill_tok_s": 508.5,
+            "decode_tok_s": 36.18,
+            "prompt_tokens": 1904,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 44,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 32.32,
+            "prefill_tok_s": 853.7,
+            "decode_tok_s": 39.05,
+            "prompt_tokens": 16385,
+            "prompt_reused": 0,
+            "generated_tokens": 512,
+            "kv_vram_mib": 214,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        }
+      ],
+      "summary": {
+        "ring_0": {
+          "chat_1_9k": {
+            "prefill_med": 501.8,
+            "decode_med": 35.09
+          },
+          "ctx_16k": {
+            "prefill_med": 853.6,
+            "decode_med": 38.22
+          }
+        },
+        "ring_1": {
+          "chat_1_9k": {
+            "prefill_med": 567.85,
+            "decode_med": 34.63
+          },
+          "ctx_16k": {
+            "prefill_med": 883.4,
+            "decode_med": 34.8
+          }
+        }
+      }
+    },
+    "inkling": {
+      "runs": [
+        {
+          "round": 0,
+          "ring": 0,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25696,
+            "loadavg": "6.08 5.22 3.90 2/1452 2854720"
+          },
+          "ready_s": 11.52,
+          "chat_1_9k": {
+            "wall_s": 11.65,
+            "prefill_tok_s": 231.1,
+            "decode_tok_s": 20.89,
+            "prompt_tokens": 1981,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 60.48,
+            "prefill_tok_s": 328.0,
+            "decode_tok_s": 18.97,
+            "prompt_tokens": 16401,
+            "prompt_reused": 12,
+            "generated_tokens": 199,
+            "kv_vram_mib": 352,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 1,
+          "ring": 1,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25970,
+            "loadavg": "5.84 5.47 4.12 5/1449 2856353"
+          },
+          "ready_s": 12.02,
+          "chat_1_9k": {
+            "wall_s": 10.9,
+            "prefill_tok_s": 252.1,
+            "decode_tok_s": 21.09,
+            "prompt_tokens": 1981,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 58.37,
+            "prefill_tok_s": 341.7,
+            "decode_tok_s": 19.07,
+            "prompt_tokens": 16401,
+            "prompt_reused": 12,
+            "generated_tokens": 198,
+            "kv_vram_mib": 352,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 2,
+          "ring": 1,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25847,
+            "loadavg": "4.90 5.34 4.20 6/1445 2858323"
+          },
+          "ready_s": 10.52,
+          "chat_1_9k": {
+            "wall_s": 10.85,
+            "prefill_tok_s": 254.5,
+            "decode_tok_s": 21.0,
+            "prompt_tokens": 1981,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 56.52,
+            "prefill_tok_s": 342.1,
+            "decode_tok_s": 18.87,
+            "prompt_tokens": 16401,
+            "prompt_reused": 12,
+            "generated_tokens": 162,
+            "kv_vram_mib": 352,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        },
+        {
+          "round": 3,
+          "ring": 0,
+          "pre_hw": {
+            "vram_used_mib": 38,
+            "vram_free_mib": 3785,
+            "gpu_util_pct": 0,
+            "gpu_temp_c": 50,
+            "ram_available_mib": 25870,
+            "loadavg": "4.26 5.09 4.21 2/1441 2859858"
+          },
+          "ready_s": 10.02,
+          "chat_1_9k": {
+            "wall_s": 11.56,
+            "prefill_tok_s": 232.0,
+            "decode_tok_s": 21.29,
+            "prompt_tokens": 1981,
+            "prompt_reused": 0,
+            "generated_tokens": 64,
+            "kv_vram_mib": 96,
+            "kv_ram_mib": 0,
+            "needles_ok": null
+          },
+          "ctx_16k": {
+            "wall_s": 60.71,
+            "prefill_tok_s": 327.9,
+            "decode_tok_s": 19.14,
+            "prompt_tokens": 16401,
+            "prompt_reused": 12,
+            "generated_tokens": 205,
+            "kv_vram_mib": 352,
+            "kv_ram_mib": 0,
+            "needles_ok": true
+          }
+        }
+      ],
+      "summary": {
+        "ring_0": {
+          "chat_1_9k": {
+            "prefill_med": 231.55,
+            "decode_med": 21.09
+          },
+          "ctx_16k": {
+            "prefill_med": 327.95,
+            "decode_med": 19.05
+          }
+        },
+        "ring_1": {
+          "chat_1_9k": {
+            "prefill_med": 253.3,
+            "decode_med": 21.05
+          },
+          "ctx_16k": {
+            "prefill_med": 341.9,
+            "decode_med": 18.97
+          }
+        }
+      }
+    }
+  }
+}

@@ -49,6 +49,62 @@ def error_body(message, kind="invalid_request_error", param=None, code=None) -> 
     return {"error": {"message": message, "type": kind, "param": param, "code": code}}
 
 
+def codex_model_catalog(models: list[dict]) -> dict:
+    """The Codex model-picker catalog for this Strata installation.
+
+    Codex uses its own `/models` schema for custom providers. Strata's OpenAI-compatible
+    `/v1/models` shape is intentionally kept separate. Only runnable models are advertised;
+    the server's `switch_on_request` resolves their slugs to their run configs.
+    """
+    entries = []
+    seen = set()
+    for model in models:
+        if model.get("status") == "unavailable":
+            continue
+        slug = model.get("id")
+        if not isinstance(slug, str) or not slug or slug in seen:
+            continue
+        aliases = model.get("aliases") if isinstance(model.get("aliases"), list) else []
+        for name in [slug, *aliases]:
+            if not isinstance(name, str) or not name or name in seen:
+                continue
+            seen.add(name)
+            display = model.get("display_name") or slug
+            if name != slug:
+                display = f"{display} ({name})"
+            context = model.get("context")
+            context = context if isinstance(context, int) and not isinstance(context, bool) and context > 0 else None
+            modalities = ["text", "image"] if model.get("multimodal") else ["text"]
+            entry = {
+                "slug": name,
+                "display_name": display,
+                "description": "Local model served by 4gbVramStrata.",
+                "base_instructions": (
+                    "You are a coding agent. Inspect the project and use the provided tools to read, search, "
+                    "and change files when the task requires it. After a tool returns, use its result before "
+                    "deciding the next step. Do not claim a file was changed unless a write or patch tool completed."
+                ),
+                "default_reasoning_level": "medium",
+                "supported_reasoning_levels": [
+                    {"effort": level, "description": description}
+                    for level, description in (("low", "Brief reasoning"), ("medium", "Balanced reasoning"),
+                                               ("high", "Deeper reasoning"), ("xhigh", "Extra reasoning"))
+                ],
+                "shell_type": "unified_exec",
+                "visibility": "list",
+                "supported_in_api": True,
+                "priority": len(entries),
+                "support_verbosity": False,
+                "truncation_policy": {"mode": "tokens", "limit": context or 32768},
+                "experimental_supported_tools": [],
+                "input_modalities": modalities,
+            }
+            if context:
+                entry["context_window"] = context
+            entries.append(entry)
+    return {"models": entries}
+
+
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}"
 
