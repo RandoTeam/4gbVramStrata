@@ -59,7 +59,7 @@ jobs:
         with:
           cuda: ${{ env.CUDA_VERSION }}
           method: network
-          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "cublas_dev", "nvrtc_dev", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "cublas", "cublas_dev", "nvrtc_dev", "visual_studio_integration"]'
           use-github-cache: true
 
       - name: MSVC x64 environment
@@ -86,6 +86,24 @@ jobs:
           nvcc --version
           python -c "import setup; nvcc, v = setup.find_nvcc(); print('nvcc:', nvcc, v, 'vcvars:', setup.find_vcvars(v))"
 
+      # CUDA 13 installs nvcc in bin/ but its runtime DLLs in bin/x64/.  Jimver/cuda-toolkit only adds bin/ to PATH,
+      # so a freshly linked CUDA executable could not start on the runner (run 47555031185: exit 127, no output).
+      # The probe therefore needs this directory explicitly, and the check fails here in seconds rather than after
+      # the two-hour build if a toolkit layout changes again.
+      - name: Put the CUDA 13 x64 runtime on PATH and check its DLLs
+        shell: pwsh
+        run: |
+          $cuda_bin = Join-Path $env:CUDA_PATH "bin\x64"
+          if (-not (Test-Path $cuda_bin)) { throw "CUDA 13 x64 runtime directory not found: $cuda_bin" }
+          $cuda_bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $missing = @()
+          foreach ($dll in "cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll") {
+            $path = Join-Path $cuda_bin $dll
+            if (Test-Path $path) { Write-Host "found $dll" }
+            else { Write-Host "::error::missing $dll at $path"; $missing += $dll }
+          }
+          if ($missing.Count -gt 0) { exit 1 }
+
       - name: Build portable CUDA 13 engine zip (make_fourgbvram_release.py)
         run: python tools/make_fourgbvram_release.py dist
 
@@ -104,10 +122,11 @@ jobs:
             -DSTRATA_OWN_CPU_QUANT=ON
           cmake --build dist/build-qwen4 --target strata --parallel 4
           # The build is proven by the executable it produced.  `--geometry` answers before any GPU is touched
-          # (src/program/generate.cpp:3719), so it is safe on a runner with no card.  MSVC's stdout is in text
-          # mode and emits CRLF, while bash `$( )` strips only the newline: run 47520523247 compared `q4_lite\r`
-          # against `q4_lite` and exited 1 with no message at all.  Strip the CR, keep the exit status, and print
-          # both values so a future failure names itself instead of costing another two-hour build.
+          # (src/program/generate.cpp:3719), so it is safe on a runner with no card.  Run 47555031185 failed here
+          # with exit 127 and no output: the loader could not find CUDA 13's runtime DLLs, which live in bin/x64,
+          # while the toolkit action only puts bin/ on PATH.  The step above fixes that.  Strip the CR defensively
+          # (MSVC text-mode stdout is CRLF), keep the exit status, and print both values so a future failure names
+          # itself instead of costing another two-hour build.
           set +e
           geo="$(dist/build-qwen4/strata.exe --geometry 2>&1)"
           rc=$?
