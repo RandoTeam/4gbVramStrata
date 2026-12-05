@@ -144,7 +144,10 @@ def reachable(url: str, timeout: float = 5.0) -> bool:
         urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "strata-setup"}),
                                timeout=timeout).close()
         return True
-    except OSError:                                    # HTTPError too: an error page is not the file
+    except urllib.error.HTTPError as e:
+        e.close()
+        return False
+    except OSError:
         return False
 
 
@@ -1600,7 +1603,7 @@ def cpu_info():
         avx512 = bool(pf(41)) and _cpuid_avx512_full()
     else:
         try:
-            txt = open("/proc/cpuinfo").read()
+            txt = Path("/proc/cpuinfo").read_text()
             flags = set(re.search(r"^flags\s*:\s*(.*)$", txt, re.M).group(1).split())
             avx2 = "avx2" in flags
             avx512 = {"avx512f", "avx512bw", "avx512vl", "avx512_vnni", "avx512vbmi"} <= flags
@@ -2400,6 +2403,7 @@ def download(url, dst: Path, what=None):
             total = int(urllib.request.urlopen(req, timeout=60).headers.get("Content-Length", 0))
             break
         except urllib.error.HTTPError as e:
+            e.close()
             if e.code == 404 and hf_unpinned(url) != url:  # #214: the pinned revision is gone from the repository
                 warn(f"{what or dst.name}: not at the pinned revision any more; downloading the repository's "
                      "current file")

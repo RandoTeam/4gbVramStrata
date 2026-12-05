@@ -62,5 +62,5 @@ py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) and sys.maxsize 
 if not errorlevel 1 set "PY=py -3" & goto :eof
 python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) and sys.maxsize > 2**32 else 1)" >nul 2>nul
 if not errorlevel 1 set "PY=python" & goto :eof
-for %%V in (313 312 311 310) do if exist "%LOCALAPPDATA%\Programs\Python\Python%%V\python.exe" set "PY="%LOCALAPPDATA%\Programs\Python\Python%%V\python.exe"" & goto :eof
+for %%V in (313 312 311 310) do if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python%%V\python.exe" set "PY=""%LOCALAPPDATA%\Programs\Python\Python%%V\python.exe"""
 goto :eof

@@ -9,6 +9,8 @@ import struct
 import sys
 import tempfile
 import unittest
+import contextlib
+import io
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +40,20 @@ def write_trace(path, records):
             f.write(struct.pack("<%df" % len(experts), *([1.0] * len(experts))))
 
 
+def write_feat(path, records, top_k=8):
+    """One STRATA_DBG_FEAT record per (layer, pos, T, ids, has_hidden), as prefill.cpp writes them:
+    int32 layer/pos/T/has_hidden, T*top_k int16 ids, T*top_k bf16 weights, then - when has_hidden -
+    T * FEAT_HIDDEN bf16 hidden states (zeros here; the reader only has to skip them)."""
+    with open(path, "wb") as f:
+        for layer, pos, T, ids, has_hidden in records:
+            assert len(ids) == T * top_k
+            f.write(struct.pack("<iiii", layer, pos, T, 1 if has_hidden else 0))
+            f.write(struct.pack("<%dH" % len(ids), *ids))
+            f.write(b"\0" * (len(ids) * 2))
+            if has_hidden:
+                f.write(b"\0" * (T * BE.FEAT_HIDDEN * 2))
+
+
 class ReadTrace(unittest.TestCase):
     def test_reads_pairs_in_order_and_skips_weights_and_out_of_range(self):
         with tempfile.TemporaryDirectory() as d:
@@ -53,6 +69,61 @@ class ReadTrace(unittest.TestCase):
             write_trace(p, [(0, [3, 5])])
             got = BE.read_trace(p, n_expert=4, n_layers=NL)
             self.assertEqual(list(got), [BE.encode(0, 3)])
+
+
+class ReadFeat(unittest.TestCase):
+    # two records: layer 0 is 3 tokens without hidden states, layer 1 is 4 tokens with them
+    L0 = [0, 1, 2, 3, 4, 5, 6, 7,
+          1, 2, 3, 4, 5, 6, 7, 0,
+          2, 2, 2, 3, 3, 3, 1, 0]
+    L1 = [7, 6, 5, 4, 3, 2, 1, 0,
+          0, 0, 1, 1, 2, 2, 3, 3,
+          4, 4, 5, 5, 6, 6, 7, 7,
+          1, 0, 1, 0, 2, 3, 4, 5]
+
+    def test_reads_every_routed_id_in_order_and_skips_weights_and_hidden(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.feat"
+            write_feat(p, [(0, 0, 3, self.L0, False), (1, 3, 4, self.L1, True)])
+            got = BE.read_feat(p, n_expert=8, n_layers=2, top_k=8)
+            want = [BE.encode(0, e) for e in self.L0] + [BE.encode(1, e) for e in self.L1]
+            self.assertEqual(list(got), want)       # one code per id: the token's 8 ids are 8 codes
+
+    def test_a_truncated_record_reports_and_stops_instead_of_raising(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.feat"
+            write_feat(p, [(0, 0, 3, self.L0, False), (1, 3, 4, self.L1, True)])
+            blob = p.read_bytes()
+            p.write_bytes(blob[:-100])              # cut into the last record's hidden states
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                got = BE.read_feat(p, n_expert=8, n_layers=2, top_k=8)
+            self.assertEqual(list(got), [BE.encode(0, e) for e in self.L0])   # the good prefix survives
+            second = 16 + len(self.L0) * 4          # record 0: header + ids + weights
+            self.assertIn(f"record 1 at byte {second}", err.getvalue())
+            self.assertIn("truncated", err.getvalue())
+
+    def test_n_layers_bounds_the_layer_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.feat"
+            write_feat(p, [(0, 0, 1, [1, 2], False), (45, 1, 1, [1, 2], False)], top_k=2)
+            self.assertEqual(len(BE.read_feat(p, n_expert=256, n_layers=40, top_k=2)), 2)
+            self.assertEqual(len(BE.read_feat(p, n_expert=256, n_layers=48, top_k=2)), 4)
+            # and the flag reaches the reader through main(): the printed lookup count follows it
+            for n_layers, want in (("40", "2 lookups"), ("48", "4 lookups")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    BE.main([str(p), "--n-layers", n_layers, "--n-expert", "256", "--top-k", "2",
+                             "--slots", "2", "--policies", "fill-only"])
+                self.assertIn(want, out.getvalue())
+
+    def test_experts_past_n_expert_are_skipped_not_indexed(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "t.feat"
+            write_feat(p, [(0, 0, 2, [1, 200, 3, 4], False)], top_k=2)
+            got = BE.read_feat(p, n_expert=16, n_layers=2, top_k=2)
+            self.assertEqual(list(got), [BE.encode(0, 1), BE.encode(0, 3), BE.encode(0, 4)])
+            self.assertNotIn(BE.encode(0, 200), got)
 
 
 class FillOnly(unittest.TestCase):

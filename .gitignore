@@ -92,4 +92,6 @@ dist-hip/
 /bench/bench_4gb-*.json
 /bench/bench_4gb-*.md
 /.local/
+.opencode/
+bench/results/archive/2026-12-05-qwen4-moe-roadmap/
 designs/

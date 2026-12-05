@@ -97,7 +97,9 @@ the speed reference; `UD-Q5_K_XL` and above exceed the host once the PLE table i
 - MTP (`mtp/rt`, `--mtp-hnorm stream --spec 4`) loads and runs, but accepted 0 of 21 drafts in the smoke run and decoded at 2.06 tok/s; the base path is the current baseline.
 
 This proves load, PLE, native experts/trunk, tokenizer and generation. It is not a
-benchmark: the engine was not quiet, the prompt is short, and no quality gate has run yet.
+benchmark: the engine was not quiet and the prompt is short. The separate Q3 quality
+gate is recorded in [QUALITY-4GB.md](QUALITY-4GB.md); it does not turn this smoke run
+into a speed result.
 
 ### 2d. Tuning probes (single 8-token runs, not publication numbers)
 

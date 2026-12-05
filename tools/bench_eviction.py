@@ -9,7 +9,14 @@ the engine's own `h`, at any slot count, on any machine.
 
     python tools/bench_eviction.py TRACE... [--slots 4105,8000] [--per-layer] [--windows 4]
                                  [--policies fill-only,lru,lfu-decay,oracle] [--decay-window 65536]
-                                 [--prefill data/expert-profile.bin] [--n-expert 512] [--csv out.csv]
+                                 [--prefill data/expert-profile.bin] [--n-expert 512] [--n-layers 48]
+                                 [--feat --top-k 8] [--csv out.csv]
+
+Two trace formats.  `--dump-routing` records are the default; the engine's `STRATA_DBG_FEAT` file
+(taken with `--feat`, or by a `.feat` extension) is the other.  A `.feat` record carries no expert
+count and no hidden size, so `--top-k` (routed experts per token) and the `FEAT_HIDDEN` constant
+supply them; `src/prefill/prefill.cpp` writes ids as int16 and weights as bf16.  A Qwen4 trace is
+`--n-layers 40 --n-expert 256 --top-k 8`.
 
 Policies (`--policies`, default all four):
 
@@ -52,6 +59,7 @@ import make_profile as MP  # noqa: E402  (the profile reader; the trace format d
 
 N_LAYER = MP.N_LAYER      # 48, fixed like make_profile's
 N_EXPERT = MP.N_EXPERT    # 512; --n-expert for a pruned model
+FEAT_HIDDEN = 2048        # Qwen4's hidden size: a .feat record stores T of them, never the size
 
 
 def encode(layer, expert):
@@ -78,6 +86,42 @@ def read_trace(path, n_expert=N_EXPERT, n_layers=N_LAYER):
             if 0 <= layer < n_layers and 0 <= e < n_expert:
                 codes.append(encode(layer, e))
         off += 8 * k  # the ids and the weights
+    return codes
+
+
+def iter_feat(path, top_k=8):
+    """Yield (record index, layer, ids) for each usable record of a STRATA_DBG_FEAT trace.
+
+    The record is `src/prefill/prefill.cpp`'s (STRATA_DBG_FEAT): int32 layer, pos, T, has_hidden,
+    then T*top_k int16 ids, T*top_k bf16 weights, then - only when has_hidden - T*FEAT_HIDDEN bf16
+    hidden states.  A record with T <= 0, or one that would run past the end of the file, ends the
+    walk with the record index and byte offset on stderr: past that point the next record's boundary
+    is unknown, so a truncated file is reported rather than guessed at."""
+    blob = Path(path).read_bytes()
+    n, off, rec = len(blob), 0, 0
+    while off + 16 <= n:
+        layer, _pos, T, has_hidden = struct.unpack_from("<iiii", blob, off)
+        end = off + 16 + T * top_k * 4 + (T * FEAT_HIDDEN * 2 if has_hidden else 0)
+        if T <= 0 or end > n:
+            print(f"{path}: record {rec} at byte {off}: "
+                  + (f"T = {T}" if T <= 0 else f"truncated, {end - n} bytes past the end"),
+                  file=sys.stderr)
+            return
+        yield rec, layer, struct.unpack_from("<%dH" % (T * top_k), blob, off + 16)
+        off = end
+        rec += 1
+
+
+def read_feat(path, n_expert=N_EXPERT, n_layers=N_LAYER, top_k=8):
+    """The routed (layer, expert) pairs of one STRATA_DBG_FEAT trace, IN ORDER, as encode()d codes.
+
+    Same contract as read_trace: one code per id the router picked, so a token's top_k ids become
+    top_k consecutive codes, and out-of-range pairs are skipped rather than indexed."""
+    codes = array("I")
+    for _rec, layer, ids in iter_feat(path, top_k):
+        for e in ids:
+            if 0 <= layer < n_layers and 0 <= e < n_expert:
+                codes.append(encode(layer, e))
     return codes
 
 
@@ -368,12 +412,24 @@ def main(argv=None):
                    help="lfu-decay: lookups between table-wide halvings (default: 65536)")
     p.add_argument("--prefill", help="profile.bin to start from (the engine's --expert-profile start)")
     p.add_argument("--n-expert", type=int, default=N_EXPERT, help="experts per layer (default: 512)")
+    p.add_argument("--n-layers", type=int, default=N_LAYER,
+                   help="routed layers (default: 48; Qwen4 is 40)")
+    fmt = p.add_mutually_exclusive_group()
+    fmt.add_argument("--feat", action="store_true",
+                     help="traces are STRATA_DBG_FEAT files (default: decide by the .feat extension)")
+    fmt.add_argument("--routing", action="store_true",
+                     help="traces are --dump-routing files (default: decide by the .feat extension)")
+    p.add_argument("--top-k", type=int, default=8,
+                   help="--feat traces: routed experts per token (default: 8)")
     p.add_argument("--csv", help="also write the results to this CSV file")
     a = p.parse_args(argv)
 
     codes = array("I")
     for t in a.traces:
-        codes.extend(read_trace(t, a.n_expert))
+        if a.feat or (not a.routing and Path(t).suffix == ".feat"):
+            codes.extend(read_feat(t, a.n_expert, a.n_layers, a.top_k))
+        else:
+            codes.extend(read_trace(t, a.n_expert, a.n_layers))
     if not codes:
         raise SystemExit("no usable lookups in the trace(s)")
     slots_list = [int(s) for s in a.slots.split(",")]
@@ -393,7 +449,7 @@ def main(argv=None):
         print("note: the distinct pairs fit in every slot count given - fill-only cannot be beaten "
               "on this trace; use a longer trace or fewer slots to see policy differences")
 
-    rows = run(codes, N_LAYER, a.n_expert, slots_list, a.per_layer, policy_names,
+    rows = run(codes, a.n_layers, a.n_expert, slots_list, a.per_layer, policy_names,
                a.windows, a.decay_window, prefill)
     report(rows, a.windows)
     if a.csv:

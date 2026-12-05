@@ -33,10 +33,11 @@ ARCHS=${STRATA_CUDA_ARCHS:-}
 if [ -z "$ARCHS" ]; then
   ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. ')
 fi
-if [ -z "$ARCHS" ]; then
-  echo "[ERROR] could not read the GPU's compute capability; set STRATA_CUDA_ARCHS (for example 86)" >&2
+if ! printf '%s\n' "$ARCHS" | grep -Eq '^[0-9]+([;,][0-9]+)*$'; then
+  echo "[ERROR] could not read a CUDA architecture from nvidia-smi; set STRATA_CUDA_ARCHS to numeric compute capabilities (for example 86 or 75,86)" >&2
   exit 1
 fi
+ARCHS=$(printf '%s' "$ARCHS" | tr ',' ';')
 
 NVCC=${NVCC:-$(command -v nvcc || true)}
 if [ -z "$NVCC" ]; then

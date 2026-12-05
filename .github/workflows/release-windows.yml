@@ -77,6 +77,22 @@ jobs:
       - name: Build portable CUDA 13 engine zip (make_fourgbvram_release.py)
         run: python tools/make_fourgbvram_release.py dist
 
+      - name: Compile the Qwen4 q4_lite engine on Windows (sm_86)
+        shell: bash
+        run: |
+          cmake -S . -B dist/build-qwen4 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSTRATA_ENABLE_CUDA=ON \
+            -DSTRATA_BUILD_POLY=OFF \
+            -DSTRATA_BUILD_TESTS=OFF \
+            -DSTRATA_GEOMETRY=q4_lite \
+            -DCMAKE_CUDA_ARCHITECTURES=86-real \
+            -DSTRATA_Q6K_EXPERTS=ON \
+            -DSTRATA_NATIVE_EXPERTS=ON \
+            -DSTRATA_OWN_CPU_QUANT=ON
+          cmake --build dist/build-qwen4 --target strata --parallel 4
+          test "$(dist/build-qwen4/strata.exe --geometry)" = "q4_lite"
+
       - name: Package Windows installer zip and SHA256SUMS
         shell: bash
         run: |

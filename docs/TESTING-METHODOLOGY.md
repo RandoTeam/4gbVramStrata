@@ -25,7 +25,8 @@ A change is **not accepted** unless all 5 gates pass:
 1. **Quiet Hardware Pre-Check:**
    - Before every benchmark, `nvidia-smi` must show idle GPU (`<= 80 MiB` VRAM used, `0–5%` util), no running `strata`/`server.py` processes, and no active CMake/Ninja/browser load.
 2. **Full Model Matrix vs Latest Release (`v0.1.67`):**
-   - Changes in `strata` must be tested on `Qwen3.8-Flash-Next Q2_0`.
+   - Changes in `strata` must be tested on `Qwen3.8-Flash-Next Q2_0`; changes to the `q4_lite` geometry or Qwen4's
+     setup path must also be tested on `Qwen4-35B-A3B UD-Q3_K_XL` with its separate engine.
    - Changes in `strata-fourgbvram`, shared C++ kernels (`src/quant/`, `src/core/`, `src/kernels/`), or `serve/` must be tested across **all active models** (`Clover`, `Gemma 4`, `Inkling 2 Mini`, `Qwen3.8-Flash-Next Q2_0`), directly head-to-head against the frozen `v0.1.67` binary when evaluating speed.
 3. **Windowed Long-Generation Speed Profile (Realistic Workload):**
    - Never rely solely on 128-token English `bench/speed/prompt.txt` bursts.

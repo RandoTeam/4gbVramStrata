@@ -99,7 +99,7 @@ def run_chat(cfg: dict, ids: list[int], text: str, max_new: int) -> dict:
         except subprocess.TimeoutExpired:
             server.kill()
         if os.name != "nt":                       # the engine is the server's child; end one the server outlived
-            subprocess.run(["pkill", "-f", Path(cfg["exe"]).name], check=False)
+            subprocess.run(["pkill", "-f", str(Path(cfg["exe"]).resolve())], check=False)
         time.sleep(3)
     fresh = ""
     if log.exists():                              # `start` is a byte offset: read bytes, not characters (a path with
@@ -155,7 +155,8 @@ def main() -> int:
 
     cfg = config(Path(a.config))
     cfg["_path"] = Path(a.config).resolve()
-    cfg["_model"] = cfg["args"][cfg["args"].index("--model") + 1]
+    cfg["_model"] = (cfg["args"][cfg["args"].index("--model") + 1]
+                     if "--model" in cfg["args"] else cfg.get("model_name", ""))
     cfg["_profile"] = (cfg["args"][cfg["args"].index("--expert-profile") + 1]
                        if "--expert-profile" in cfg["args"] else "")
     ids = prompt_ids(cfg)

@@ -39,6 +39,10 @@ below is that capability filtered by what this project has a machine to verify o
 A row moves to "shipped" only with the run that justifies it written down: a card, a model, a context, a speed and its
 log. That is not bureaucracy — it is the only way "works on Linux and Windows" stays true.
 
+Qwen4-35B-A3B uses the separate `q4_lite` geometry. Setup builds this engine on the user's machine; Linux/CUDA is
+the measured path. The Windows CUDA 13 release workflow also compiles `q4_lite` for `sm_86`, but this is compile
+coverage only: Qwen4 has not been started or measured on Windows. Do not describe that path as hardware-validated.
+
 ## What a release must contain
 
 1. **The engine, built from the commit the release is named for.** `BUILD.json` carries `src` = `source_hash()` of
