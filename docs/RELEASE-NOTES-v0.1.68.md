@@ -11,8 +11,8 @@
 - Setup labels other quant sizes as estimates. Q4/Q5/Q6/Q8 memory figures are not measured performance results, and
   this release does not promise predictive placement of popular experts in VRAM, RAM, and SSD without a decode-speed
   penalty.
-- Windows can compile the Qwen4 `q4_lite` engine in the release workflow, but Qwen4 has not been started or measured
-  on Windows. The MTP sidecar is manual, image input is not wired for Qwen4, and the Qwen4 path is CUDA-only.
+- The Windows release workflow compiled the Qwen4 `q4_lite` engine, but Qwen4 has not been started or measured on
+  Windows. The MTP sidecar is manual, image input is not wired for Qwen4, and the Qwen4 path is CUDA-only.
 
 ## Existing models and release builds
 
@@ -20,19 +20,26 @@
   engine path.
 - The Linux portable CUDA 13 engine archive contains `strata-fourgbvram`, `strata-vision`, and `BUILD.json`. It is
   built for `sm_75`, `sm_80`, `sm_86`, `sm_89`, and `sm_120`.
-- Windows CUDA 13 release assets are built by `.github/workflows/release-windows.yml`. Windows model speed is not
-  re-measured by this release; retain the platform status in [PLATFORMS.md](PLATFORMS.md).
+- The Windows portable CUDA 13 engine archive contains `strata-fourgbvram.exe`, `strata-vision.exe`, and `BUILD.json`.
+  It is built for the same five architectures from `965b409`, the commit that replaces five MSVC-incompatible
+  `__builtin_memcpy` calls in `src/kernels/cuda/iq_kernels.cu` with `memcpy`; no other source differs from the Linux
+  commit.
+- Windows model speed is not re-measured by this release; retain the platform status in [PLATFORMS.md](PLATFORMS.md).
 - No existing speed numbers are changed in this release. Use [BENCH-4GB.md](BENCH-4GB.md) for the frozen reference
   measurements and their prompts, binary hashes, settings, and run counts.
 
-## Checks recorded for this candidate
+## Checks recorded for this release
 
 - Setup suite: 845 tests passed, 1 skipped.
 - Qwen4 setup tests: 34 passed (included in the setup suite).
 - Expert trace / eviction analysis tests: 18 passed.
 - Name checks, Python/shell syntax checks, and Linux and Windows package allowlists passed.
-- Linux portable CUDA 13 build completed with CUDA 13.3.73. The Linux installer archive was built from the same
-  candidate tree.
+- Linux portable CUDA 13 build completed with CUDA 13.3.73. The Linux installer archive was built from the Linux
+  release commit.
+- Windows portable CUDA 13 and Qwen4 `q4_lite` builds completed in GitHub Actions run `47569164603` from `965b409`
+  with CUDA 13.0.2. `strata.exe --geometry` returned `q4_lite`, and the installer archive, engine archive, and
+  `SHA256SUMS-windows.txt` were uploaded to the release.
 
-This is a release candidate note. The Windows build and upload still need the Windows release workflow to complete;
-compilation does not establish a Windows hardware run or speed claim.
+Windows has not been re-measured on hardware since `v0.1.45-poly.10`, and Qwen4 has not been started on Windows. The
+Windows job establishes compilation, packaging, and the geometry probe only; it is not a Windows hardware run or a
+speed claim.
