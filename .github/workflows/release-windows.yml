@@ -91,7 +91,19 @@ jobs:
             -DSTRATA_NATIVE_EXPERTS=ON \
             -DSTRATA_OWN_CPU_QUANT=ON
           cmake --build dist/build-qwen4 --target strata --parallel 4
-          test "$(dist/build-qwen4/strata.exe --geometry)" = "q4_lite"
+          # The build is proven by the executable it produced.  `--geometry` answers before any GPU is touched
+          # (src/program/generate.cpp:3719), so it is safe on a runner with no card.  MSVC's stdout is in text
+          # mode and emits CRLF, while bash `$( )` strips only the newline: run 47520523247 compared `q4_lite\r`
+          # against `q4_lite` and exited 1 with no message at all.  Strip the CR, keep the exit status, and print
+          # both values so a future failure names itself instead of costing another two-hour build.
+          set +e
+          geo="$(dist/build-qwen4/strata.exe --geometry 2>&1)"
+          rc=$?
+          set -e
+          geo="${geo//$'\r'/}"
+          echo "geometry probe: exit=$rc output=[$geo]"
+          if [ "$rc" -ne 0 ]; then echo "::error::the q4_lite engine could not report its geometry (exit $rc): [$geo]"; exit 1; fi
+          if [ "$geo" != "q4_lite" ]; then echo "::error::expected geometry q4_lite, got [$geo]"; exit 1; fi
 
       - name: Package Windows installer zip and SHA256SUMS
         shell: bash
