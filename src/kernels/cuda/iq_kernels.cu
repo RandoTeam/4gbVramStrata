@@ -3633,10 +3633,10 @@ __device__ __forceinline__ uint32_t nvfp4_pack4(uint32_t w) {
 }
 __device__ __forceinline__ uint32_t nvfp4_scale2(uint32_t bits, __half2 sc) {
     __half2 h;
-    __builtin_memcpy(&h, &bits, 4);
+    memcpy(&h, &bits, 4);
     h = __hmul2(h, sc);
     uint32_t r;
-    __builtin_memcpy(&r, &h, 4);
+    memcpy(&r, &h, 4);
     return r;
 }
 // one sub-block's eight bytes w0 | w1 (codes j in the low nibble and j + 8 in the high): the 8 values j (hi 0) or
@@ -3649,7 +3649,7 @@ __device__ __forceinline__ void nvfp4_dq8(__half* dst, uint32_t w0, uint32_t w1,
     const uint2 a = nvfp4_half4(nvfp4_pack4(w0)), b = nvfp4_half4(nvfp4_pack4(w1));
     const uint4 o = make_uint4(nvfp4_scale2(a.x, sc), nvfp4_scale2(a.y, sc), nvfp4_scale2(b.x, sc), nvfp4_scale2(b.y, sc));
     if (((uintptr_t) dst & 15u) == 0u) *reinterpret_cast<uint4*>(dst) = o;
-    else __builtin_memcpy(dst, &o, 16);
+    else memcpy(dst, &o, 16);
 }
 
 // NVFP4: one "superblock" = 256 values = 4 blocks of 64; thread tid writes 8 values of block tid / 8.
@@ -8548,11 +8548,11 @@ __device__ __forceinline__ void load_matrix_sync(fragment<Use, 16, 16, 16, __hal
     // (16-byte reads: the tiles' rows and steps are whole 16 bytes)
 #if STRATA_WG_GFX12
     const uint4 q = *reinterpret_cast<const uint4*>(p + (size_t) (l % 16) * ld + (l / 16) * 8);
-    __builtin_memcpy(&f.x, &q, sizeof f.x);
+    memcpy(&f.x, &q, sizeof f.x);
 #else
     const uint4* r = reinterpret_cast<const uint4*>(p + (size_t) (l % 16) * ld);
     const uint4 q[2] = {r[0], r[1]};
-    __builtin_memcpy(&f.x, q, sizeof f.x);
+    memcpy(&f.x, q, sizeof f.x);
 #endif
 }
 template <class LA, class LB>
