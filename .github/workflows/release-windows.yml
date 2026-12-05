@@ -14,6 +14,10 @@ on:
         description: 'Optional existing GitHub release tag to upload the built Windows assets to'
         required: false
         default: ''
+      source_ref:
+        description: 'Optional tag or branch to build; defaults to release_tag, then the run ref'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -33,14 +37,22 @@ jobs:
   build-windows-cuda13:
     name: Windows x64 CUDA 13.0 (sm_75, sm_80, sm_86, sm_89, sm_120)
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 240
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.ref }}
+          ref: ${{ inputs.source_ref != '' && inputs.source_ref || (env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.ref) }}
           fetch-depth: 1
+
+      - name: Record source commit
+        shell: bash
+        run: |
+          echo "source ref: ${{ inputs.source_ref || '(default)' }}"
+          echo "destination release: ${TAG:-<none>}"
+          git rev-parse HEAD
+          git log -1 --format='%H %s'
 
       - name: Install CUDA Toolkit 13.0.2
         uses: Jimver/cuda-toolkit@v0.2.36
