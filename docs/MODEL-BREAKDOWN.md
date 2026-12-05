@@ -1,4 +1,4 @@
-# Model size and tier breakdown (2026-12-04)
+# Model size and tier breakdown (2026-12-05)
 
 Units: file and GGUF tensor sizes are decimal **GB** (1e9 bytes); runtime allocations are **GiB**
 (1024^3), as the engine logs them. Every number below is read from the installed file, its GGUF
@@ -17,6 +17,12 @@ header, its pack, or the engine log named beside it. Anything not installed is m
 
 The Qwen4 numbers use `qwen4-trunk40.gguf` for the trunk; the original shard 1 is 24.719 GB and
 contains `blk.40` (MTP) as well. The PLE table is shard 2, 11.520 GB.
+
+The setup's 4 GB default is **UD-Q3_K_XL**, not the Q4_K_XL below: shard 1 is 19.361 GB, the PLE
+shard 11.520 GB, the trunk view 18.874 GB, and the pack is about 0.9 GB without the MTP sidecar.
+Its measured split is 16.141 GB of routed experts and 2.72 GB of dense weights. The Q4_K_XL table
+below remains the measurement of the 32 GB-card pack; the old 2.7 GB pack figure includes
+`mtp/rt` (2.007 GB), which the setup does not install by default.
 
 ## Qwen4-35B-A3B UD-Q4_K_XL
 

@@ -13,6 +13,7 @@ a second machine, a Windows laptop whose card has 8 GB.
 | Model | Architecture | Engine | File it was checked with | Guesses ahead |
 | --- | --- | --- | --- | --- |
 | Qwen3.8-Flash-Next and fine-tunes | `qwen4exp` | `strata` | the packs setup builds | separate MTP model |
+| Qwen4-35B-A3B | `qwen4exp` (`q4_lite`) | `strata`, built as `engine-qwen4/strata` | Unsloth UD-IQ2_XS, UD-Q2_K_XL, UD-Q3_K_XL, UD-IQ4_XS, UD-Q4_K_XL, UD-Q6_K_XL, UD-Q8_K_XL, 24.5 to 62.3 GB | repeats only: the MTP sidecar is not installed by default |
 | GLM 5.3 Flash | `glm5-next` | `strata-fourgbvram` | GSQ-RCO 3.0bit, REAP50-Q3_K_M, UD-IQ2_XXS | draft block |
 | Qwen3.6-35B-A3B | `qwen35moe` | `strata-fourgbvram` | Unsloth UD-Q3_K_M, UD-Q2_K_XL and UD-Q4_K_M, 12.6 to 22.7 GB | draft block in the file |
 | Ornith 1.5 35B-A3B | `qwen35moe` | `strata-fourgbvram` | APEX-MTP-I-Compact, I-Mini and I-Quality, 14.4 to 23.7 GB | draft block in the file |
@@ -25,6 +26,10 @@ a second machine, a Windows laptop whose card has 8 GB.
 | Flint 40B-A2.5B | `flint` | `strata-fourgbvram` | Unsloth UD-Q4_K_XL, UD-Q3_K_XL, UD-Q6_K_XL and Q8_0, 18.5 to 42.3 GB | repeats only: there is no draft model |
 | Kolibri 1 | `kolibri1` | `strata-fourgbvram` | Hob-forge Q4_K_M, Q2_K and Q3_K_M, 28.6 to 47.5 GB | repeats only: there is no draft model |
 | Clover-35B-A3B-Preview | `clover_moe` | `strata-fourgbvram` | maternion Q3_K_M and Q4_K_M, IsValorum APEX-I-NanoPlus, 12.6 to 21.2 GB | repeats only: its own block guesses are off ([below](#clover-35b-a3b-preview)) |
+
+Qwen4 is the same `qwen4exp` architecture at the `q4_lite` shape: setup builds `engine-qwen4/strata`
+with `STRATA_GEOMETRY=q4_lite`; the default `strata` (`flash_next`) does not run it. See
+[docs/QWEN4-4GB.md](QWEN4-4GB.md).
 
 `strata` is the first engine and runs Qwen3.8 only; nothing in it changed. `strata-fourgbvram` is the engine that reads a
 GGUF in place, and it now has eight architectures. It was called `strata-glm`, after its first model; an install

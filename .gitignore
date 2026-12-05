@@ -54,6 +54,7 @@ build-vision-cuda12.bat
 /engine/
 /engine-cuda12/
 /engine-fourgbvram/
+/engine-qwen4/
 /build-strata-fourgbvram.bat
 /build-vision-fourgbvram.bat
 /engine-glm/

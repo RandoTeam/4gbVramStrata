@@ -136,7 +136,7 @@ being an estimate. [Open an issue](https://github.com/RandoTeam/4gbVramStrata/is
 
 ## The models
 
-Thirteen models, each from the vendor's own GGUF or a well-known quantizer's. **Four are measured on 4 GB here**; the
+Fourteen models, each from the vendor's own GGUF or a well-known quantizer's. **Five are measured on 4 GB here**; the
 rest are listed with what the installer estimates for this card. Details, quant sizes, vendor scores and sources:
 **[docs/MODELS-4GB.md](docs/MODELS-4GB.md)**.
 
@@ -145,6 +145,7 @@ rest are listed with what the installer estimates for this card. Details, quant 
 | **Clover-35B-A3B-Preview** (DiffuSpace) | 35B / 3B active | 13 GB | ✅ **measured**, 39.2–43.2 tokens/s, 22/22 gate |
 | **Gemma 4 26B-A4B QAT** (Google) | 26B / 3.8B active | 15 GB | ✅ **measured**, 31.3–39.0 tokens/s at 32K, 21/22 gate |
 | **Inkling 2 Mini** (Unsloth UD-Q4_K_XL) | looped MoE (48 passes / 24 blocks) | 17 GB | ✅ **measured**, 24.1–25.1 tokens/s, 21/22 gate |
+| **Qwen4-35B-A3B** (Qwen, UD-Q3_K_XL) | 35B / 3B active | 24.5 GB (Q3: 30.9) | ✅ **measured** (exploratory), 21/22 gate; see [docs/QWEN4-4GB.md](docs/QWEN4-4GB.md) |
 | **Flint 40B-A2.5B** (Recursive) | 40B / 2.5B active | 18 GB | ✅ **measured**, 21.9 tokens/s (Windows 11 history), 21/22 gate |
 | **LFM2.5-24B-A2B** (Liquid AI) | 24B / 2B active | 11 GB | 🟡 should start; not run here |
 | **Ornith 1.5-35B-A3B** (ornith-ai) | 35B / 3B active | 14 GB | 🟡 the smallest size should start; not run here |
@@ -155,6 +156,9 @@ rest are listed with what the installer estimates for this card. Details, quant 
 | **GLM 5.3 Flash** (Zhipu) | 320B / 18B active | 79 GB | ❌ needs a 32 GB card |
 | **DeepSeek V4 Flash** (DeepSeek) | 284B / 13B active | 91 GB | ❌ needs a 32 GB card |
 | **Qwen3.8-Flash-Next** (Qwen) | 125B / 6B + 51B n-gram | 58 GB | ❌ needs a 12 GB card and 32 GB of RAM |
+
+Qwen4's setup default on a 4 GB card is **UD-Q3_K_XL**; Q4/Q6/Q8 need a larger card. Q3 is the measured
+4 GB row; the larger rows are setup's estimates ([docs/QWEN4-4GB.md](docs/QWEN4-4GB.md)).
 
 "Before any expert" is what a size takes in VRAM for its dense weights, attention caches and buffers. A card that has
 that much left over starts, with a smaller expert cache. **That estimate is a floor, not a verdict** — Gemma 4 is
@@ -337,6 +341,7 @@ author on first run. The licences as stated by the authors, checked on 2026-11-2
 | Clover-35B-A3B-Preview ([DiffuSpace](https://huggingface.co/maternion/Clover-35B-A3B-Preview-GGUF)) | Apache-2.0 |
 | Gemma 4 26B-A4B ([unsloth](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-qat-GGUF)) | Apache-2.0 |
 | Ornith 1.5 35B-A3B ([mudler](https://huggingface.co/mudler/Ornith-1.5-35B-A3B-APEX-MTP-GGUF)) | Apache-2.0 |
+| Qwen4-35B-A3B ([Qwen](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)) | Apache-2.0 |
 | Qwen3.8-Flash-Next ([Qwen](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF)) | its own terms ("other") — read them before use |
 
 The other models in the table are listed by `setup.py` with their download sources; their repositories state their own

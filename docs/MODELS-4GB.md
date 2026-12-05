@@ -8,12 +8,13 @@ How to read the scores: vendor numbers are self-reported and their harnesses dif
 not across rows. Where a model publishes nothing for a test, this page says so. The community notes come from the
 HuggingFace cards and the projects' own posts, with links; no review site was used.
 
-## The twelve models and their sizes
+## The models and their sizes
 
 | Model | Parameters | Sizes (download) | RAM beside a 4 GB card | Context cost | Images | License |
 | --- | --- | --- | --- | --- | --- | --- |
 | **LFM2.5-24B-A2B** (Liquid AI) | 24B / 2B active | UD-Q4_K_XL 15 GB, UD-Q3_K_XL 11, QAD-Q4_0 14, UD-Q6_K_XL 22, Q8_0 25 | 16-31 GB | 128K = +2 GB over 32K | no | LFM Open v1.0 (commercial use under $10M revenue) |
 | **Qwen3.6-35B-A3B** (Qwen) | 35B / 3B active | UD-Q3_K_M 17 GB, UD-Q2_K_XL 13, UD-Q4_K_M 23 | 17-27 GB | tested to 32K | yes, +1 GB | Apache 2.0 |
+| **Qwen4-35B-A3B** (Qwen) | 35B / 3B active, 40 layers + PLE | UD-IQ2_XS 24.5 GB, UD-Q2_K_XL 27.7, UD-Q3_K_XL 30.9, UD-IQ4_XS 32.0, UD-Q4_K_XL 36.2, UD-Q6_K_XL 52.2, UD-Q8_K_XL 62.3 | 16-48 GB | trained at 262K | no | Apache 2.0 |
 | **Ornith 1.5-35B-A3B** (ornith-ai) | 35B / 3B active, Qwen3.6's architecture | APEX-I-COMPACT 17 GB, MINI 14, QUALITY 24 | 18-28 GB | tested to 32K | yes, MTP draft | its own (check the model page) |
 | **Tiel Coder 35B-A3B** (peculiar-ragdoll) | 35B / 3B active; **not a fine-tune**: Ornith 1.5 requantized with its own imatrix and Sharp template, weights unchanged | UD-Q3_K_XL 17 GB, UD-IQ3_XXS 14, UD-Q4_K_XL 23 | 18-27 GB | tested to 32K | yes, +1 GB | as its base |
 | **Clover-35B-A3B-Preview** (DiffuSpace) | 35B / 3B active, **diffusion** language model | Q3_K_M 17 GB, APEX-I-NANOPLUS 13, Q4_K_M 21 | 16-25 GB | tested at 32K (64K starts) | no, MTP off | Apache 2.0 |
@@ -131,7 +132,8 @@ picks a size from your RAM.
 ## What fits on this PC
 
 **Fits:** LFM2.5 (from 11 GB), Qwen3.6 (from 13 GB), Ornith (from 14 GB), Tiel Coder (from 14 GB), Clover (from
-13 GB), Gemma 4 (from 11 GB), MiniCPM-V (from 16 GB; the Q4 file at 21 GB is tight), Flint (from 18 GB; tight).
+13 GB), Gemma 4 (from 11 GB), Qwen4-35B-A3B (Q3 from 30.9 GB; IQ2/Q2 from 24.5/27.7), MiniCPM-V (from 16 GB; the Q4
+file at 21 GB is tight), Flint (from 18 GB; tight).
 
 **Does not fit in RAM:** Kolibri 1 (from 29 GB), GLM 5.3 Flash (from 79 GB), DeepSeek V4 Flash (91 GB),
 Qwen3.8-Flash-Next (from 68 GB). "Does not fit in RAM" is not "cannot run": the low-RAM mode reads the
@@ -139,6 +141,8 @@ experts from the model file on the SSD, and on Windows 10 WDDM can also page VRA
 reference laptop the owner has run **Qwen3.8-Flash-Next Q2_0**, **Qwen3.8-Flash-Next Coder**,
 **Gemma 4 QAT-UD-Q4_K_XL** and **Qwen3.6-35B-A3B UD-Q4_K_XL** there; they are slow, not impossible.
 
-Measured here so far: Clover APEX-I-NANOPLUS, Gemma 4 QAT-UD-Q4_K_XL, Inkling 2 Mini UD-Q4_K_XL (Linux, 32K), and Flint UD-Q3_K_XL (Windows history); [the numbers, their logs and the settings measured](BENCH-4GB.md).
+Measured here so far: Clover APEX-I-NANOPLUS, Gemma 4 QAT-UD-Q4_K_XL, Inkling 2 Mini UD-Q4_K_XL (Linux, 32K),
+Qwen4-35B-A3B UD-Q3_K_XL (Linux, 32K, exploratory), and Flint UD-Q3_K_XL (Windows history); [the numbers, their logs
+and the settings measured](BENCH-4GB.md).
 
 An order that costs little for remaining families: LFM2.5 (the smallest file), Ornith 1.5 (`qwen35moe` with a draft block), and MiniCPM-V 4.7.

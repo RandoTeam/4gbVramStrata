@@ -76,6 +76,7 @@ HF_REVISIONS = {
     "ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "b22d729eae29b5796f76fb70f91aef549b9fc52c",   # 2026-09-24
     "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF": "5348543e0147355ac9cbcb031184a3546350988e",  # 2026-09-29
     "unsloth/Qwen3.8-Flash-Next-GGUF": "38bb39ee97821de2c9009abb7e93950eec396e66",                   # 2026-09-30
+    "unsloth/Qwen4-35B-A3B-GGUF": "742bc191ff171a5678cc369d5d82436612426e23",                       # 2026-12-04
     "neuralll/GLM-5.3-Flash-GSQ-RCO-3.0bit-Q4Kattn-GGUF": "7feedfeb5ee924bfbe0064c63b124728b443ddc0",  # 2026-09-26
     "patrickbdevaney/GLM-5.3-Flash-REAP50-GGUF": "46cb1bb887721d919e978d2f3eb18da245fecd77",           # 2026-10-05
     "unsloth/GLM-5.3-Flash-GGUF": "621d456e93e926e4b52f85cff5f634358c1828f9",                          # 2026-10-05
@@ -1013,6 +1014,93 @@ OWN_PATH_FAMILIES = {
                # strata-vision; a parallel slot's session: its KV cache (kv_bytes_per_token) and the recurrent state of
                # the 30 GDN layers (state_gb)
                "vision": True, "state_gb": 0.07}
+}
+# Qwen4-35B-A3B (architecture qwen4exp: hidden 2048, 40 trunk layers + 1 embedded MTP layer, 256 experts top-8,
+# FF 512, 16:2 GQA, 32 GDN value heads, 248K tiktoken vocabulary, PLE n-gram table).  It needs the q4_lite shape
+# build (tools/build_qwen4.sh): the default `strata` (flash_next) and `strata-fourgbvram` do not run it.  Kept out of
+# FAMILIES and OWN_PATH_FAMILIES because the existing tests pin their membership and menu order.
+QWEN4_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
+QWEN4_TOTAL_EXPERTS = 256 * 40
+QWEN4_FILES = {
+    "Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf":
+        (12954108000, "cce1a248ac223b741c02c8acb73d50686ce45b9fd2f6ee803a97900217272569"),
+    "Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf":
+        (16161538144, "3f2281d1735242bfc7d44d28f151e54a3b3d963c2796b320a2621eca7ef0f75a"),
+    "Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf":
+        (19360743520, "3ecae346a732f093669d01389afa4f2c3a2cf5cc0642a4fc58e4cc2733050967"),
+    "Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf":
+        (20516282464, "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c"),
+    "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf":
+        (24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"),
+    "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf":
+        (30450999392, "078773c03d4bbedf5461189204de507bb064c3b6e4cfab6b5b3a24a6d53e7b8d"),
+    "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf":
+        (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
+    "Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf":
+        (40530169952, "fd55f4db710a8b485d1cbc9fdf251e3e66291c23b97c7215cd97f327687fa9c7"),
+    "Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf":
+        (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
+    "mtp-Qwen4-35B-A3B-Q8_0.gguf":
+        (2006805984, "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89"),
+    "mmproj-BF16.gguf":
+        (902822144, "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"),
+}
+# The VRAM beside the experts and the RAM estimate follow the 4 GB measurement (UD-Q3_K_XL, 32K, 400 slots, HC Q8:
+# 232 MiB free) and scale by the file's dense/expert bytes for the larger sizes.  A size whose "memory_basis" says
+# estimated has not been measured on this fork; the setup recommends it only when both its RAM and its VRAM fit.
+QWEN4_FAMILIES = {
+    "qwen4": {
+        "title": "Qwen4-35B-A3B",
+        "by": "Qwen; Dynamic GGUFs by Unsloth",
+        "engine": "qwen4",
+        "arch": "qwen4exp",
+        "tag": "qwen4-",
+        "name": "qwen4-35b-a3b",
+        "about": "35B mixture of experts (3B active, 256 experts top-8, 40 layers + PLE): UD-Q3_K_XL is the measured "
+                 "4 GB size, larger cards take Q4/Q6/Q8; Linux/CUDA (Windows experimental)",
+        "license": "Apache 2.0: https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        "hf": hf(QWEN4_REPO) + "{q}/",
+        "file": "Qwen4-35B-A3B-{q}-0000{i}-of-00002.gguf",
+        "shards": 2,
+        "sha256": QWEN4_FILES,
+        "vision": False,
+        "windows": True,          # the CMake build and the Python pack tools are cross-platform; not measured there
+        "hip": False,             # the q4_lite build is CUDA-only so far
+        "contexts": [8192, 32768, 65536, 131072, 262144],
+        "models": {
+            "UD-IQ2_XS": {"about": "~2-bit i-quant (Unsloth Dynamic), the smallest; 16 GB RAM class",
+                          "download_gb": 24.5, "arena_gb": 10.18, "dense_gb": 2.27, "ple_gb": 11.52,
+                          "vram_beside_gb": 3.4, "ram_gb": 16, "memory_basis": "estimated"},
+            "UD-Q2_K_XL": {"about": "2-3-bit i-quant (Unsloth Dynamic), a balance for 20-24 GB RAM",
+                           "download_gb": 27.7, "arena_gb": 13.27, "dense_gb": 2.39, "ple_gb": 11.52,
+                           "vram_beside_gb": 3.5, "ram_gb": 20, "memory_basis": "estimated"},
+            "UD-Q3_K_XL": {"about": "3-4-bit mixed (Unsloth Dynamic), strong quality for 24-32 GB RAM",
+                           "download_gb": 30.9, "arena_gb": 16.14, "dense_gb": 2.72, "ple_gb": 11.52,
+                           "vram_beside_gb": 3.8, "ram_gb": 24, "memory_basis": "measured on the 4 GB RTX 3050 at 32K, 400 slots, HC Q8"},
+            "UD-IQ4_XS": {"about": "~4-bit i-quant/K-quant mix (Unsloth Dynamic), compact 4-bit",
+                          "download_gb": 32.0, "arena_gb": 17.45, "dense_gb": 2.46, "ple_gb": 11.52,
+                          "vram_beside_gb": 4.1, "ram_gb": 24, "memory_basis": "estimated"},
+            "UD-Q4_K_XL": {"about": "4-6-bit K-quant (Unsloth Dynamic), recommended for 32+ GB RAM",
+                           "download_gb": 36.2, "arena_gb": 21.39, "dense_gb": 2.72, "ple_gb": 11.52,
+                           "vram_beside_gb": 4.2, "ram_gb": 32, "memory_basis": "estimated"},
+            "UD-Q6_K_XL": {"about": "6-bit K-quant experts with a Q8_0 PLE table, near-lossless",
+                           "download_gb": 52.2, "arena_gb": 26.42, "dense_gb": 3.10, "ple_gb": 21.76,
+                           "vram_beside_gb": 4.6, "ram_gb": 40, "memory_basis": "estimated"},
+            "UD-Q8_K_XL": {"about": "8-bit reference quality (Q8_0 experts + Q8_0 PLE table)",
+                           "download_gb": 62.3, "arena_gb": 34.23, "dense_gb": 4.58, "ple_gb": 21.76,
+                           "vram_beside_gb": 5.5, "ram_gb": 48, "memory_basis": "estimated"},
+        },
+    }
 }
 PREVIEW_FAMILIES = OWN_PATH_FAMILIES             # the earlier name (tools and tests that import it)
 # EXPERIMENTAL, off by default (setup asks): a control vector shipped with the repository, see its README
@@ -5673,6 +5761,13 @@ def own_path_config(cfg: dict) -> bool:
     return cfg.get("arch") in {d["arch"] for d in OWN_PATH_FAMILIES.values()}
 
 
+def qwen4_config(cfg: dict) -> bool:
+    """A config for Qwen4's q4_lite build (engine-qwen4/strata, or the manual build-dev/strata-qwen4).  The main
+    `strata` engine's update must not run before it starts: that engine is `flash_next` and cannot read Qwen4."""
+    exe = Path(str(cfg.get("exe", "")))
+    return exe.parent.name == "engine-qwen4" or exe.name.startswith("strata-qwen4")
+
+
 def choices_from_config(cfg_path: Path) -> dict:
     """The setup answers a config was written with (family, size, context, KV, images, projection, network)."""
     cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
@@ -5686,6 +5781,17 @@ def choices_from_config(cfg_path: Path) -> dict:
         vis = cfg.get("vision")
         return {"family": own, "model": size, "context": int(ctx) if ctx and ctx.isdigit() else None, "kv": None,
                 "vision": ("gpu" if vis.get("gpu") else "cpu") if isinstance(vis, dict) else "none", "esp": "off", "host": cfg.get("host"), "api_key": cfg.get("api_key"),
+                "port": cfg.get("port"), "gpu": cfg.get("gpu"), "layer_split": None,
+                "cuda": 12 if config_toolkit(cfg) == 12 else None, "vram_reserve_mib": None}
+    q4 = next((f for f, d in QWEN4_FAMILIES.items() if d["tag"] and tag.startswith(d["tag"])), None)
+    if q4 is not None:
+        d = QWEN4_FAMILIES[q4]
+        size = next((m for m in d["models"] if m.lower() == tag[len(d["tag"]):].lower()), None)
+        a = cfg.get("args", [])
+        val = lambda k: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else None   # noqa: E731
+        return {"family": q4, "model": size,
+                "context": int(val("--max-context")) if (val("--max-context") or "").isdigit() else None,
+                "kv": None, "vision": "none", "esp": "off", "host": cfg.get("host"), "api_key": cfg.get("api_key"),
                 "port": cfg.get("port"), "gpu": cfg.get("gpu"), "layer_split": None,
                 "cuda": 12 if config_toolkit(cfg) == 12 else None, "vram_reserve_mib": None}
     family = next((f for f, d in FAMILIES.items() if d["tag"] and tag.startswith(d["tag"])), "qwen")
@@ -5716,11 +5822,12 @@ def choices_from_config(cfg_path: Path) -> dict:
 def calibration_targets(have: list, model: str | None, family: str | None) -> list:
     """#2036: the installed configs `--calibrate --model X` (and/or --family) means; every config with neither."""
     if not (model or family):
-        return [c for c in have if choices_from_config(c)["family"] not in OWN_PATH_FAMILIES]
+        return [c for c in have if choices_from_config(c)["family"] not in OWN_PATH_FAMILIES
+                and choices_from_config(c)["family"] not in QWEN4_FAMILIES]
     out = []
     for c in have:
         ch = choices_from_config(c)
-        if ch["family"] in OWN_PATH_FAMILIES:          # the tuning measures Flash-Next's engine settings
+        if ch["family"] in OWN_PATH_FAMILIES or ch["family"] in QWEN4_FAMILIES:   # not Flash-Next's engine settings
             continue
         if (not model or ch["model"] == model) and (not family or ch["family"] == family):
             out.append(c)
@@ -5960,6 +6067,8 @@ def update_install(have: list, a) -> int:
             update_fourgbvram_engine(cfg, cfg_path=cfg_path)
             fourgbvram_tail_skip(cfg, cfg_path)
             fourgbvram_kv_whole(cfg, cfg_path)
+        elif qwen4_config(cfg):
+            update_qwen4_engine(cfg, yes=a.yes, cfg_path=cfg_path)
         if not own_path_config(cfg):
             refresh_shared_draft_vocab(cfg, mtp_done)
         if cfg.get("backend") == "hip" and WIN:
@@ -6012,6 +6121,8 @@ def start(cfg_path: Path, port: int | None, gpu: int | list | None = None, open_
         update_fourgbvram_engine(cfg, yes, cfg_path)
         fourgbvram_tail_skip(cfg, cfg_path)
         fourgbvram_kv_whole(cfg, cfg_path)
+    elif qwen4_config(cfg):
+        update_qwen4_engine(cfg, yes, cfg_path)
     keep = {k: v for k, v in (keep or {}).items() if v is not None}
     reserve = keep.pop("vram_reserve_mib", None)       # #493: an engine argument, kept in the config's args
     if reserve is not None:
@@ -6676,6 +6787,111 @@ def fourgbvram_verdict(d, ram, vram_gb, hip, windows=False) -> str:
         f"wants ~{need:.0f} GB of RAM on this card: with {ram:.0f} its experts are read from the SSD")
 
 
+# Qwen4-35B-A3B's estimates.  The 4 GB row is the measured one (32K, 400 slots, HC Q8, 232 MiB free); the larger
+# sizes scale with the file's dense and expert bytes and are marked "estimated" until someone measures them.
+QWEN4_RAM_BESIDE_GB = 5.0          # the OS, the server, the engine's buffers and the PLE reads' page cache
+
+
+def qwen4_held_gb(d, vram_gb: float) -> float:
+    """About how much of a Qwen4 size's expert arena a card holds: VRAM above the dense/cache floor, capped by the arena."""
+    return min(d["arena_gb"], max(0.0, vram_gb - d["vram_beside_gb"]) * 1.073741824)
+
+
+def qwen4_ram_need(d, vram_gb: float) -> float:
+    """Setup's RAM estimate for a size on this card: the vendor's per-card figure.  A larger card holds more experts and
+    needs less RAM in practice, so this stays conservative; the recommendation uses the same number."""
+    return d["ram_gb"]
+
+
+def qwen4_fits(d, ram: float, vram_gb: float) -> bool:
+    """Starts on this card and has the RAM the size's estimate asks for (1 GB of slack for the OS's reporting)."""
+    return vram_gb >= d["vram_beside_gb"] and ram >= qwen4_ram_need(d, vram_gb) - 1
+
+
+def qwen4_verdict(d, ram: float, vram_gb: float, basis: bool = True) -> str:
+    """The menu/--check line for a Qwen4 size.  `basis`: add "(estimated)" for a row that was not measured here."""
+    tag = " (estimated)" if basis and str(d.get("memory_basis", "")).startswith("estimated") else ""
+    if vram_gb < d["vram_beside_gb"]:
+        return (f"does not start: it takes about {d['vram_beside_gb']:.1f} GB of VRAM before any expert, and this "
+                f"card has {vram_gb:.1f}{tag}")
+    if ram < qwen4_ram_need(d, vram_gb) - 1:
+        return (f"starts, but wants ~{d['ram_gb']} GB of RAM; this PC has {ram:.0f}: experts the card does not hold are "
+                f"read from the SSD{tag}")
+    small = vram_gb < d["vram_beside_gb"] + 2
+    return (("fits with a small expert cache" if small else "fits") +
+            f" by setup's estimate (~{d['ram_gb']} GB of RAM){tag}")
+
+
+def qwen4_recommended_size(fam: dict, ram: float, vram_gb: float) -> str:
+    """The size the menu pre-selects (and --yes takes): the largest whose RAM and VRAM estimates both fit with about
+    1 GB left for an expert cache (the measured 4 GB Q3 is the exception); else the largest that fits; else the
+    smallest that starts; else the smallest download.  Recommend, never force: every size stays a choice."""
+    sizes = fam["models"]
+    fit = [m for m, d in sizes.items() if qwen4_fits(d, ram, vram_gb)]
+    if fit:
+        comfortable = [m for m in fit
+                       if (m == "UD-Q3_K_XL" and vram_gb <= 4.5) or
+                       sizes[m]["vram_beside_gb"] + 1.0 <= vram_gb]
+        return max(comfortable or fit, key=lambda m: sizes[m]["download_gb"])
+    starts = [m for m, d in sizes.items() if vram_gb >= d["vram_beside_gb"]]
+    if starts:
+        return min(starts, key=lambda m: (sizes[m]["ram_gb"], sizes[m]["download_gb"]))
+    return min(sizes, key=lambda m: sizes[m]["download_gb"])
+
+
+def qwen4_context(vram_gb: float) -> int:
+    """The context setup recommends: the 4 GB card's measured 32K, then 64K/128K/256K as the card grows.  The model's
+    trained length is 262,144; the PLE and attention caches are small beside the experts."""
+    if vram_gb <= 8.5:
+        return 32768
+    if vram_gb <= 16.5:
+        return 65536
+    if vram_gb <= 24.5:
+        return 131072
+    return 262144
+
+
+def qwen4_cache_slots(model: str, d, vram_gb: float) -> int:
+    """Expert slots in VRAM, in multiples of 10 a layer.  The measured 4 GB Q3 arm is 400; larger cards get a share of
+    the room above the dense/cache floor, scaled by the size's expert bytes."""
+    if model == "UD-Q3_K_XL" and vram_gb <= 4.5:
+        return 400
+    expert_mib = d["arena_gb"] * 1024.0 / QWEN4_TOTAL_EXPERTS
+    free_mib = max(0.0, (vram_gb - d["vram_beside_gb"] - 0.25) * 1024.0)
+    slots = int(free_mib / expert_mib) if expert_mib > 0 else 0
+    slots = (slots // 40) * 40
+    return max(40, min(QWEN4_TOTAL_EXPERTS, slots))
+
+
+def qwen4_resident_budget(d, ram: float) -> int:
+    """The experts kept in RAM: all of the arena where it fits with room for the OS, else what the RAM leaves.  The
+    engine reads the rest from the GGUF; this is the same budget the 4 GB fast config used (20 GiB on 30.7 GiB)."""
+    return max(4, int(min(d["arena_gb"] + d["dense_gb"] + 2.0, max(4.0, ram - 8.0))))
+
+
+def qwen4_env(hip: bool = False) -> dict:
+    """The config's env: the measured 4 GB settings.  HC Q8_0 is above the UD-Q3_K_XL source's Q4_K, so it does not
+    lower the file's precision.  Tool guidance is the opt-in server line that keeps a multi-step tool plan as separate
+    calls; it only adds a system line."""
+    env = {"STRATA_RESIDENT_HEADROOM_GIB": "1.5", "STRATA_IO_PREFETCH": "1", "STRATA_COLD_OVERLAP": "4",
+           "STRATA_PF_HC_REGION": "1", "STRATA_EMB_REUSE_ACCOUNT": "1", "STRATA_TOOL_GUIDANCE": "1"}
+    if not hip:
+        env["STRATA_HC_Q8"] = "1"
+    return env
+
+
+def qwen4_args(pack, trunk, ple, profile, ctx: int, slots: int, resident: int, reserve: int) -> list[str]:
+    """The q4_lite engine's arguments: the pack, the trunk view, the PLE shard, the measured 4 GB fast path.  The
+    expert cache, budget and context scale with the card and the chosen size."""
+    args = ["--pack", str(pack), "--native", str(trunk), "--ple-gguf", str(ple)]
+    if profile is not None:
+        args += ["--expert-profile", str(profile)]
+    args += ["--expert-cache", str(slots), "--expert-cache-per-layer", "--prefill", "512", "--spec", "2",
+             "--resident-budget-gib", str(resident), "--max-context", str(ctx), "--kv-resident", "4096",
+             "--vram-reserve-mib", str(reserve), "--lookup-max-t", "0", "--suffix-draft", "0", "--ple-io", "direct"]
+    return args
+
+
 # --kv for a model of strata-fourgbvram (docs/Q8_KV.md): the formats its architecture's attention caches have beside
 # fp16, the default.  The other engine's own are STRATA_KV.
 FOURGBVRAM_KV = {"q8_0": ("qwen36", "ornith", "ornith122", "tiel", "minicpmv", "kolibri", "flint", "lfm25", "groot", "inkling", "hymt3"),
@@ -6934,6 +7150,67 @@ def build_engine_fourgbvram(gpu, yes, llama, vision="none", toolkit=13, portable
                                 indent=1))
     ok(f"strata-fourgbvram compiled: {eng / FOURGBVRAM_EXE}" + (f", image encoder: {eng / VEXE}" if vision != "none" else ""))
     return eng
+
+
+def build_qwen4_engine(gpu, cuda_tk, yes, portable=False) -> tuple[Path, list[str]]:
+    """Compile the q4_lite shape of `strata` into engine-qwen4/ (the default `strata` and `strata-fourgbvram` must not be
+    reconfigured).  The output is the `strata` executable, and its BUILD.json records the geometry and the CUDA
+    libraries beside it.  Compiled again only when the source or the card generations changed."""
+    eng = ROOT / "engine-qwen4"
+    eng.mkdir(exist_ok=True)
+    stamp = eng / "BUILD.json"
+    meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
+    src = source_hash(ENGINE_SOURCES)
+    archs = sorted({int(x) for x in gpu.get("archs", [gpu["arch"]])})
+    built = {int(x) for x in meta.get("archs", [])}
+    same = (eng / EXE).exists() and meta.get("geometry") == "q4_lite" and meta.get("src") == src and \
+        set(archs) <= built and bool(meta.get("portable")) == bool(portable)
+    if same:
+        ok("the Qwen4 q4_lite engine is already built for this PC")
+        return eng / EXE, list(meta.get("cuda_dirs", []))
+    nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": cuda_tk}, yes)
+    cuda_archs = ";".join(str(x) for x in archs)
+    say("  Compiling the Qwen4 q4_lite engine for " + ", ".join(f"sm_{x}" for x in archs) +
+        " (10-20 minutes, once) ...")
+    bdir = ROOT / ("build-qwen4" if int(cuda_tk) == 13 else "build-qwen4-cuda12")
+    defs = ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_POLY=OFF", "-DSTRATA_BUILD_TESTS=OFF",
+            "-DSTRATA_GEOMETRY=q4_lite", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_NATIVE_EXPERTS=ON",
+            "-DSTRATA_OWN_CPU_QUANT=ON", f"-DCMAKE_CUDA_ARCHITECTURES={cuda_archs}",
+            f"-DCMAKE_CUDA_COMPILER={nvcc}", *toolkit_root_defs(nvcc), *host_compiler_defs(True),
+            *engine_defs(archs, cuda_tk), f"-DSTRATA_PORTABLE={'ON' if portable else 'OFF'}"]
+    cmake_build(ROOT, bdir, "strata", defs, vcvars, "build-qwen4.bat")
+    shutil.copy2(bdir / EXE, eng / EXE)
+    bindir = Path(nvcc).parent
+    dirs = [str(x) for x in (bindir, bindir / "x64", bindir.parent / "lib64") if x.is_dir()]
+    dirs += [d for d in cuda_lib_dirs(cuda_tk) if d not in dirs]
+    stamp.write_text(json.dumps({"source": "local", "version": source_version(), "geometry": "q4_lite",
+                                 "archs": archs, "toolkit": int(cuda_tk), "src": src, "cuda_dirs": dirs,
+                                 **({"portable": True} if portable else {})}, indent=1), encoding="utf-8")
+    ok(f"Qwen4 engine compiled: {eng / EXE}")
+    return eng / EXE, dirs
+
+
+def update_qwen4_engine(cfg: dict, yes=False, cfg_path: Path | None = None) -> None:
+    """Before a Qwen4 config starts: rebuild its q4_lite engine when the source changed (a git pull).  A failure must
+    not stop the start: the installed engine is left in place."""
+    eng = Path(str(cfg.get("exe", ""))).parent
+    if eng.name != "engine-qwen4":
+        return
+    try:
+        meta = json.loads((eng / "BUILD.json").read_text(encoding="utf-8")) if (eng / "BUILD.json").exists() else {}
+        if meta.get("src") == source_hash(ENGINE_SOURCES) and (eng / EXE).exists():
+            return
+        g = gpu_info(cfg.get("gpu") if isinstance(cfg.get("gpu"), int) else None)
+        if g is None:
+            raise RuntimeError("no NVIDIA GPU found")
+        toolkit = int(meta.get("toolkit") or config_toolkit(cfg) or 13)
+        exe, dirs = build_qwen4_engine(g, toolkit, yes, bool(WIN and meta.get("portable")))
+        cfg["exe"], cfg["lib_dirs"] = str(exe), dirs
+        if cfg_path is not None:
+            cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    except (Exception, SystemExit) as e:
+        warn(f"could not update the Qwen4 engine{'' if isinstance(e, SystemExit) else f' ({e})'}: starting the "
+             "installed one")
 
 
 def build_engine_fourgbvram_hip(gpu, llama, portable=False) -> Path:
@@ -8002,6 +8279,207 @@ def install_own_path(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopte
     return start(cfg_path, port)
 
 
+def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, adopted) -> int:
+    """Steps 2-7 for Qwen4-35B-A3B on the q4_lite build: the size, the context, the engine, the pinned Unsloth
+    shards, the trunk view and native pack, the profile and tokenizer, the run config and the start script.  The
+    same 4 GB fast path the bench archive measures (400 slots, per-layer cache, HC Q8, tool guidance) is written for
+    a small card; the cache, budget and context scale with a larger one."""
+    fam = QWEN4_FAMILIES[family]
+    title = fam["title"]
+    say()
+    say(f"  {title} - {fam['by']}: {fam['about']}")
+    if fam.get("license"):
+        say(f"  Its license: {fam['license']}")
+    if hip:
+        fail(f"{title}'s q4_lite engine is CUDA-only so far", "use an NVIDIA card, or wait for the HIP build")
+    if multi:
+        warn(f"{title} runs on one GPU so far: using GPU {gpu.get('index', 0)} ({gpu_name(gpu)}) only")
+        multi = []
+    if WIN:
+        warn(f"{title} on Windows is EXPERIMENTAL: its CMake build and the Python pack tools are cross-platform, but "
+             "this model has not been measured there")
+    if cuda_tk == 12:
+        warn(f"{title}'s q4_lite engine with CUDA 12 is compiled here (the measured build is CUDA 13)")
+    unused = [flag for flag, given in (
+        ("--vision", a.vision not in (None, "no", "none")),
+        ("--vision-tokens", a.vision_tokens is not None),
+        ("--kv", a.kv is not None), ("--kv-streaming", a.kv_streaming != "auto"),
+        ("--rope-scaling", a.rope_scaling), ("--rope-scale", a.rope_scale is not None),
+        ("--low-ram", a.low_ram != "auto"), ("--layer-split", a.layer_split and not multi),
+        ("--calibrate", a.calibrate), ("--parallel", a.parallel is not None),
+        ("--experimental-speed-projection",
+         (a.experimental_speed_projection or "off").strip().lower() not in ("off", "no", "n", "0"))) if given]
+    if unused:
+        warn(f"not used with {title} (its q4_lite engine has no such setting yet): " + ", ".join(unused))
+    names = list(fam["models"])
+    if a.model and a.model not in names:
+        fail(f"{title} has no {a.model} model file", "choose one of: " + ", ".join(names))
+    vram = float(gpu.get("vram_gb", 0.0))
+    rec = qwen4_recommended_size(fam, ram, vram)
+    installed = None
+    if adopted is not None:
+        try:
+            ch = choices_from_config(adopted)
+            if ch.get("family") == family and ch.get("model") in names:
+                installed = ch["model"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    say()
+    for i, m in enumerate(names, 1):
+        d = fam["models"][m]
+        tag = (" (recommended)" if m == rec else "") + (" (installed)" if m == installed else "")
+        say(f"  {i}) {m:10s}{tag} {d['about']}; download {d['download_gb']:.1f} GB, RAM ~{d['ram_gb']} GB; "
+            f"{qwen4_verdict(d, ram, vram)}")
+    default = installed or rec
+    model = a.model or names[int(ask("Which size?", [str(i) for i in range(1, len(names) + 1)],
+                                     str(names.index(default) + 1), a.yes)) - 1]
+    d = fam["models"][model]
+    if not qwen4_fits(d, ram, vram):
+        why = (f"it takes about {d['vram_beside_gb']:.1f} GB of VRAM before any expert (this card has {vram:.1f})"
+               if vram < d["vram_beside_gb"] else
+               f"it wants about {d['ram_gb']} GB of RAM (this PC has {ram:.0f})")
+        confirm_risk(f"{title} {model}: {why}: it may start slowly, with its experts read from the SSD",
+                     bool(a.model), a.yes, f"{title} {model} does not fit this PC by setup's estimate",
+                     f"choose a smaller size, or --model {model} --yes to install it anyway", "  Install it anyway?")
+        warn(f"installing {model} with {ram:.0f} GB of RAM and {vram:.1f} GB of VRAM, as you chose")
+    ok(f"size: {model}")
+    held = qwen4_held_gb(d, vram)
+    say(f"  About {held:.1f} of its {d['arena_gb']:.0f} GB of routed experts fit in VRAM; the rest stay in RAM and are "
+        "read from the GGUF when a layer needs them.")
+    if not str(d.get("memory_basis", "")).startswith("measured"):
+        say(f"  Memory estimate for {model} is setup's estimate, not a measurement on this card.")
+
+    contexts = fam["contexts"]
+    rec_ctx = qwen4_context(vram)
+    if a.context is not None:
+        ctx = a.context
+        if not 16 <= ctx <= 262144:
+            fail(f"--context {ctx}: {title} takes 16 to 262144 tokens")
+    else:
+        say()
+        say("  Context length = how much text the model can see at once. Longer takes VRAM from the expert cache:")
+        for i, c in enumerate(contexts, 1):
+            say(f"  {i}) {c // 1024}K tokens" + ("   (recommended)" if c == rec_ctx else ""))
+        ctx = contexts[int(ask("Context?", [str(i) for i in range(1, len(contexts) + 1)],
+                               str(contexts.index(rec_ctx) + 1), a.yes)) - 1]
+    ok(f"context: {ctx} tokens")
+    if a.vision not in (None, "no", "none"):
+        warn("images are not wired for Qwen4 in this fork yet: the text model is installed, the image encoder is not")
+
+    tag = fam["tag"] + model.lower()
+    models_dir = Path(a.gguf_dir) if a.gguf_dir else Path(a.models_dir) / tag
+    shards = (gguf_dir_shards(models_dir, fam, model) if a.gguf_dir else
+              [models_dir / fam["file"].format(q=model, i=i) for i in range(1, fam["shards"] + 1)])
+    absent = [s.name for s in shards if not s.exists()]
+    if a.gguf_dir and absent:
+        fail(f"{models_dir} has no {absent[0]}",
+             "put both Qwen4 shards there, or leave out --gguf-dir and setup downloads them")
+    trunk = models_dir / f"qwen4-trunk40-{model.lower()}.gguf"
+    pack = data / "packs" / tag.lower()
+    have_model = all(s.exists() and (done(s) or bool(a.gguf_dir)) for s in shards)
+    shard1_gb = fam["sha256"][shards[0].name][0] / 1e9 if shards[0].name in fam["sha256"] else d["download_gb"] / 2
+    need_models = (0 if have_model else d["download_gb"]) + (0 if trunk.exists() else shard1_gb) + 1
+    if free_gb(models_dir) < need_models:
+        fail(f"not enough free disk space in {models_dir}: need ~{need_models:.0f} GB for the shards and the trunk view",
+             "use --models-dir on a bigger drive")
+    if free_gb(pack.parent) < 3:
+        fail(f"not enough free disk space in {pack.parent}: need ~3 GB for the native pack",
+             "use --data-dir on a bigger drive")
+
+    step(3, "Python packages")
+    pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES,
+                "numpy, jinja2, regex, pyyaml, tqdm, requests, cmake, ninja, pillow, psutil")
+
+    step(4, "the Qwen4 q4_lite engine")
+    llama = get_llama_cpp()
+    exe, lib_dirs = build_qwen4_engine(gpu, cuda_tk, a.yes,
+                                       bool(WIN and getattr(a, "max_compatibility", False)))
+    ok(f"engine: {exe}")
+
+    step(5, f"downloading {title} {model}")
+    if not have_model:
+        say(f"  The model shards go in {models_dir}")
+        say(f"  A file you already have: put it there with its original name ({', '.join(s.name for s in shards)}), or "
+            "use --gguf-dir <its folder>.")
+        if hf_endpoint() != HF_DEFAULT:
+            say(f"  Downloading from {hf_endpoint()} (HF_ENDPOINT)")
+        for s in shards:
+            if s.exists() and done(s):
+                ok(f"{s.name} already downloaded")
+                continue
+            download(fam["hf"].format(q=model) + s.name, s)
+    check_shards(shards)
+    if not a.gguf_dir:
+        for s in shards:
+            verify_sha256(s, *fam["sha256"][s.name])
+    else:
+        ok("model shards present (user-supplied; header-checked, no pinned hash)")
+    ok("model shards present")
+
+    step(6, "preparing the model for 4gbVramStrata")
+    gguf_env = dict(os.environ, STRATA_GGUF_PY=str(llama / "gguf-py"))
+    if not (trunk.exists() and done(trunk)):
+        part = trunk.with_name(trunk.name + ".part")
+        part.unlink(missing_ok=True)
+        run([sys.executable, str(ROOT / "tools" / "qwen4_split_gguf.py"), "--gguf", str(shards[0]), "--out", str(part)],
+            env=gguf_env)
+        os.replace(part, trunk)
+        mark(trunk)
+    ok(f"trunk view: {trunk}")
+    if not ((pack / "native_experts.txt").exists() and (pack / "compat-bf16.json").exists()):
+        run([sys.executable, str(ROOT / "tools" / "iq_pack.py"), "--gguf", str(trunk), "--out", str(pack),
+             "--compat-bf16"], env=gguf_env)
+    profile = pack / "expert-profile.bin"
+    shipped_profile = ROOT / "data" / "qwen4-expert-profile-trace.bin"
+    if model == "UD-Q3_K_XL" and shipped_profile.is_file():
+        shutil.copyfile(shipped_profile, profile)
+        ok("expert profile: the measured Q3 routing trace")
+    elif not profile.exists():
+        run([sys.executable, str(ROOT / "tools" / "make_profile.py"), "--no-base", "--n-layer", "40",
+             "--n-expert", "256", "--out", str(profile)])
+    if not (pack / "tokenizer" / "vocab.json").exists():
+        run([sys.executable, str(ROOT / "tools" / "strata_tokenizer.py"), "--gguf", str(shards[0]),
+             "--out", str(pack)], env=gguf_env)
+    ok(f"native pack: {pack}")
+
+    step(7, "writing the start script")
+    slots = qwen4_cache_slots(model, d, vram)
+    resident = a.resident_budget_gib if a.resident_budget_gib is not None else qwen4_resident_budget(d, ram)
+    reserve = a.vram_reserve_mib if a.vram_reserve_mib is not None else 240
+    args = qwen4_args(pack, trunk, shards[1], profile if profile.exists() else None, ctx, slots, resident,
+                      reserve)
+    cfg = {"exe": str(exe), "args": args, "env": qwen4_env(hip), "cwd": str(ROOT),
+           "tokenizer": str(pack / "tokenizer"), "model_name": f"{fam['name']}-{model.lower()}",
+           "display_name": f"{title} {model}", "arch": fam["arch"],
+           "log": str(ROOT / f"strata-{tag.lower()}.log"), "lib_dirs": lib_dirs, "port": port,
+           "gpu": gpu.get("index", 0), "gpus_asked": True,
+           "fit_max_tokens": True, "switch_on_request": True, "reasoning_budget_tokens": 4096,
+           "reasoning_close_retry": True, "reasoning_loop_recovery": "wrap"}
+    if cuda_tk == 12:
+        cfg["cuda"] = 12
+    if a.host:
+        cfg["host"] = a.host
+    if a.api_key:
+        cfg["api_key"] = a.api_key
+    if a.browser is not None:
+        cfg["open_browser"] = a.browser
+    if a.resident_budget_gib is None:
+        ok(f"experts kept in RAM: {resident} GiB (the rest is read from the GGUF)")
+    ok(f"expert cache: {slots} slots" + (", per layer" if slots % 40 == 0 else ""))
+    cfg_path = ROOT / f"strata-{tag.lower()}.json"
+    write_setup_config(cfg_path, cfg, adopted if adopted is not None and adopted.name == cfg_path.name else None)
+    script = write_run_script(tag, cfg_path, port, cfg.get("open_browser") is not False)
+    ok(f"start script: {script.name}")
+    say()
+    say("All set.")
+    say(f"  API (OpenAI):     http://127.0.0.1:{port}/v1   (any API key; model name: anything)")
+    say(f"  API (Anthropic):  http://127.0.0.1:{port}/v1/messages")
+    say(f"  Next time:        just run {'START-HERE.bat' if WIN else './setup.sh'} (or {script.name}) - it starts right away")
+    if a.no_start:
+        return 0
+    return start(cfg_path, port)
+
+
 def preview_family(a) -> int:
     """--family qwen36-strata: a family setup knows but the engine does not run yet (PREVIEW_FAMILIES).  Downloads the chosen
     size (pinned revision, size and SHA-256 checked) and, with --vision, the image encoder - and says plainly that
@@ -8143,17 +8621,19 @@ def main() -> int:
     if sys.platform == "darwin":                       # a Mac: metal/setup_mac.py (the Metal engine)
         return mac_setup(sys.argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--family", choices=list(FAMILIES) + list(PREVIEW_FAMILIES),
+    ap.add_argument("--family", choices=list(FAMILIES) + list(PREVIEW_FAMILIES) + list(QWEN4_FAMILIES),
                     help="qwen = Qwen3.8-Flash-Next, swift = Swift 1.5, glm = GLM 5.3 Flash (docs/GLM.md), deepseek = "
                          "DeepSeek V4 Flash, lfm25 = LFM2.5-24B-A2B, flint = Flint 40B-A2.5B, qwen36 = "
                          "Qwen3.6-35B-A3B on strata-fourgbvram, clover = Clover-35B-A3B-Preview, ornith = "
                          "Ornith 1.5, gemma4 = Gemma 4 26B-A4B, tiel = Tiel Coder 35B-A3B, minicpmv = MiniCPM-V 4.7 "
                          "35B-A3B, ornith122 = Ornith 1.5 122B (docs/BACKENDS.md), hymt3 = Hy-MT3 30B-A3B, qwen36-strata = Qwen3.6-35B-A3B on the Strata project's "
                          "own engine (UD-Q4_K_XL and up, 32 GB of RAM or more; pictures with --vision, several "
-                         "requests at once with --parallel; docs/QWEN36.md)")
+                         "requests at once with --parallel; docs/QWEN36.md), qwen4 = Qwen4-35B-A3B on the q4_lite "
+                         "engine (4 GB: UD-Q3_K_XL; docs/QWEN4-4GB.md)")
     ap.add_argument("--model", choices=list(dict.fromkeys(
         [*MODELS, *(m for f in FAMILIES.values() for m in f.get("models", {})),
-         *(m for f in PREVIEW_FAMILIES.values() for m in f["models"])])))
+         *(m for f in PREVIEW_FAMILIES.values() for m in f["models"]),
+         *(m for f in QWEN4_FAMILIES.values() for m in f["models"])])))
     ap.add_argument("--context", type=int)
     ap.add_argument("--rope-scaling", choices=["none", "linear", "yarn"],
                     help="the RoPE extension for a context past the model's trained 262144: linear (position "
@@ -8292,8 +8772,12 @@ def main() -> int:
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     a._custom_gguf_shards = None                      # set by --custom-gguf; None means "not using your own file"
-    # a strata-fourgbvram family's own size (FAMILIES[f]["models"]) is checked by fourgbvram_setup, which names the family
-    if a.model and a.model not in MODELS and a.family not in PREVIEW_FAMILIES and             not any(a.model in d.get("models", {}) for d in FAMILIES.values()):
+    # a family's own size (FAMILIES[f]["models"], QWEN4_FAMILIES) is checked by its setup path, which names the family
+    if a.model and a.model not in MODELS and a.family not in PREVIEW_FAMILIES and a.family not in QWEN4_FAMILIES \
+            and not any(a.model in d.get("models", {}) for d in [*FAMILIES.values(), *QWEN4_FAMILIES.values()]):
+        qwen4_fams = [f for f, d in QWEN4_FAMILIES.items() if a.model in d["models"]]
+        if qwen4_fams:
+            ap.error(f"--model {a.model} is a Qwen4 size: add --family {qwen4_fams[0]}")
         ap.error(f"--model {a.model} is a size of " + ", ".join(f"--family {f}" for f, d in PREVIEW_FAMILIES.items()
                                                               if a.model in d["models"]))
     if a.source:
@@ -8412,21 +8896,22 @@ def main() -> int:
                      keep={"host": a.host, "api_key": a.api_key, "draft_vocab": a.draft_vocab,
                            "vram_reserve_mib": a.vram_reserve_mib, "open_browser": a.browser})
     if have and not (a.setup or a.model or a.family or a.check or a.no_start):
-        if not a.build:
-            update_installed_engine(a.prebuilt)
+        def start_installed(path):
+            cfg = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not a.build and not qwen4_config(cfg):
+                update_installed_engine(a.prebuilt)
+            return start(path, a.port, run_gpu, yes=a.yes, layer_split=a.layer_split,
+                         keep={"host": a.host, "api_key": a.api_key, "draft_vocab": a.draft_vocab,
+                               "vram_reserve_mib": a.vram_reserve_mib, "open_browser": a.browser})
         if len(have) == 1:
-            return start(have[0], a.port, run_gpu, yes=a.yes, layer_split=a.layer_split,
-                     keep={"host": a.host, "api_key": a.api_key, "draft_vocab": a.draft_vocab,
-                           "vram_reserve_mib": a.vram_reserve_mib, "open_browser": a.browser})
+            return start_installed(have[0])
         say()
         for i, c in enumerate(have, 1):
             say(f"  {i}) {json.loads(c.read_text(encoding='utf-8-sig')).get('model_name', c.stem)}")
         say(f"  {len(have) + 1}) install another model / change settings")
         pick = int(ask("Which one?", [str(i) for i in range(1, len(have) + 2)], "1", a.yes))
         if pick <= len(have):
-            return start(have[pick - 1], a.port, run_gpu, yes=a.yes, layer_split=a.layer_split,
-                     keep={"host": a.host, "api_key": a.api_key, "draft_vocab": a.draft_vocab,
-                           "vram_reserve_mib": a.vram_reserve_mib, "open_browser": a.browser})
+            return start_installed(have[pick - 1])
 
     # ---- 1. the PC
     step(1, "checking your PC")
@@ -8542,7 +9027,8 @@ def main() -> int:
     need = min(d["ram_gb"] for d in MODELS.values())
     low_ok = low_ram_fits("IQ1_M", ram, low_ram_vram(gpu)) and a.low_ram != "off"   # the smallest model, mapped
     # a family of strata-fourgbvram has its own estimate of the RAM it wants, by size and card (fourgbvram_setup)
-    own_ram = bool(a.family) and FAMILIES[a.family].get("engine") == "fourgbvram"
+    own_ram = bool(a.family) and (FAMILIES.get(a.family, {}).get("engine") == "fourgbvram"
+                                  or a.family in QWEN4_FAMILIES)
     if ram < need - 4 and not a.check and not low_ok and not own_ram:
         # every model keeps ALL its experts in RAM (23+ GB); VRAM only holds a copy of the most-used ones, so a
         # bigger GPU does not lower this.  The owner's rule: a stop by default, a risk the user can take (--model
@@ -8618,6 +9104,10 @@ def main() -> int:
             for m, d in fd.get("models", {}).items():
                 any_fits = any_fits or fourgbvram_fits(d, ram, gpu["vram_gb"], hip)
                 say(f"  {fd['title']} {m}: {fourgbvram_verdict(d, ram, gpu['vram_gb'], hip, bool(fd.get('windows')))}")
+        if not hip:
+            for m, d in QWEN4_FAMILIES["qwen4"]["models"].items():
+                any_fits = any_fits or qwen4_fits(d, ram, gpu["vram_gb"])
+                say(f"  {QWEN4_FAMILIES['qwen4']['title']} {m}: {qwen4_verdict(d, ram, gpu['vram_gb'])}")
         if not any_fits:
             # #977: no size meets setup's estimate, so the verdict says so too (and the exit code, for scripts). It only
             # reports: --model NAME --yes still installs one anyway.
@@ -8648,14 +9138,22 @@ def main() -> int:
             say(f"  {i}) {cyan}{d['title']:20s}{reset} {d['by']} - {d['about']}" + ("   [experimental]" if d.get("experimental") else "")
                 + family_menu_note(f, hip, gpu, avx2, avx512)
                 + (f"   (recommended for Strix Halo: {STRIX_HALO_MODEL})" if f == rec_fam and rec_fam != fams[0] else ""))
-        for j, f in enumerate(OWN_PATH_FAMILIES, len(fams) + 1):   # families with an engine path of their own
-            d = OWN_PATH_FAMILIES[f]
-            say(f"  {j}) {cyan}{d['title']:20s}{reset} {d['by']} - {d['about']}   [new]")
-        allf = fams + list(OWN_PATH_FAMILIES)
+        # families with an engine path of their own; Qwen4 is CUDA-only so far, so an AMD menu does not offer it
+        rest = list(OWN_PATH_FAMILIES) + (list(QWEN4_FAMILIES) if not hip else [])
+        for j, f in enumerate(rest, len(fams) + 1):
+            d = {**OWN_PATH_FAMILIES, **QWEN4_FAMILIES}[f]
+            note = ""
+            if f in QWEN4_FAMILIES:
+                note = (f"   [this PC: {qwen4_recommended_size(QWEN4_FAMILIES[f], ram, gpu['vram_gb'])}; "
+                        "4 GB: UD-Q3_K_XL]")
+            say(f"  {j}) {cyan}{d['title']:20s}{reset} {d['by']} - {d['about']}   [new]{note}")
+        allf = fams + rest
         family = allf[int(ask("Which model?", [str(i) for i in range(1, len(allf) + 1)],
                               str(allf.index(rec_fam) + 1), a.yes)) - 1]
     if family in OWN_PATH_FAMILIES:                    # Qwen3.6: its own engine path, its own steps 2-7
         return install_own_path(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted)
+    if family in QWEN4_FAMILIES:                       # Qwen4-35B-A3B: the q4_lite build and a native pack
+        return install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, port, adopted)
     fam = FAMILIES[family]
     if fam.get("ready") and hip:
         # not a risk the user could take: the HIP engine has no NVFP4 expert kernels at all, so it would not start

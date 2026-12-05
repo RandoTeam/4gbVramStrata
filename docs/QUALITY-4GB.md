@@ -78,6 +78,21 @@ Measured on the final `v0.1.67` local binary (`51d79d1461b66efa…`, commit `c29
 | **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** | `--draft-model` (MTP-Q8_0), `--kv k8v5` | **21 / 22** | Identical `21/22` pass/fail set as `fp16` (`needle_3facts` `2/2` exact; `tool_loop` `0/2`) | `bench/quality/results/gemma4-k8v5-v0167.json` |
 | **Inkling 2 Mini UD-Q3_K_XL** | `--attn-requant q5_k --loop-bf16 --tail-skip 4 --kv fp8` | **21 / 22** | `passed_any 22/22`: `tool_loop` `2/2` and `needle_3facts` `2/2`; `lang_russian` `1/2` FLAKY (attempt 2 answered in accurate Cyrillic separated inline by `;` instead of a numbered/bulleted list) | `bench/quality/results/inkling-v0167.json` |
 
+### Qwen4-35B-A3B UD-Q3_K_XL, 2026-12-05: 21 of 22
+
+Setup's 4 GB config (400 slots, per-layer cache, `STRATA_HC_Q8=1`, `STRATA_TOOL_GUIDANCE=1`),
+`bench/quality/run.py --model qwen4-tg --repeat 2`: **21 / 22**.
+
+| Prompt | Result |
+| --- | ---: |
+| 20 prompts — arithmetic, logic, JSON, code that runs, Russian, German, Spanish, the three facts across ~18K tokens | `2/2` |
+| `summary_moe` | **0/2** — the checker's 45-word limit; the answer is one grammatical sentence of about 57 words |
+| `tool_loop` | **1/2** after the other 19 prompts; the HC Q8 arm without guidance was `2/2`, a focused fresh-process guidance run was `12/12`, and `--adapt-swaps 0` was `8/12` |
+
+The `tool_loop` plan is a near-tie in the model: `STRATA_TOOL_GUIDANCE=1` raises the rate but does not make it
+deterministic across a long gate. `summary_moe` is a real instruction-following miss on this quant, not a grader bug.
+Evidence: `bench/results/archive/2026-12-05-qwen4-lend-keep16/`.
+
 ### Opt-in `--kv-policy hybrid`, 2026-11-30: Clover and Inkling 2 Mini
 
 Measured on the locally compiled binary (`e1f1a1572e2290b0…`, commit `3d8f54df2`) with `STRATA_KV_POLICY=hybrid`, `bench/quality/run.py --model local --repeat 2`:

@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B on 4 GB: implementation map
 
-Status: Phase 0/1 complete, Phase 2 tools + G1/G2 complete, and the first real Q4_K_XL
-generation done 2026-12-04. This page is the working contract for adding Qwen4 without
-changing the existing Qwen3.8 (`flash_next`) engine.
+Status: Phase 0/1 complete, Phase 2 tools + G1/G2 complete, the first real Q4_K_XL
+generation done 2026-12-04, and setup integration (`--family qwen4`, UD-Q3_K_XL on a 4 GB
+card) done 2026-12-05. This page is the working contract for adding Qwen4 without changing
+the existing Qwen3.8 (`flash_next`) engine.
 
 ## 1. Decision: a second shape build, not a second source tree
 
@@ -194,6 +195,63 @@ The step-down for `--prefill auto` already exists in `strata serve`
 (`kStepChunks` 6144…512); it is the CLI `strata generate` path that stops at
 1024. For engine probes use `--prefill 512`; for the server, the step-down should
 take 1024 → 512 by itself.
+
+## 2g. Setup (v0.1.68+)
+
+`setup.py` now offers Qwen4-35B-A3B as `--family qwen4` and in the model menu after the Qwen3.6 entry.
+The size recommendation uses both the RAM estimate and the VRAM floor: a 4 GB card is not offered
+Q4/Q6/Q8, an 8 GB card with 32 GB of RAM gets Q4, a 12 GB / 40 GB PC Q6, a 24 GB / 48 GB PC Q8.
+`--check` prints every size's verdict.
+
+What setup does:
+
+1. builds `engine-qwen4/strata` with `STRATA_GEOMETRY=q4_lite` (CMake, CUDA 13 or 12). The default
+   `strata` (`flash_next`) and `strata-fourgbvram` are not reconfigured; `tools/build_qwen4.sh` remains the
+   manual equivalent;
+2. downloads the pinned Unsloth shards (`unsloth/Qwen4-35B-A3B-GGUF` at `742bc191…`) and checks their size
+   and SHA-256;
+3. writes the 40-layer trunk view from shard 1 with `tools/qwen4_split_gguf.py`;
+4. packs it with `tools/iq_pack.py --compat-bf16` (the small non-native projections become BF16; the experts
+   stay native in the GGUF). For UD-Q3_K_XL it copies the measured routing trace
+   (`data/qwen4-expert-profile-trace.bin`); the larger sizes get `tools/make_profile.py --no-base --n-layer 40
+   --n-expert 256`;
+5. writes the tokenizer from shard 1 and the run config.
+
+The config is the measured 4 GB fast path: `--expert-cache 400 --expert-cache-per-layer --prefill 512
+--spec 2 --resident-budget-gib <RAM> --max-context <context> --kv-resident 4096 --ple-io direct`, with
+`STRATA_HC_Q8=1` (Q8_0 is above the UD-Q3_K_XL source's Q4_K, so the file's precision is not lowered),
+`STRATA_RESIDENT_HEADROOM_GIB=1.5`, `STRATA_IO_PREFETCH=1`, `STRATA_COLD_OVERLAP=4`,
+`STRATA_PF_HC_REGION=1`, `STRATA_EMB_REUSE_ACCOUNT=1`, and `STRATA_TOOL_GUIDANCE=1` (the opt-in server
+line that keeps a multi-step tool plan as separate calls). The cache, RAM budget and context scale with the
+card; the 4 GB row is the measured one.
+
+    ./setup.sh --family qwen4 --yes
+    # or: ./setup.sh, then choose Qwen4-35B-A3B
+
+| Size | Download | RAM estimate | VRAM before experts | On a 4 GB card |
+|---|---:|---:|---:|---|
+| UD-IQ2_XS | 24.5 GB | 16 GB | 3.4 GB | starts with a small cache |
+| UD-Q2_K_XL | 27.7 GB | 20 GB | 3.5 GB | starts with a small cache |
+| **UD-Q3_K_XL** | **30.9 GB** | **24 GB** | **3.8 GB** | **measured** (232 MiB free at 32K, 400 slots) |
+| UD-IQ4_XS | 32.0 GB | 24 GB | 4.1 GB | no (needs 4.1 GB before experts) |
+| UD-Q4_K_XL | 36.2 GB | 32 GB | 4.2 GB | no |
+| UD-Q6_K_XL | 52.2 GB | 40 GB | 4.6 GB | no |
+| UD-Q8_K_XL | 62.3 GB | 48 GB | 5.5 GB | no |
+
+Q3 is measured here; the other rows are setup's estimates and are labelled `estimated` in the menu. Disk:
+the two shards plus the trunk view (about shard 1's size) plus the pack, roughly **50 GB for Q3** and
+**110 GB for Q8**. The measured fast path and the 22-prompt gate (21/22) are in
+`bench/results/archive/2026-12-05-qwen4-lend-keep16/`; re-measure before publishing a release number.
+The `tool_loop` plan is a near-tie: `STRATA_TOOL_GUIDANCE=1` raises it (12/12 on a fresh process) but does
+not make it deterministic after a long gate (1/2; 8/12 with `--adapt-swaps 0`).
+
+Not yet in the default setup:
+
+- the MTP sidecar (`--mtp mtp/rt`) is not downloaded or packed; the config uses the measured `--spec 2`
+  path. `tools/mtp_qwen4_rt.py` remains the manual route;
+- images are not wired for Qwen4 in this fork (text only);
+- HIP is not built (the q4_lite engine is CUDA-only so far); Windows is EXPERIMENTAL: the CMake build and
+  the Python pack tools are cross-platform, but this model has not been measured there.
 
 ## 3. Build recipe (Phase 1)
 
