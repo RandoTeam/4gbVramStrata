@@ -1,6 +1,6 @@
 {
-  "qwen4-35b-a3b-q3": {
-    "display_name": "Qwen4-35B-A3B UD-Q3_K_XL (q4_lite)",
+  "qwen4-35b-a3b-ud-q3_k_xl": {
+    "display_name": "Qwen4-35B-A3B UD-Q3_K_XL",
     "backend": "qwen4exp",
     "params_total": "35B",
     "params_active": "3B",
