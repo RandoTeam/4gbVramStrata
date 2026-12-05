@@ -5522,9 +5522,6 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     const bool own = level == 2 && kq && vq && !strided && dim % 32 == 0 && width % 32 == 0 && score_floats >= 4 * qres &&
                      cells_f / n_head >= 64 * chunk_max;
     const bool f32 = own || (level >= 1 && kq && vq && !strided && work_rows_f >= 256 && score_floats >= 4 * qres);
-    const size_t cells = f32 ? cells_f : score_floats / 3 * 2;
-    float* weight32 = score + cells;
-    float* qg32 = score + 2 * cells;   // the grouped queries as floats, in the scratch past the scores and weights
 #else
     const bool own = false;
     const bool f32 = false;
