@@ -120,3 +120,13 @@ allow at most two concurrent workers. Protect test contracts (including `test_we
 and `test_mcp.py`). The main agent directly reviews every resulting diff and runs the required unit, host/GPU CTest
 parity, naming, and packaging checks before accepting it. Never weaken or skip tests. Report each verified checkpoint
 concisely: changed files, the exact check and outcome, and the next step.
+
+### Fast-Model Execution Discipline (OpenCode / DeepSeek 4.1 Flash)
+
+For `opencode-go/deepseek-v4.1-flash` and other fast OpenCode models, read the full surrounding function, its callers,
+and sibling Windows/Linux branches before editing; verify names and paths in the repository instead of guessing. Check
+error handling, edge cases, and both UIs when relevant—not only the happy path. After the final edit, report exact
+verification commands, exit codes, and pass/skip/fail counts; checks that could not run are unverified, not passed.
+Parallel workers must have disjoint file ownership. After staging or committing new files, run
+`.venv/bin/python tools/brand_names.py --check` and `.venv/bin/python tools/rename_fourgbvram.py --check` against the
+tracked tree; never weaken tests or skip a failing gate.

@@ -56,6 +56,29 @@ to every OpenCode or research/browser subagent; never allow parallel edits to th
 the relevant unit tests, all CTest parity suites, naming checks, and packaging checks directly before accepting work.
 Never weaken, delete, skip, or bypass a test, and never lower precision to pass a gate.
 
+## Fast-Model & OpenCode Anti-Laziness Rules (DeepSeek 4.1 Flash / Flash-class Agents)
+
+These rules explicitly apply to `opencode-go/deepseek-v4.1-flash` (DeepSeek 4.1 Flash) and other fast OpenCode models
+that may skim code, patch only the happy path, guess names, or claim success after partial checks:
+
+- **Read Full Context First:** Before editing, read the entire surrounding function, its callers, and sibling platform
+  branches (`_WIN32` and Linux). Never guess symbol names, DOM IDs, config flags, or file paths from memory.
+- **No Surface or Happy-Path-Only Edits:** Audit error handling, edge cases, UI synchronization across `serve/web/` and
+  `serve/web-classic/` when relevant, and Windows/Linux behavior before concluding a task.
+- **Mandatory Post-Edit Proof of Verification:** Do not report "done", "fixed", or "passes" unless the relevant build,
+  unit tests, CTest suites, and naming/packaging checks have been run after the final edit. Report exact commands and
+  observed pass/skip/fail counts, including `0 failures`; distinguish skipped checks from passing checks.
+- **Zero Test Weakening & Zero Skipped Gates:** Never delete, skip, weaken, or relax precision or thresholds to clear a
+  failing gate. If a check cannot run (for example, because the GPU is busy or hardware is missing), report it as
+  explicitly unverified or blocked.
+- **Mandatory Definition-of-Done Checklist:** Before reporting completion, confirm all five items:
+  1. The scoped diff was audited.
+  2. Applicable unit and CTest checks are green after the final edit.
+  3. `.venv/bin/python tools/brand_names.py --check` and `.venv/bin/python tools/rename_fourgbvram.py --check` are
+     clean on tracked files.
+  4. `.venv/bin/python tools/package_release.py --check --no-engine` is clean when packaging or documentation changes.
+  5. `.gitignore` was honored and no scratch artifacts remain in the repository.
+
 ## The machine, and the models this fork is about
 
 **This repository runs on both platforms from one tree** (Ubuntu 26.04, CUDA 13.3, driver 595 here; Windows 10/11 on

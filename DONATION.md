@@ -3,7 +3,7 @@
 > **This project is created, developed and measured by a single engineer**, on one laptop, with one 4 GB card.
 
 Every number in this repository was measured on a GeForce RTX 3050 Laptop with 4 GB of VRAM: an engine, an
-installer, a server, twelve models' worth of compatibility work, and every speed figure with its log. There is no
+installer, a server, fourteen models' worth of compatibility work, and every speed figure with its log. There is no
 cloud bill, no API key, and nothing here is a paid tier — the whole point is that the hardware you already own is
 enough.
 
