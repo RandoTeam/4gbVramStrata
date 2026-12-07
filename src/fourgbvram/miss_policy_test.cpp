@@ -26,13 +26,14 @@ int main() {
     rank_miss_candidates(s1, 3);
     assert(s1[0].expert == 6 && s1[1].expert == 7 && s1[2].expert == 5);
 
-    // 2. AdaptivePcieSplit: T <= 2 vs T >= 3 independence, clamp [0, 0.75], cap <= 4 and <= max_slots.
+    // 2. AdaptivePcieSplit: T <= 2 vs T >= 3 independence, clamp [0, 0.80], cap <= 16 and <= max_slots.
     AdaptivePcieSplit split;
     assert(split.target_slots(0, 1, 4) == 0);
     assert(split.target_slots(4, 1, 0) == 0);
     assert(split.target_slots(2, 1, 8) == 1);     // 0.25 * 2 -> 1
     assert(split.target_slots(6, 4, 8) == 3);     // 0.50 * 6 -> 3
-    assert(split.target_slots(12, 4, 8) == 4);    // capped at kMaxSlots=4
+    assert(split.target_slots(12, 4, 8) == 6);
+    assert(split.target_slots(12, 4, 4) == 4);
     assert(split.target_slots(12, 4, 2) == 2);    // capped at max_slots=2
 
     for (int i = 0; i < 40; ++i) split.observe(1, true);   // repeatedly stalled short -> share_short -> 0.0
@@ -40,10 +41,10 @@ int main() {
     assert(split.target_slots(8, 1, 4) == 0);
     assert(split.share_multi == 0.50f);   // T >= 3 untouched
 
-    for (int i = 0; i < 40; ++i) split.observe(4, false);   // never stalled multi -> share_multi clamped <= 0.75
-    assert(std::fabs(split.share_multi - 0.50f) < 0.01f);   // fixed point of 0.9*s + 0.05 is 0.50
+    for (int i = 0; i < 40; ++i) split.observe(4, false);   // never stalled multi -> share_multi clamps at kMaxShare
+    assert(std::fabs(split.share_multi - AdaptivePcieSplit::kMaxShare) < 0.01f);
     // Test manual high overshoot clamps at kMaxShare
-    split.share_multi = 0.75f;
+    split.share_multi = AdaptivePcieSplit::kMaxShare;
     split.observe(4, false);
     assert(split.share_multi <= AdaptivePcieSplit::kMaxShare);
 

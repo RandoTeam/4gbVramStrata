@@ -30,8 +30,8 @@ inline void rank_miss_candidates(MissCandidate* cands, int n) {
 /// and multi-token/MTP windows (`T >= 3`) using non-blocking GPU completion feedback.
 struct AdaptivePcieSplit {
     static constexpr float kMinShare = 0.0f;
-    static constexpr float kMaxShare = 0.75f;
-    static constexpr int kMaxSlots = 4;
+    static constexpr float kMaxShare = 0.80f;
+    static constexpr int kMaxSlots = 16;
 
     float share_short = 0.25f;
     float share_multi = 0.50f;
@@ -48,7 +48,7 @@ struct AdaptivePcieSplit {
     void observe(int n_tokens, bool gpu_stalled) {
         float& s = n_tokens <= 2 ? share_short : share_multi;
         if (gpu_stalled) s = std::clamp(s * 0.85f - 0.05f, kMinShare, kMaxShare);
-        else s = std::clamp(s * 0.90f + 0.05f, kMinShare, kMaxShare);
+        else s = std::clamp(s + 0.03f, kMinShare, kMaxShare);
     }
 };
 

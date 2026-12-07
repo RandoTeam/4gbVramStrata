@@ -31,8 +31,13 @@ namespace {
 constexpr int kRowsPerTask = 32;
 constexpr int kRowsStep = 4;   // a gate and up task's rows are a multiple of this, from it up to kRowsPerTask
 constexpr int kRowsPerDownTask = 16;
+constexpr int kMaxDownRows = 256;
 constexpr int kRowsOnCaller = 4;   // up to this many rows' activations are quantized by the caller's thread
 constexpr int kSpinsBeforeSleep = 20000;   // about a millisecond of pause instructions
+
+struct alignas(32) Chunk32 {
+    uint8_t b[32];
+};
 
 namespace Q = strata::quant;
 
@@ -153,6 +158,32 @@ bool q4_batched_on() {
         return !(v && v[0] == '0' && v[1] == '\0');
     }();
     return on;
+}
+
+bool q4_prepped_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("STRATA_Q4_PREPPED");
+        return !(v && v[0] == '0' && v[1] == '\0');
+    }();
+    return on;
+}
+
+int gu_rows_cap() {
+    static const int cap = [] {
+        const char* v = std::getenv("STRATA_CPU_GU_ROWS");
+        const int requested = v ? std::atoi(v) : 64;
+        const int clamped = std::clamp(requested, kRowsStep, 128);
+        return clamped - clamped % kRowsStep;
+    }();
+    return cap;
+}
+
+int down_rows_per() {
+    static const int per = [] {
+        const char* v = std::getenv("STRATA_CPU_DOWN_ROWS");
+        return std::clamp(v ? std::atoi(v) : 64, kRowsPerDownTask, kMaxDownRows);
+    }();
+    return per;
 }
 
 }  // namespace
@@ -485,7 +516,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     // three experts on the CPU, which at 32 rows a task were two rounds of 32 threads, the second one mostly idle.
     const int threads = std::max(workers.threads(), 1);
     int per = (n_run * n_ff) / (4 * threads);
-    per = std::clamp(per - per % kRowsStep, kRowsStep, kRowsPerTask);
+    per = std::clamp(per - per % kRowsStep, kRowsStep, gu_rows_cap());
     const int gu_tasks = (n_ff + per - 1) / per;
     // The task that finishes an expert's run quantizes its uses' rows for the down products: a round of the workers
     // less than doing it after all of them.
@@ -506,7 +537,34 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     std::atomic<int>* leftp = left_of.get();
     std::atomic<uint8_t>* readyp = ready_of.get();
     const int gu_total = n_run * gu_tasks;
-    const int d_tasks = (n_embd + kRowsPerDownTask - 1) / kRowsPerDownTask;
+    const int d_per = down_rows_per();
+    const int d_tasks = (n_embd + d_per - 1) / d_per;
+    static thread_local std::vector<Chunk32> gu_prep_buf, down_prep_buf;
+    size_t gp_stride = 0, dp_stride = 0;
+    uint8_t* gu_prep_ptr = nullptr;
+    uint8_t* down_prep_ptr = nullptr;
+    bool use_gu_prep = false;
+    bool try_down_prep = false;
+    if (q4_batched_on() && q4_prepped_on() && gu_type == (int) Q::Type::Q4_0 &&
+        u_type == (int) Q::Type::Q4_0 && (n_embd % 32) == 0) {
+        gp_stride = Q::q4_0_prep_row_bytes(n_embd);
+        gu_prep_buf.resize((size_t) rows * gp_stride / 32);
+        gu_prep_ptr = gu_prep_buf.empty() ? nullptr : gu_prep_buf[0].b;
+        use_gu_prep = true;
+        for (int t = 0; t < rows; ++t) {
+            if (!Q::q4_0_prep_row(tg.arith, actp + (size_t) t * a_bytes, n_embd,
+                                  gu_prep_ptr + (size_t) t * gp_stride)) {
+                use_gu_prep = false;
+                break;
+            }
+        }
+    }
+    if (q4_batched_on() && q4_prepped_on() && d_type == (int) Q::Type::Q4_0 && (n_ff % 32) == 0) {
+        dp_stride = Q::q4_0_prep_row_bytes(n_ff);
+        down_prep_buf.resize((size_t) n * dp_stride / 32);
+        down_prep_ptr = down_prep_buf.empty() ? nullptr : down_prep_buf[0].b;
+        try_down_prep = true;
+    }
     const int first = meanwhile ? 1 : 0;   // task 0, so it is taken at once
     workers.run(first + gu_total + d_tasks, [&](int t) {
         if (t < first) return (*meanwhile)();
@@ -528,12 +586,19 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
                 for (int i = i0; i < i1;) {
                     const int m = std::min(kUses, i1 - i);
                     const void* as[kUses];
-                    for (int k = 0; k < m; ++k) as[k] = actp + (size_t) experts[byp[i + k]].row * a_bytes;
+                    for (int k = 0; k < m; ++k) {
+                        const int j = byp[i + k];
+                        as[k] = use_gu_prep ? gu_prep_ptr + (size_t) experts[j].row * gp_stride
+                                            : actp + (size_t) experts[j].row * a_bytes;
+                    }
                     const bool ok = is_nvfp4_gu
                         ? Q::nvfp4_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
                                            r0, r1)
-                        : Q::q4_0_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(), ubuf.data(),
-                                          r0, r1);
+                        : use_gu_prep
+                              ? Q::q4_0_gu_rows_prepped(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(),
+                                                       ubuf.data(), r0, r1)
+                              : Q::q4_0_gu_rows(tg.arith, e.gate, gu_row, e.up, u_row, n_embd, as, m, gbuf.data(),
+                                               ubuf.data(), r0, r1);
                     if (!ok) {
                         handled_batched = false;
                         break;
@@ -578,18 +643,24 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
             }
             // the last of the run's tasks sees every other one's rows (release by each, acquire by the last)
             if (leftp[u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                bool down_ok = try_down_prep;
                 for (int i = i0; i < i1; ++i) {
                     const int j = byp[i];
                     hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
+                    if (try_down_prep) {
+                        const bool ok = Q::q4_0_prep_row(td.arith, hqp + (size_t) j * h_bytes, n_ff,
+                                                         down_prep_ptr + (size_t) j * dp_stride);
+                        down_ok = ok && down_ok;
+                    }
                 }
-                readyp[u].store(1, std::memory_order_release);
+                readyp[u].store(down_ok ? 2 : 1, std::memory_order_release);
             }
             return;
         }
 
         const int dt = t - gu_total;
         static thread_local std::vector<float> block, dtmp;   // L1-resident slice [use][r - r0]
-        const int r0 = dt * kRowsPerDownTask, r1 = std::min(n_embd, r0 + kRowsPerDownTask);
+        const int r0 = dt * d_per, r1 = std::min(n_embd, r0 + d_per);
         const int nr = r1 - r0;
         if (nr <= 0) return;
         block.resize((size_t) n * (size_t) nr);
@@ -597,11 +668,25 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         float* blk = block.data();
         for (int ou = 0; ou < n_run; ++ou) {
             const int u = orderp[ou];
-            while (!readyp[u].load(std::memory_order_acquire)) spin_pause();
+            uint8_t rstate;
+            while ((rstate = readyp[u].load(std::memory_order_acquire)) == 0) spin_pause();
             const int u0 = runp[u], u1 = runp[u + 1];
             const uint8_t* down_base = experts[byp[u0]].down;
             for (int i = u0; i < u1;) {
                 const int m = std::min(kUses, u1 - i);
+                if (q4_batched_on() && d_type == (int) Q::Type::Q4_0 && rstate == 2) {
+                    const void* hqs_p[kUses];
+                    float* outs_p[kUses];
+                    for (int k = 0; k < m; ++k) {
+                        const int j = byp[i + k];
+                        hqs_p[k] = down_prep_ptr + (size_t) j * dp_stride;
+                        outs_p[k] = blk + (size_t) j * (size_t) nr;
+                    }
+                    if (Q::q4_0_down_rows_prepped(td.arith, down_base, d_row, n_ff, hqs_p, m, outs_p, r0, r1)) {
+                        i += m;
+                        continue;
+                    }
+                }
                 const void* hqs[kUses];
                 for (int k = 0; k < m; ++k) hqs[k] = hqp + (size_t) byp[i + k] * h_bytes;
                 if ((d_type == (int) Q::Type::NVFP4 &&
@@ -638,7 +723,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         for (int row = 0; row < rows; ++row) {
             int j1 = j0;
             while (j1 < n && experts[j1].row == row) ++j1;
-            float acc[kRowsPerDownTask] = {};
+            float acc[kMaxDownRows] = {};
             for (int j = j0; j < j1; ++j) {
                 const float w = experts[j].weight;
                 const float* src = blk + (size_t) j * (size_t) nr;

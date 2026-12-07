@@ -148,6 +148,35 @@ bool q4_0_down_rows(Arith a, const uint8_t* down, size_t d_row, int n,
     return false;
 }
 
+bool q4_0_prep_row(Arith a, const void* act_q8_0, int n, void* out) noexcept {
+#ifdef STRATA_QUANT_X86_TIERS
+    if (a == Arith::Avx2 && isa_ok(Isa::Avx2)) return avx2_q4_0_prep_row(act_q8_0, n, out);
+#endif
+    (void) a, (void) act_q8_0, (void) n, (void) out;
+    return false;
+}
+
+bool q4_0_gu_rows_prepped(Arith a, const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                          const void* const* prepped, int nt, float* g_out, float* u_out, int r0, int r1) noexcept {
+#ifdef STRATA_QUANT_X86_TIERS
+    if (a == Arith::Avx2 && isa_ok(Isa::Avx2))
+        return avx2_q4_0_gu_rows_prepped(gate, g_row, up, u_row, n, prepped, nt, g_out, u_out, r0, r1);
+#endif
+    (void) a, (void) gate, (void) g_row, (void) up, (void) u_row, (void) n, (void) prepped, (void) nt,
+        (void) g_out, (void) u_out, (void) r0, (void) r1;
+    return false;
+}
+
+bool q4_0_down_rows_prepped(Arith a, const uint8_t* down, size_t d_row, int n,
+                            const void* const* prepped, int nt, float* const* out_ptrs, int r0, int r1) noexcept {
+#ifdef STRATA_QUANT_X86_TIERS
+    if (a == Arith::Avx2 && isa_ok(Isa::Avx2))
+        return avx2_q4_0_down_rows_prepped(down, d_row, n, prepped, nt, out_ptrs, r0, r1);
+#endif
+    (void) a, (void) down, (void) d_row, (void) n, (void) prepped, (void) nt, (void) out_ptrs, (void) r0, (void) r1;
+    return false;
+}
+
 const ActKernel* act_kernel(Type act, Arith a, Isa max_isa) noexcept {
     const ActKernel* v[kMaxK];
     const int n = collect_acts(act, a, v, kMaxK);

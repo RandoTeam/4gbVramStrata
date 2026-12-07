@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -38,6 +39,8 @@ struct CacheOptions {
     int64_t park_min = 1024;   ///< a conversation with fewer tokens before its last checkpoint is not parked
     std::function<bool(size_t)> admit;   ///< whether the host can spare this many bytes; unset: it can
     FILE* log = nullptr;       ///< where parking is reported; the server reads these lines
+    std::function<void(size_t parked, size_t bytes, size_t evictions, size_t refused, int64_t restored,
+                       double restored_ms)> on_conv;
 };
 
 template<class E>
@@ -559,6 +562,7 @@ private:
         const size_t bytes = (size_t) (end - from) * e_.row_bytes();
         const BlobPtr b = from < end && fit(bytes, keep) ? blob(bytes) : nullptr;
         if (from < end && !b) {
+            ++refused_;
             say("skipped", end, t0, slots_.size());
             return false;
         }
@@ -624,12 +628,14 @@ private:
 
     // `with` is the current slot when its conversation is the one just parked.
     void say(const char* what, int64_t tokens, Clock::time_point t0, size_t with, const char* note = "") const {
-        if (!o_.log) return;
         const Held h = held(with);
-        std::fprintf(o_.log,
-                     "strata-fourgbvram: conversation cache: %s %lld tokens%s in %.1f ms; parked=%zu bytes=%zu evictions=%zu\n",
-                     what, (long long) tokens, note,
-                     std::chrono::duration<double, std::milli>(Clock::now() - t0).count(), h.count, h.bytes, evictions_);
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        if (o_.log)
+            std::fprintf(o_.log,
+                         "strata-fourgbvram: conversation cache: %s %lld tokens%s in %.1f ms; parked=%zu bytes=%zu evictions=%zu\n",
+                         what, (long long) tokens, note, ms, h.count, h.bytes, evictions_);
+        if (o_.on_conv)
+            o_.on_conv(h.count, h.bytes, evictions_, refused_, std::strcmp(what, "restored") == 0 ? tokens : -1, ms);
     }
 
     E& e_;
@@ -639,6 +645,7 @@ private:
     size_t cur_ = 0;
     uint64_t clock_ = 0;
     size_t evictions_ = 0;
+    size_t refused_ = 0;
     std::vector<Checkpoint> due_;   // inside()'s checkpoints, until read() makes them the conversation's
     std::vector<int64_t> after_;    // where the conversation's checkpoints are once that read is done
     int64_t turn_ = -1;             // turn_at()'s place in the prompt being read; -1: none

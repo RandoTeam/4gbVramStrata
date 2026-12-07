@@ -2109,6 +2109,54 @@ bool avx2_q4_0_down_rows(const uint8_t* down, size_t d_row, int n,
     return true;
 }
 
+bool avx2_q4_0_prep_row(const void* act_q8_0, int n, void* out) noexcept {
+    using namespace avx2::q4_0_detail;
+    if (n <= 0 || n % QK8_0 != 0 || act_q8_0 == nullptr || out == nullptr) return false;
+    prep_one_row((const block_q8_0*) act_q8_0, n / QK8_0, out);
+    return true;
+}
+
+bool avx2_q4_0_gu_rows_prepped(const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                               const void* const* prepped, int nt, float* g_out, float* u_out, int r0, int r1) noexcept {
+    using namespace avx2::q4_0_detail;
+    if (n <= 0 || n > kMaxN || n % QK8_0 != 0 || nt <= 0 || r0 >= r1) return false;
+    for (int t0 = 0; t0 < nt; t0 += kMaxT) {
+        const int k = nt - t0 < kMaxT ? nt - t0 : kMaxT;
+        const size_t off = (size_t) t0 * (size_t) (r1 - r0);
+        switch (k) {
+        case 1: gu_rows_prepped_nt<1>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 2: gu_rows_prepped_nt<2>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 3: gu_rows_prepped_nt<3>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 4: gu_rows_prepped_nt<4>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 5: gu_rows_prepped_nt<5>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 6: gu_rows_prepped_nt<6>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 7: gu_rows_prepped_nt<7>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        case 8: gu_rows_prepped_nt<8>(gate, g_row, up, u_row, n, (const uint8_t* const*) (prepped + t0), g_out + off, u_out + off, r0, r1); break;
+        }
+    }
+    return true;
+}
+
+bool avx2_q4_0_down_rows_prepped(const uint8_t* down, size_t d_row, int n,
+                                 const void* const* prepped, int nt, float* const* out_ptrs, int r0, int r1) noexcept {
+    using namespace avx2::q4_0_detail;
+    if (n <= 0 || n > kMaxN || n % QK8_0 != 0 || nt <= 0 || r0 >= r1) return false;
+    for (int t0 = 0; t0 < nt; t0 += kMaxT) {
+        const int k = nt - t0 < kMaxT ? nt - t0 : kMaxT;
+        switch (k) {
+        case 1: down_rows_prepped_nt<1>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 2: down_rows_prepped_nt<2>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 3: down_rows_prepped_nt<3>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 4: down_rows_prepped_nt<4>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 5: down_rows_prepped_nt<5>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 6: down_rows_prepped_nt<6>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 7: down_rows_prepped_nt<7>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        case 8: down_rows_prepped_nt<8>(down, d_row, n, prepped + t0, out_ptrs + t0, r0, r1); break;
+        }
+    }
+    return true;
+}
+
 namespace {
 // A type with two kernels of one ISA lists the one dot_kernel() picks first; the other stays listed so quant_bench and quant_selftest compare
 // the two (Q2_0: the generic kernel, whose bits the AVX2 one gives; IQ1_S: ggml's port, the bits both give).

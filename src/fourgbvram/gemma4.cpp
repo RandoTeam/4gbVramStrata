@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -1011,6 +1012,23 @@ void Gemma4::layer_head(Layer& L, int il, int n) {
 
 // The router reads the residual, normed and scaled a value at a time (rin_).
 void Gemma4::router_scores(const Layer& L, int n) { lin(L.gate_inp, rin_, rl_, n); }
+
+void Gemma4::router_ahead_scores(int il_next, int n, float* dst) {
+    static const int mode = [] {
+        const char* v = std::getenv("STRATA_AHEAD_ROUTER");
+        if (!v || !v[0]) return 2;
+        return std::clamp(std::atoi(v), 0, 2);
+    }();
+    const Layer& Lnext = layers_[(size_t) il_next];
+    if (mode == 0) {
+        lin(Lnext.gate_inp, xn_, dst, n, xq_);
+    } else if (mode == 1) {
+        lin(Lnext.gate_inp, rin_, dst, n);
+    } else {
+        rms_norm(r_, fp(blocks_[(size_t) il_next].rscale), cur_, n_embd_, n, rms_eps_, st_);
+        lin(Lnext.gate_inp, cur_, dst, n);
+    }
+}
 
 // The dense MLP of the layer's normed residual, into `out`.
 void Gemma4::mlp(const Layer& L, int il, int n, float* out) {

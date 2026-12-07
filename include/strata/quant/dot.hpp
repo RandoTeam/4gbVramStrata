@@ -79,5 +79,14 @@ bool q4_0_gu_rows(Arith a, const uint8_t* gate, size_t g_row, const uint8_t* up,
                   const void* const* act, int nt, float* g_out, float* u_out, int r0, int r1) noexcept;
 bool q4_0_down_rows(Arith a, const uint8_t* down, size_t d_row, int n,
                     const void* const* act, int nt, float* out, int r0, int r1) noexcept;
+constexpr size_t q4_0_prep_row_bytes(int n) noexcept {
+    const size_t nb = n > 0 ? (size_t) (n / 32) : 0;
+    return nb * 64 + ((nb * sizeof(float) + 31) & ~size_t(31));
+}
+bool q4_0_prep_row(Arith a, const void* act_q8_0, int n, void* out) noexcept;
+bool q4_0_gu_rows_prepped(Arith a, const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                          const void* const* prepped, int nt, float* g_out, float* u_out, int r0, int r1) noexcept;
+bool q4_0_down_rows_prepped(Arith a, const uint8_t* down, size_t d_row, int n,
+                            const void* const* prepped, int nt, float* const* out_ptrs, int r0, int r1) noexcept;
 
 }  // namespace strata::quant

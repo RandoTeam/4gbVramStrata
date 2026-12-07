@@ -225,7 +225,7 @@ if(STRATA_BUILD_POLY AND STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA
   else()
     set(_strata_fourgbvram_driver CUDA::cuda_driver)
   endif()
-  target_link_libraries(strata-fourgbvram PRIVATE strata_fourgbvram_mmq strata_kernels strata_spec strata_quant
+  target_link_libraries(strata-fourgbvram PRIVATE strata_fourgbvram_mmq strata_kernels strata_spec strata_quant strata_grammar
                                            ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                            ${_strata_fourgbvram_driver}
                                            Threads::Threads)

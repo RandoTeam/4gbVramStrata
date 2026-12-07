@@ -208,10 +208,25 @@ struct alignas(32) TokBlk {
     __m256i qy;
     __m256i s32;
 };
+static_assert(sizeof(TokBlk) == 64);
 
 struct alignas(32) TokDy {
     float v[kMaxT];
 };
+
+inline void prep_one_row(const block_q8_0* y, int nb, void* out) {
+    TokBlk* tb = (TokBlk*) out;
+    float* dy = (float*) ((uint8_t*) out + (size_t) nb * sizeof(TokBlk));
+    const __m256i eights = _mm256_set1_epi8(8);
+    const __m256i ones = _mm256_set1_epi16(1);
+    for (int ib = 0; ib < nb; ++ib) {
+        const __m256i qy = _mm256_loadu_si256((const __m256i*) y[ib].qs);
+        const __m256i s32 = _mm256_madd_epi16(ones, _mm256_maddubs_epi16(eights, qy));
+        _mm256_storeu_si256(&tb[ib].qy, qy);
+        _mm256_storeu_si256(&tb[ib].s32, s32);
+        dy[ib] = h2f(y[ib].d);
+    }
+}
 
 inline TokBlk* tok_buf() {
     alignas(32) static thread_local TokBlk buf[kMaxT * (kMaxN / QK8_0)];
@@ -255,6 +270,7 @@ inline void rows_dot(const block_q4_0* const* w, int nb, const TokBlk* tb, const
         if constexpr (NT > 4) dyhi = _mm_loadu_ps(&dy[ib].v[4]);
 
         for (int k = 0; k < R; ++k) {
+            if (ib + 6 < nb) _mm_prefetch((const char*) &w[k][ib + 6], _MM_HINT_T0);
             const __m128i raw = _mm_loadu_si128((const __m128i*) w[k][ib].qs);
             const __m256i q4 = _mm256_and_si256(MM256_SET_M128I(_mm_srli_epi16(raw, 4), raw), lowMask);
             const __m128 dw = _mm_set1_ps(h2f(w[k][ib].d));
@@ -273,6 +289,41 @@ inline void rows_dot(const block_q4_0* const* w, int nb, const TokBlk* tb, const
                 case 2: df = _mm256_broadcastss_ps(_mm_shuffle_ps(dv, dv, 0xaa)); break;
                 default: df = _mm256_broadcastss_ps(_mm_shuffle_ps(dv, dv, 0xff)); break;
                 }
+                acc[k][t] = _mm256_fmadd_ps(df, _mm256_cvtepi32_ps(p32), acc[k][t]);
+            }
+        }
+    }
+    for (int k = 0; k < R; ++k)
+        for (int t = 0; t < NT; ++t) res[k][t] = hsum_float_8(acc[k][t]);
+}
+
+template <int R, int NT>
+inline void rows_dot_prepped(const block_q4_0* const* w, int nb, const uint8_t* const* prepped,
+                             float (*res)[kMaxT]) {
+    const __m256i lowMask = _mm256_set1_epi8(0x0f);
+    const __m256i ones = _mm256_set1_epi16(1);
+    const TokBlk* tb[NT];
+    const float* dy[NT];
+    for (int t = 0; t < NT; ++t) {
+        tb[t] = (const TokBlk*) prepped[t];
+        dy[t] = (const float*) (prepped[t] + (size_t) nb * sizeof(TokBlk));
+    }
+    __m256 acc[R][NT];
+    for (int k = 0; k < R; ++k)
+        for (int t = 0; t < NT; ++t) acc[k][t] = _mm256_setzero_ps();
+
+    for (int ib = 0; ib < nb; ++ib) {
+        for (int k = 0; k < R; ++k) {
+            if (ib + 6 < nb) _mm_prefetch((const char*) &w[k][ib + 6], _MM_HINT_T0);
+            const __m128i raw = _mm_loadu_si128((const __m128i*) w[k][ib].qs);
+            const __m256i q4 = _mm256_and_si256(MM256_SET_M128I(_mm_srli_epi16(raw, 4), raw), lowMask);
+            const float dw = h2f(w[k][ib].d);
+            for (int t = 0; t < NT; ++t) {
+                const __m256i qy = _mm256_loadu_si256(&tb[t][ib].qy);
+                const __m256i s32 = _mm256_loadu_si256(&tb[t][ib].s32);
+                const __m256i p16 = _mm256_maddubs_epi16(q4, qy);
+                const __m256i p32 = _mm256_sub_epi32(_mm256_madd_epi16(ones, p16), s32);
+                const __m256 df = _mm256_set1_ps(dw * dy[t][ib]);
                 acc[k][t] = _mm256_fmadd_ps(df, _mm256_cvtepi32_ps(p32), acc[k][t]);
             }
         }
@@ -310,6 +361,29 @@ void gu_rows_nt(const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_r
 }
 
 template <int NT>
+void gu_rows_prepped_nt(const uint8_t* gate, size_t g_row, const uint8_t* up, size_t u_row, int n,
+                        const uint8_t* const* pr, float* g_out, float* u_out, int r0, int r1) {
+    const int nb = n / QK8_0;
+    const size_t nr = (size_t) (r1 - r0);
+    float res[2][kMaxT];
+    for (int r = r0; r < r1; ++r) {
+        const block_q4_0* w[2] = {(const block_q4_0*) (gate + (size_t) r * g_row),
+                                  (const block_q4_0*) (up + (size_t) r * u_row)};
+        if constexpr (NT <= 2) {
+            rows_dot_prepped<2, NT>(w, nb, pr, res);
+        } else {
+            rows_dot_prepped<1, NT>(&w[0], nb, pr, &res[0]);
+            rows_dot_prepped<1, NT>(&w[1], nb, pr, &res[1]);
+        }
+        const size_t dr = (size_t) (r - r0);
+        for (int t = 0; t < NT; ++t) {
+            g_out[(size_t) t * nr + dr] = res[0][t];
+            u_out[(size_t) t * nr + dr] = res[1][t];
+        }
+    }
+}
+
+template <int NT>
 void down_rows_nt(const uint8_t* down, size_t d_row, int n, const void* const* act, float* out, int r0, int r1) {
     const block_q8_0* y[NT];
     for (int t = 0; t < NT; ++t) y[t] = (const block_q8_0*) act[t];
@@ -337,6 +411,34 @@ void down_rows_nt(const uint8_t* down, size_t d_row, int n, const void* const* a
         rows_dot<1, NT>(w, nb, tb, dy, res);
         const size_t dr = (size_t) (r - r0);
         for (int t = 0; t < NT; ++t) out[(size_t) t * nr + dr] = res[0][t];
+    }
+}
+
+template <int NT>
+void down_rows_prepped_nt(const uint8_t* down, size_t d_row, int n, const void* const* prepped,
+                          float* const* out_ptrs, int r0, int r1) {
+    const uint8_t* pr[NT];
+    for (int t = 0; t < NT; ++t) pr[t] = (const uint8_t*) prepped[t];
+    const int nb = n / QK8_0;
+    float res[2][kMaxT];
+    int r = r0;
+    if constexpr (NT <= 2) {
+        for (; r + 2 <= r1; r += 2) {
+            const block_q4_0* w[2] = {(const block_q4_0*) (down + (size_t) r * d_row),
+                                      (const block_q4_0*) (down + (size_t) (r + 1) * d_row)};
+            rows_dot_prepped<2, NT>(w, nb, pr, res);
+            const size_t dr = (size_t) (r - r0);
+            for (int t = 0; t < NT; ++t) {
+                out_ptrs[t][dr + 0] = res[0][t];
+                out_ptrs[t][dr + 1] = res[1][t];
+            }
+        }
+    }
+    for (; r < r1; ++r) {
+        const block_q4_0* w[1] = {(const block_q4_0*) (down + (size_t) r * d_row)};
+        rows_dot_prepped<1, NT>(w, nb, pr, res);
+        const size_t dr = (size_t) (r - r0);
+        for (int t = 0; t < NT; ++t) out_ptrs[t][dr] = res[0][t];
     }
 }
 

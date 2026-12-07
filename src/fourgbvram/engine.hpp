@@ -20,6 +20,7 @@
 #include "strata/fourgbvram/kernels.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -225,7 +226,11 @@ struct Stats {
     int64_t swapped_experts = 0;   ///< experts that took a cached one's slot (follow())
     int64_t tail_experts = 0;      ///< a token's experts left out by Options::tail_skip
     int64_t ahead_sent = 0, ahead_used = 0;   ///< experts uploaded ahead of their layer (vram_ahead()), and run so
-    double cpu_ms = 0, route_wait_ms = 0;
+    int64_t cache_hits = 0;        ///< resident VRAM L.slot[e] hits in decode/moe()
+    int64_t ahead_pred_sent = 0, ahead_pred_used = 0, ahead_pred_bytes = 0;
+    int64_t pcie_own_sent = 0, pcie_own_used = 0;
+    int64_t pcie_own_checks = 0, pcie_own_stalls = 0;
+    double cpu_ms = 0, route_wait_ms = 0, batch_route_wait_ms = 0;
 };
 
 /// The most likely token of n logits: the first of the largest.
@@ -418,9 +423,20 @@ public:
         size_t host_bytes = 0;
     };
     KvStats kv_placement() const;
+    struct CardFact {
+        std::string bus;
+        int expert_slots = 0;
+        double h2d_gbps = -1.0;
+        int64_t expert_bytes = 0;
+        int64_t kv_bytes = 0;
+    };
+    std::vector<CardFact> card_facts() const;
 
-    const Stats& stats() const;
-    /// Between requests, and once after the load: of the experts the card has, the pages of the half used most
+     const Stats& stats() const;
+     /// Sample up to 256 routed experts evenly across MoE layers for XMAP: total MoE experts,
+     /// each sample tier (0 VRAM, 2 RAM, 3 SSD), and routing delta since the previous call.
+     bool expert_map(int64_t& total, std::vector<uint8_t>& homes, std::vector<uint32_t>& routed);
+     /// Between requests, and once after the load: of the experts the card has, the pages of the half used most
     /// lately leave this process's working set (after the load only under Options::ram_experts_mib), and so do the
     /// CPU's experts' under Options::ram_experts_mib and cuBLAS's pages; the pinned memory only a long prompt needs
     /// is given back.
@@ -618,6 +634,7 @@ protected:
     /// The scores of a layer's router for n tokens, into rl_.  The engine's own: the router's matrix times the
     /// experts' input (xn_).
     virtual void router_scores(const Layer& L, int n);
+    virtual void router_ahead_scores(int il_next, int n, float* dst);
     /// router_scores() is lin(gate_inp) on xn_ with xq_: moe_router() may run it beside the next layer's
     virtual bool plain_router() const { return true; }
     /// The router (ffn_gate_inp) goes to VRAM as BF16 when its F32 values are all BF16 ones (upload()'s kExactBF16):
@@ -791,7 +808,7 @@ protected:
     void mirror_give(int il, int e);          ///< the expert is on the card: its slot is a spare again
     void mirror_keep(int il, int e, const uint8_t* vram);   ///< the expert leaves the card: its slot copied back
     GatherPiece* gather_slot();
-    void vram_ahead(int j, int n, size_t part);
+    void vram_ahead(int j, int n, size_t part, bool allow_after_own = false, int min_slots = 0);
     const uint8_t* ahead_of(int il, int e, unsigned& read);
     bool up_busy() const;   ///< up_ has uploads ahead still to copy (up_last_)
     void mind_memory();
@@ -844,7 +861,7 @@ protected:
     /// First row index in VMM-managed KV buffer `p` backed by host RAM, or INT64_MAX if all mapped rows are in VRAM.
     int64_t kv_host_from(const void* p) const;
     void shrink_cache(size_t bytes);
-    int grow_cache(size_t bytes, bool later = false);
+    int grow_cache(size_t bytes, bool later = false, int sync_burst = 0);
     /// The buffers only a prompt's calls use (alloc()): mapped apart, and the expert cache's between prompts.
     Mapped prompt_map_;
     size_t prompt_bytes_ = 0;
@@ -962,7 +979,7 @@ protected:
         void* arrived[kSlots] = {};   ///< marks each one's upload, on up_
         void* read = nullptr;  ///< marks the launches of the last call that read them, on st_
     };
-    static constexpr int kAheadGroups = 6, kAheadGuesses = 4;
+    static constexpr int kAheadGroups = 3, kAheadGuesses = 4;
     Ahead ahead_[kAheadGroups + 1];   ///< and last, the misses a call uploads for itself (moe())
     int ahead_turn_ = 0, ahead_slots_ = 0;
     void* up_last_ = nullptr;   ///< the `up` of the last uploads ahead put on up_
@@ -1329,6 +1346,16 @@ protected:
         uint8_t* slot;
     };
     std::vector<Refill> refill_;   ///< empty slots of the cache the follower is to fill (grow_cache(later))
+    struct Evicted {
+        int il, e;
+        uint64_t seq;
+    };
+    std::vector<Evicted> evicted_;
+    uint64_t evict_seq_ = 0;
+    size_t refill_head_ = 0;
+    int read_depth_ = 0;
+    int vram_low_hits_ = 0;
+    std::chrono::steady_clock::time_point vram_low_at_{};
     /// with Options::ram_experts_mib: the CPU's experts read through the mapping, whose pages stay in the working set
     /// (ram_keep(), at the load and after a long prompt); the others come from pool_
     std::vector<uint8_t> kept_;
@@ -1439,8 +1466,11 @@ protected:
     const int32_t* tok_ = nullptr;       ///< the tokens of the call under way, a row each as h_rl_ has them (route())
     std::vector<Image> images_;          ///< the sequence's pictures, by row
     uint64_t images_set_ = 0;            ///< counts images(): what was derived from an earlier list is stale
-    std::vector<int64_t> use_, prior_;   ///< routed count per (layer, expert): this run, and the profile's
+     std::vector<int64_t> use_, prior_;   ///< routed count per (layer, expert): this run, and the profile's
+    std::vector<int64_t> map_prev_use_;
     Stats stats_;
+    mutable double h2d_gbps_ = -1.0;
+    void probe_h2d_gbps() const;
     bool stream_stage_ = false;         ///< opt-in streaming CPU stores into the existing expert upload buffers
 };
 
