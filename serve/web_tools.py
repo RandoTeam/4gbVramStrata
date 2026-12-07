@@ -258,6 +258,170 @@ class _DuckDuckGoParser(HTMLParser):
                 target["snippet"].append(data)
 
 
+class _PlainTextParser(HTMLParser):
+    """Extract text from an HTML fragment without retaining markup."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+_WEATHER_QUERY = re.compile(
+    r"(?<!\w)(?:weather|forecast|temperature|temp|погод\w*|температур\w*|прогноз\w*|"
+    r"wetter|tiempo|météo|meteo)(?!\w)", re.I)
+_WEATHER_STOPWORDS = {
+    "weather", "forecast", "temperature", "temp", "погода", "погод", "погоде", "температура",
+    "температур", "прогноз", "wetter", "tiempo", "météo", "meteo",
+    "now", "today", "currently", "current", "right", "сейчас", "сегодня", "актуально", "актуальный",
+    "heute", "aktuell", "hoy", "ahora", "aujourd", "hui",
+}
+_QUERY_STOPWORDS = _WEATHER_STOPWORDS | {
+    "in", "at", "for", "of", "в", "во", "на", "по", "для", "из", "к", "с", "со",
+    "and", "or", "the", "what", "is", "how", "a", "an", "to", "will", "be", "it",
+    "und", "oder", "der", "die", "das", "den", "dem", "ein", "eine", "wie", "ist",
+    "en", "el", "la", "los", "las", "un", "una", "de", "del", "por", "para", "y", "que",
+    "à", "au", "aux", "le", "les", "des", "du", "un", "une", "et", "est", "quelle", "quel",
+    "какая", "какой", "какое", "какие", "ли", "это",
+}
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _plain_text(value: str) -> str:
+    parser = _PlainTextParser()
+    parser.feed(html.unescape(value or ""))
+    return re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+
+
+def _significant_query_tokens(query: str) -> list[str]:
+    tokens = []
+    for token in _WORD_RE.findall(query.lower()):
+        if len(token) < 3 or token in _QUERY_STOPWORDS:
+            continue
+        if any(token.startswith(stem) for stem in ("погод", "температур", "прогноз")):
+            continue
+        tokens.append(token)
+    return tokens
+
+
+def _matches_query(query: str, text: str) -> bool:
+    query_tokens = _significant_query_tokens(query)
+    if not query_tokens:
+        return not _WEATHER_QUERY.search(query)
+    text_tokens = _WORD_RE.findall(text.lower())
+    weather_topic = any(
+        token.startswith(("weather", "forecast", "temperature", "climat", "rain", "snow", "storm",
+                          "погод", "прогноз", "температур", "климат", "дожд", "снег", "шторм"))
+        for token in text_tokens)
+    for query_token in query_tokens:
+        if query_token in text_tokens:
+            return not (_WEATHER_QUERY.search(query) and len(query_tokens) == 1 and not weather_topic)
+        if re.search(r"[а-яё]", query_token):
+            stem = query_token[:4]
+            if len(stem) >= 4 and any(token.startswith(stem) for token in text_tokens):
+                return not (_WEATHER_QUERY.search(query) and len(query_tokens) == 1 and not weather_topic)
+    return False
+
+
+def _weather_location(query: str) -> str:
+    if not _WEATHER_QUERY.search(query):
+        return ""
+    words = _WORD_RE.findall(query)
+    location = [word for word in words if word.lower() not in _QUERY_STOPWORDS]
+    return " ".join(location).strip()
+
+
+def _geocoding_candidates(location: str) -> list[str]:
+    words = location.split()
+    if not words:
+        return []
+    last = words[-1]
+    candidates = [location]
+    for ending in ("ой", "ее", "е", "и", "у", "а"):
+        if last.lower().endswith(ending) and len(last) > len(ending) + 2:
+            stem = last[:-len(ending)]
+            candidates.append(" ".join(words[:-1] + [stem]))
+            if ending == "е":
+                candidates.append(" ".join(words[:-1] + [stem + "а"]))
+    return list(dict.fromkeys(candidate for candidate in candidates if candidate))
+
+
+def _geocoding_name_matches(candidate: str, place: dict) -> bool:
+    requested = "".join(_WORD_RE.findall(candidate.lower()))
+    returned = "".join(_WORD_RE.findall(str(place.get("name") or "").lower()))
+    return bool(requested and returned and returned == requested)
+
+
+def _weather_result(query: str, cancel: threading.Event | None) -> dict | None:
+    """Return a live Open-Meteo reading for a recognizable weather query."""
+    location = _weather_location(query)
+    if not location:
+        return None
+    is_ru = bool(re.search(r"[А-Яа-яЁё]", query))
+    language = "ru" if is_ru else "en"
+    headers = {"User-Agent": _APP_USER_AGENT, "Accept": "application/json"}
+    place = None
+    for candidate in _geocoding_candidates(location):
+        url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({
+            "name": candidate, "count": 1, "language": language})
+        response, _ = _request(url, headers=headers, cancel=cancel)
+        try:
+            data = json.loads(_read_response(response, cancel).decode("utf-8", "replace"))
+        finally:
+            response.close()
+        results = data.get("results") or []
+        if results:
+            matched = next((result for result in results if _geocoding_name_matches(candidate, result)), None)
+            if matched is not None:
+                place = matched
+                break
+    if not place:
+        return None
+
+    forecast_url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+        "latitude": place["latitude"], "longitude": place["longitude"],
+        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code",
+        "timezone": "auto",
+    })
+    response, _ = _request(forecast_url, headers=headers, cancel=cancel)
+    try:
+        data = json.loads(_read_response(response, cancel).decode("utf-8", "replace"))
+    finally:
+        response.close()
+    current = data["current"]
+    code = int(current.get("weather_code", -1))
+    conditions = {
+        0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+        45: "Fog", 48: "Fog",
+        51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+        61: "Rain", 63: "Rain", 65: "Rain", 66: "Freezing rain", 67: "Freezing rain",
+        71: "Snowfall", 73: "Snowfall", 75: "Snowfall", 77: "Snow grains",
+        80: "Rain showers", 81: "Rain showers", 82: "Rain showers",
+        85: "Snow showers", 86: "Snow showers", 95: "Thunderstorm",
+        96: "Thunderstorm with hail", 99: "Thunderstorm with hail",
+    }.get(code, "Unknown conditions")
+    city = str(place.get("name") or location).strip()
+    country = str(place.get("country") or "").strip()
+    local_time = str(current.get("time") or "").strip()
+
+    def number(value):
+        return f"{float(value):g}"
+
+    snippet = (
+        f"Temperature: {number(current['temperature_2m'])} °C "
+        f"(feels like {number(current['apparent_temperature'])} °C), "
+        f"Conditions: {conditions}, Wind: {number(current['wind_speed_10m'])} km/h, "
+        f"Humidity: {number(current['relative_humidity_2m'])}%"
+    )
+    return {
+        "title": f"Current Weather in {city}, {country} ({local_time})",
+        "url": "https://open-meteo.com/en/docs",
+        "snippet": snippet,
+    }
+
+
 def _unwrap_ddg_url(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     if parts.path.startswith("/l/"):
@@ -301,7 +465,7 @@ def current_provider_name() -> str:
 
 
 def _search_open_apis(query: str, max_results: int, cancel: threading.Event | None) -> list[dict]:
-    """Query clean public APIs (Wikipedia API + Google News RSS) when HTML engines block or challenge."""
+    """Query public APIs and RSS feeds when HTML engines block or challenge."""
     is_ru = bool(re.search(r"[А-Яа-яЁё]", query))
     lang, hl = ("ru", "ru") if is_ru else ("en", "en-US")
     headers = {"User-Agent": _APP_USER_AGENT, "Accept": "*/*"}
@@ -320,7 +484,9 @@ def _search_open_apis(query: str, max_results: int, cancel: threading.Event | No
             title = str(item.get("title") or "").strip()
             if not title:
                 continue
-            snippet = html.unescape(re.sub(r"<[^>]+>", "", str(item.get("snippet") or ""))).strip()
+            snippet = _plain_text(str(item.get("snippet") or ""))
+            if not _matches_query(query, f"{title} {snippet}"):
+                continue
             url = f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
             wiki_results.append({"title": f"{title} - Wikipedia ({lang})", "url": url, "snippet": snippet})
     except McpCancelled:
@@ -328,7 +494,8 @@ def _search_open_apis(query: str, max_results: int, cancel: threading.Event | No
     except Exception:
         pass
 
-    news_url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": query, "hl": hl})
+    news_url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
+        "q": query, "hl": hl, "gl": "RU" if is_ru else "US", "ceid": "RU:ru" if is_ru else "US:en"})
     try:
         response, _ = _request(news_url, headers=headers, cancel=cancel)
         try:
@@ -343,7 +510,8 @@ def _search_open_apis(query: str, max_results: int, cancel: threading.Event | No
                 continue
             pub = (item.findtext("pubDate") or "").strip()
             source = (item.findtext("source") or "").strip()
-            snippet = " · ".join(part for part in (source, pub) if part)
+            description = _plain_text(item.findtext("description") or "")
+            snippet = " · ".join(part for part in (description, source, pub) if part)
             news_results.append({"title": title, "url": link, "snippet": snippet})
             if len(news_results) >= max_results:
                 break
@@ -352,8 +520,31 @@ def _search_open_apis(query: str, max_results: int, cancel: threading.Event | No
     except Exception:
         pass
 
+    bing_url = "https://www.bing.com/search?" + urllib.parse.urlencode({
+        "q": query, "format": "rss", "setlang": "ru" if is_ru else "en",
+        "mkt": "ru-RU" if is_ru else "en-US", "cc": "RU" if is_ru else "US"})
+    bing_results = []
+    try:
+        response, _ = _request(bing_url, headers=headers, cancel=cancel)
+        try:
+            raw_xml = _read_response(response, cancel).decode("utf-8", "replace")
+        finally:
+            response.close()
+        root = ET.fromstring(raw_xml)
+        for item in root.findall(".//item")[:max_results]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            if not title or not link:
+                continue
+            description = _plain_text(item.findtext("description") or "")
+            bing_results.append({"title": title, "url": link, "snippet": description})
+    except McpCancelled:
+        raise
+    except Exception:
+        pass
+
     combined, seen = [], set()
-    for entry in wiki_results + news_results:
+    for entry in wiki_results + news_results + bing_results:
         if entry["url"] in seen:
             continue
         seen.add(entry["url"])
@@ -429,7 +620,7 @@ def _search_provider(query: str, max_results: int, cancel: threading.Event | Non
 
     open_results = _search_open_apis(query, max_results, cancel)
     if open_results:
-        return "open-web (wikipedia + news rss)", open_results, ddg_challenged
+        return "open-web (wikipedia + news rss + bing)", open_results, ddg_challenged
     if ddg_challenged:
         raise ValueError("search provider returned an anti-bot challenge")
     if last_error is not None:
@@ -446,12 +637,29 @@ def web_search(query: str, max_results: int = 5, cancel: threading.Event | None 
     except (TypeError, ValueError):
         max_results = 5
     _check_cancel(cancel)
-    provider, results, ddg_challenged = _search_provider(query, max_results, cancel)
+    weather = None
+    try:
+        weather = _weather_result(query, cancel)
+    except McpCancelled:
+        raise
+    except Exception:
+        pass
+    try:
+        provider, results, ddg_challenged = _search_provider(query, max_results, cancel)
+    except ValueError as error:
+        if weather is None or str(error) != "search provider returned an anti-bot challenge":
+            raise
+        provider, results, ddg_challenged = "open-web (open-meteo)", [], True
+    if weather is not None:
+        results = [weather] + [result for result in results if result.get("url") != weather["url"]]
+        results = results[:max_results]
+        if len(results) == 1 and provider == "duckduckgo":
+            provider = "open-web (open-meteo)"
     if not results:
         return f'No web results found for "{query}".', {"provider": provider, "results": 0}
     lines = [f'Search results for "{query}" (provider: {provider}):']
     if ddg_challenged:
-        lines.append("(DuckDuckGo requested human verification; showing open Wikipedia + News RSS results. "
+        lines.append("(DuckDuckGo requested human verification; showing public fallback results. "
                      "You can call web_fetch on a specific URL or set BRAVE_API_KEY / TAVILY_API_KEY / STRATA_SEARXNG_URL.)")
     lines.append("")
     for i, result in enumerate(results, 1):

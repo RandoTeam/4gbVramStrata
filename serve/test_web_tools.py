@@ -150,7 +150,9 @@ class Search(unittest.TestCase):
             if "news.google.com/rss/search" in url:
                 rss = (b"<rss><channel><item><title>Python 3.13 released</title>"
                        b"<link>https://www.python.org/downloads/</link>"
-                       b"<source>Python.org</source></item></channel></rss>")
+                       b"<description>New &lt;b&gt;Python&lt;/b&gt; release</description>"
+                       b"<source>Python.org</source><pubDate>Tue, 08 Dec 2026 10:00:00 GMT</pubDate>"
+                       b"</item></channel></rss>")
                 return Response(rss), url
             raise AssertionError(f"unexpected url: {url}")
 
@@ -161,7 +163,108 @@ class Search(unittest.TestCase):
         self.assertIn("DuckDuckGo requested human verification", text)
         self.assertIn("https://ru.wikipedia.org/wiki/Python_3.13", text)
         self.assertIn("https://www.python.org/downloads/", text)
+        self.assertIn("New Python release · Python.org · Tue, 08 Dec 2026", text)
         self.assertTrue(any("hl=ru" in u for u in seen_urls))
+        self.assertTrue(any("gl=RU" in u and "ceid=RU%3Aru" in u for u in seen_urls))
+
+    def test_weather_queries_return_open_meteo_readings_without_network(self):
+        requested = []
+
+        def request(url, data=None, headers=None, cancel=None):
+            requested.append(url)
+            parsed = web_tools.urllib.parse.urlsplit(url)
+            params = web_tools.urllib.parse.parse_qs(parsed.query)
+            if "geocoding-api.open-meteo.com" in parsed.netloc:
+                name = params["name"][0]
+                if name in ("Праге", "Праг"):
+                    return Response(b'{"results": []}'), url
+                city = "Прага" if name == "Прага" else "Prague"
+                return Response(json.dumps({"results": [{
+                    "name": city, "country": "Czechia", "latitude": 50.08, "longitude": 14.43,
+                }]}).encode()), url
+            if "api.open-meteo.com" in parsed.netloc:
+                reading = {
+                    "current": {
+                        "time": "2026-12-08T14:00", "temperature_2m": 4.5,
+                        "apparent_temperature": 1.2, "relative_humidity_2m": 78,
+                        "wind_speed_10m": 12.3, "weather_code": 3,
+                    },
+                }
+                return Response(json.dumps(reading).encode()), url
+            raise AssertionError(f"unexpected URL: {url}")
+
+        with patch.dict("os.environ", {}, clear=True), \
+                patch.object(web_tools, "_request", side_effect=request), \
+                patch.object(web_tools, "_search_provider", return_value=("duckduckgo", [], False)):
+            ru_text, ru_stats = web_tools.web_search("погода в Праге сейчас", 3)
+            en_text, en_stats = web_tools.web_search("Prague weather today", 3)
+
+        self.assertIn("Current Weather in Прага, Czechia (2026-12-08T14:00)", ru_text)
+        self.assertIn("Temperature: 4.5 °C (feels like 1.2 °C)", ru_text)
+        self.assertIn("Conditions: Overcast, Wind: 12.3 km/h, Humidity: 78%", ru_text)
+        self.assertIn("Current Weather in Prague, Czechia (2026-12-08T14:00)", en_text)
+        self.assertEqual(ru_stats["results"], 1)
+        self.assertEqual(en_stats["results"], 1)
+        geo_params = [web_tools.urllib.parse.parse_qs(web_tools.urllib.parse.urlsplit(url).query)
+                      for url in requested if "geocoding-api.open-meteo.com" in url]
+        self.assertIn("Праге", [params["name"][0] for params in geo_params])
+        self.assertTrue(any(params["name"] == ["Прага"] and params["language"] == ["ru"]
+                            for params in geo_params))
+        self.assertTrue(any(params["name"] == ["Prague"] and params["language"] == ["en"]
+                            for params in geo_params))
+
+    def test_wikipedia_fallback_filters_irrelevant_results_but_keeps_matches(self):
+        def request(url, data=None, headers=None, cancel=None):
+            if "wikipedia.org/w/api.php" in url:
+                payload = {"query": {"search": [
+                    {"title": "Ну, погоди!", "snippet": "Soviet animated series"},
+                    {"title": "Bombing of Prague", "snippet": "An unrelated history article"},
+                    {"title": "Погода в Праге", "snippet": "Weather forecast for Prague"},
+                    {"title": "Python 3.14", "snippet": "A Python release"},
+                ]}}
+                return Response(json.dumps(payload).encode()), url
+            if "news.google.com" in url or "bing.com/search" in url:
+                return Response(b"<rss><channel /></rss>"), url
+            raise AssertionError(f"unexpected URL: {url}")
+
+        with patch.object(web_tools, "_request", side_effect=request):
+            prague = web_tools._search_open_apis("погода в Праге сейчас", 8, None)
+            python = web_tools._search_open_apis("Python 3.14", 8, None)
+
+        self.assertEqual(len(prague), 1)
+        self.assertIn("Погода в Праге", prague[0]["title"])
+        self.assertNotIn("Ну, погоди!", " ".join(result["title"] for result in prague))
+        self.assertNotIn("Bombing of Prague", " ".join(result["title"] for result in prague))
+        self.assertTrue(any("Python_3.14" in result["url"] for result in python))
+
+    def test_bing_rss_is_used_when_ddg_wikipedia_and_news_fail(self):
+        bing_url = None
+
+        def request(url, data=None, headers=None, cancel=None):
+            nonlocal bing_url
+            if "duckduckgo.com" in url or "wikipedia.org" in url or "news.google.com" in url:
+                raise OSError("provider unavailable")
+            if "bing.com/search" in url:
+                bing_url = url
+                rss = (b"<rss><channel><item><title>Climate policy report</title>"
+                       b"<link>https://example.org/report</link>"
+                       b"<description>New &lt;b&gt;climate&lt;/b&gt; findings</description>"
+                       b"</item></channel></rss>")
+                return Response(rss), url
+            raise AssertionError(f"unexpected URL: {url}")
+
+        with patch.dict("os.environ", {}, clear=True), patch.object(web_tools, "_request", side_effect=request):
+            text, stats = web_tools.web_search("climate policy", max_results=3)
+
+        self.assertEqual(stats["results"], 1)
+        self.assertIn("Climate policy report", text)
+        self.assertIn("New climate findings", text)
+        self.assertNotIn("<b>", text)
+        params = web_tools.urllib.parse.parse_qs(web_tools.urllib.parse.urlsplit(bing_url).query)
+        self.assertEqual(params["format"], ["rss"])
+        self.assertEqual(params["setlang"], ["en"])
+        self.assertEqual(params["mkt"], ["en-US"])
+        self.assertEqual(params["cc"], ["US"])
 
     def test_empty_query_and_cancellation(self):
         with self.assertRaisesRegex(ValueError, "query must not be empty"):
