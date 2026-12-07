@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 40" width="176" height="40" role="img" aria-label="Support via Kaspi (KZT)">
+  <rect x="0.75" y="0.75" width="174.5" height="38.5" rx="9" fill="#151A1F" stroke="#2D3741" stroke-width="1.2"/>
+  <!-- Kaspi Crimson Badge -->
+  <g transform="translate(11, 8)">
+    <rect width="24" height="24" rx="6" fill="#F14635"/>
+    <path d="M7.5 6.8V17.2H10.1V13.1L14.3 17.2H17.4L12.6 12L17.1 6.8H14.1L10.1 11.1V6.8H7.5Z" fill="#FFFFFF"/>
+  </g>
+  <text x="44" y="17.5" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#9BA6B2">Transfer to</text>
+  <text x="44" y="30.5" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#F3F5F7">Kaspi (KZT)</text>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 186 40" width="186" height="40" role="img" aria-label="Support via T-Bank (RUB)">
+  <rect x="0.75" y="0.75" width="184.5" height="38.5" rx="9" fill="#151A1F" stroke="#2D3741" stroke-width="1.2"/>
+  <!-- T-Bank Yellow Shield Badge -->
+  <g transform="translate(11, 8)">
+    <rect width="24" height="24" rx="6" fill="#FFDD2D"/>
+    <path d="M6.5 7.2H17.5V10.1H13.5V17.4H10.5V10.1H6.5V7.2Z" fill="#11161C"/>
+  </g>
+  <text x="44" y="17.5" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#9BA6B2">Support via</text>
+  <text x="44" y="30.5" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#F3F5F7">T-Bank (RUB)</text>
+</svg>

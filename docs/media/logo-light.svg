@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 108" width="560" height="108" role="img" aria-label="4gbVramStrata — Run large MoE LLMs on 4 GB VRAM">
+  <defs>
+    <linearGradient id="ember-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFC566"/>
+      <stop offset="0.55" stop-color="#F2662B"/>
+      <stop offset="1" stop-color="#C9461C"/>
+    </linearGradient>
+    <linearGradient id="accent-line-light" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E55820" stop-opacity="0.85"/>
+      <stop offset="0.6" stop-color="#E55820" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#E55820" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Hexagonal Basalt mark -->
+  <g transform="translate(14, 12) scale(1.3125)">
+    <rect width="64" height="64" rx="14" fill="#0E1114"/>
+    <polygon points="47.59,23.90 54.60,27.95 54.60,36.05 47.59,40.10 40.57,36.05 40.57,27.95" fill="#2C353E"/>
+    <polygon points="39.79,37.40 46.81,41.45 46.81,49.55 39.79,53.60 32.78,49.55 32.78,41.45" fill="#222A31"/>
+    <polygon points="24.21,37.40 31.22,41.45 31.22,49.55 24.21,53.60 17.19,49.55 17.19,41.45" fill="#2C353E"/>
+    <polygon points="16.41,23.90 23.43,27.95 23.43,36.05 16.41,40.10 9.40,36.05 9.40,27.95" fill="#222A31"/>
+    <polygon points="24.21,10.40 31.22,14.45 31.22,22.55 24.21,26.60 17.19,22.55 17.19,14.45" fill="#3A4550"/>
+    <polygon points="39.79,10.40 46.81,14.45 46.81,22.55 39.79,26.60 32.78,22.55 32.78,14.45" fill="#2C353E"/>
+    <polygon points="32.00,23.90 39.01,27.95 39.01,36.05 32.00,40.10 24.99,36.05 24.99,27.95" fill="url(#ember-light)"/>
+  </g>
+
+  <!-- Title & subtitle -->
+  <text x="118" y="48" font-family="'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="38" font-weight="700" letter-spacing="-0.8" fill="#11161C">4gbVram<tspan fill="#D9501B">Strata</tspan></text>
+  <rect x="118" y="59" width="280" height="1.5" rx="0.75" fill="url(#accent-line-light)"/>
+  <text x="118" y="81" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" font-size="13" font-weight="500" letter-spacing="0.4" fill="#4B5563">4 GB VRAM  ·  LOCAL MoE ENGINE  ·  WINDOWS &amp; LINUX</text>
+
+  <!-- Minimal tier chip -->
+  <g transform="translate(460, 22)">
+    <rect width="86" height="26" rx="13" fill="#F3F5F7" stroke="#D1D5DB" stroke-width="1"/>
+    <circle cx="14" cy="13" r="3.5" fill="#E55820"/>
+    <text x="24" y="17" font-family="'Geist Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#11161C">v0.1.68</text>
+  </g>
+</svg>
