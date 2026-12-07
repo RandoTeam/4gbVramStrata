@@ -5884,6 +5884,12 @@ bool Verifier::copy_logits(int t, float* host) const {
 #endif
     if (next_ != nullptr) return next_->copy_logits(t, host);   // a layer split: the head is on the last stage
     if (head_logits_ == nullptr || host == nullptr || t < 0 || n_vocab_ <= 0) return false;
+    // the greedy bitplane head wrote only m_out_: materialize head_logits_ from head_mixed_ first, as window_logprobs does
+    if (head_bitplane_used_) {
+        const OnDevice on_device(device_);
+        const_cast<Verifier*>(this)->ensure_head_logits(last_t_);
+        (void) cudaStreamSynchronize(cs_);
+    }
     ensure_full_logits(last_t_, true);
     return cudaMemcpy(host, head_logits_ + (size_t) t * (size_t) n_vocab_, (size_t) n_vocab_ * sizeof(float),
                       cudaMemcpyDeviceToHost) == cudaSuccess;

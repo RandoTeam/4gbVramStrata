@@ -430,6 +430,18 @@ macro(strata_cpu_native_experts)
       set_tests_properties(kq512_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     endif()
   endif()
+  # The AVX-2 multi-token expert rows (kq_avx2.cpp: Q2_K..Q6_K gate/up, Q5_0 / Q5_1 / Q8_0) against the build's
+  # one-token dot, bit for bit, at 72 rows and 1..13 tokens on all eight types; --bench: one expert's gate/up and down
+  # rows, 5 threads streaming blobs from DRAM (SKIP, rc 77, on a CPU without AVX2).  Needs no ggml: the quant layer's
+  # dot is the reference.
+  if(STRATA_OWN_CPU_QUANT)
+    add_executable(kq256_parity src/kernels/cpu/kq256_parity.cpp)
+    target_link_libraries(kq256_parity PRIVATE strata_kernels_cpu)
+    if(STRATA_BUILD_TESTS)
+      add_test(NAME kq256_parity COMMAND kq256_parity)
+      set_tests_properties(kq256_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    endif()
+  endif()
   if(TARGET ggml-cpu)   # (the programs below compare against ggml-cpu or read its headers: only in a build that has ggml, CMakeLists.txt)
   # the AVX-2 expert kernels' variants (iq_avx2.cpp, q2_avx2.cpp) bit for bit against each other at 1..8 tokens and
   # against ggml-cpu's dot, on random blocks; --bench: ms per expert on one thread, the weights streamed from DRAM

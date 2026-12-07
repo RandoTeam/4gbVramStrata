@@ -1133,14 +1133,16 @@ int FileExpertSource::spans(int64_t layer, int64_t expert, Span* out) const {
             const uint64_t per = role_bytes_[i];
             const uint8_t* p = role_ptr_[i] + (size_t) ((uint64_t) expert * per);
             const size_t f = (size_t) role_file_[i];
-            out[r] = {p, per, f < io_fds_.size() ? io_fds_[f] : -1, (uint64_t) (p - maps_[f].base), at};
+            out[r] = {p, per, f < io_fds_.size() ? io_fds_[f] : -1, (uint64_t) (p - maps_[f].base), at,
+                      f < direct_pf_.size() ? direct_pf_[f] : -1};
             at += per;
         }
         return 3;
     }
     const uint8_t* b = mapped_blob(layer, expert);
     if (b == nullptr) return 0;
-    out[0] = {b, layer_blob_bytes_[(size_t) layer], io_fds_.empty() ? -1 : io_fds_[0], (uint64_t) (b - base_), 0};
+    out[0] = {b, layer_blob_bytes_[(size_t) layer], io_fds_.empty() ? -1 : io_fds_[0], (uint64_t) (b - base_), 0,
+              direct_pf_.empty() ? -1 : direct_pf_[0]};
     return 1;
 }
 
@@ -1226,7 +1228,7 @@ void FileExpertSource::io_window_tick() {
 // the queue's fill against the window budget (a busy drive takes only the surer guesses); the window's speculative bytes
 // stay within the budget; each job carries the layer clock by which it must have started (else the worker drops it).
 void FileExpertSource::warm_scored(int64_t layer, const int64_t* experts, const float* conf, int64_t n, int ahead) {
-    if (!io_sched_ || !io_pf_ || !direct_.empty() || !io_ahead_ || !gate_open()) { warm(layer, experts, n); return; }
+    if (!io_sched_ || !io_pf_ || !direct_.empty() || !io_ahead_ || (!gate_open() && !direct_pf_ring_on())) { warm(layer, experts, n); return; }
     if (n <= 0 || layer < 0 || layer >= n_layers_) return;
     const uint64_t bytes = layer_blob_bytes_[(size_t) layer];
     const uint64_t deadline = io_epoch_.load(std::memory_order_relaxed) + (uint64_t) std::max(1, ahead);
@@ -1261,6 +1263,15 @@ void FileExpertSource::warm_scored(int64_t layer, const int64_t* experts, const 
 void FileExpertSource::set_io_prefetch(bool on, int threads) {
     io_stop();
     gate_on_ = false;   // the decode gate comes and goes with io prefetch
+    gate_open_.store(true, std::memory_order_relaxed);
+    // 3B: read fresh every call (no function-local statics: a test or a reconfiguration changes them)
+    closed_gate_io_ = 1;
+    direct_pf_ring_ = true;
+    direct_pf_cap_ = 32;
+    if (const char* v = std::getenv("STRATA_CLOSED_GATE_IO")) closed_gate_io_ = std::clamp(std::atoi(v), 0, 2);
+    if (const char* v = std::getenv("STRATA_DIRECT_PF_RING")) direct_pf_ring_ = std::atoi(v) != 0;
+    if (const char* v = std::getenv("STRATA_DIRECT_PF_SLOTS"))
+        direct_pf_cap_ = std::clamp((int64_t) std::atoi(v), (int64_t) 1, (int64_t) 512);
 #if defined(__linux__)
     if (!on) return;
     if (base_ == nullptr || paths_.empty() || !direct_.empty()) return;   // unbuffered readers batch their own reads
@@ -1275,6 +1286,54 @@ void FileExpertSource::set_io_prefetch(bool on, int threads) {
         fds.push_back(fd);
     }
     io_fds_ = std::move(fds);
+    // 3B: the closed gate's read-ahead keeps its bytes out of the page cache: it reads through O_DIRECT handles of its
+    // own, validated against the mapping once here, so that any file system (or policy) that refuses them falls back
+    // to the buffered path instead of returning wrong bytes.
+    if (closed_gate_io_ == 2 || direct_pf_ring_) {
+        bool opened = true;
+        for (const std::string& path : paths_) {
+            const int fd = ::open(path.c_str(), O_RDONLY | O_DIRECT | O_CLOEXEC);
+            if (fd < 0) { opened = false; break; }
+            direct_pf_.push_back(fd);
+        }
+        const char* why = opened ? nullptr : "open failed";
+        if (opened && direct_pf_.size() == paths_.size()) {
+            size_t vi = direct_pf_.size();
+            const uint8_t* view_ptr = nullptr;
+            for (size_t i = 0; i < direct_pf_.size(); ++i) {
+                const uint8_t* b = nullptr;
+                uint64_t n = 0;
+                if (maps_.empty()) { if (i == 0) { b = base_; n = mapped_bytes_; } }
+                else if (i < maps_.size()) { b = maps_[i].base; n = maps_[i].bytes; }
+                if (b != nullptr && n >= 4096) { vi = i; view_ptr = b; break; }
+            }
+            if (vi == direct_pf_.size()) why = "no mapped range";
+            else {
+                void* raw = nullptr;
+                if (posix_memalign(&raw, 4096, 4096) != 0 || raw == nullptr) why = "bounce buffer";
+                else {
+                    uint8_t* buf = (uint8_t*) raw;
+                    size_t got = 0;
+                    while (got < 4096) {   // EINTR and partial reads both resume: a short read is not a refusal
+                        const ssize_t r = ::pread(direct_pf_[vi], buf + got, (size_t) (4096 - got), (off_t) got);
+                        if (r < 0) {
+                            if (errno == EINTR) continue;
+                            break;
+                        }
+                        if (r == 0) break;
+                        got += (size_t) r;
+                    }
+                    if (got != 4096) why = "pread failed or EINVAL";
+                    else if (std::memcmp(buf, view_ptr, 4096) != 0) why = "content mismatch";
+                    std::free(buf);
+                }
+            }
+        }
+        if (why != nullptr) {
+            close_direct_pf();
+            std::fprintf(stderr, "strata io: O_DIRECT secondary handles unavailable (%s); staying buffered\n", why);
+        }
+    }
     {
         std::lock_guard<std::mutex> lk(stage_mu_);
         for (uint64_t b : layer_blob_bytes_) stage_blob_ = std::max(stage_blob_, b);
@@ -1324,12 +1383,100 @@ void FileExpertSource::io_stop() {
     for (std::thread& t : io_workers_)
         if (t.joinable()) t.join();
     io_workers_.clear();
+    {   // no worker is left to own a stage buffer: the read-ahead bookkeeping goes with them (sizes stay with stage_buf_)
+        std::lock_guard<std::mutex> lk(stage_mu_);
+        stage_of_.clear();
+        std::fill(stage_key_.begin(), stage_key_.end(), (int64_t) -1);
+        std::fill(stage_pf_.begin(), stage_pf_.end(), (char) 0);
+        stage_ahead_live_ = 0;
+    }
 #if defined(__linux__)
     for (int f : io_fds_) ::close(f);
 #endif
     io_fds_.clear();
+    close_direct_pf();
     io_pf_ = false;
     io_quit_ = false;
+}
+
+void FileExpertSource::close_direct_pf() {
+#if defined(__linux__)
+    for (int fd : direct_pf_)
+        if (fd >= 0) ::close(fd);
+#endif
+    direct_pf_.clear();
+}
+
+// 3B: read every span through its O_DIRECT secondary handle into one page-rounded bounce buffer per thread, then copy
+// the wanted bytes into `dst` (the destination is not required to be aligned).  False on any refusal or short read: the
+// caller falls back to the buffered path for that blob.
+bool FileExpertSource::read_direct_spans(const Span* sp, int ns, uint8_t* dst) const {
+#if defined(__linux__)
+    if (sp == nullptr || dst == nullptr || ns < 0) return false;
+    struct DirectBounce {
+        uint8_t* buf = nullptr;
+        size_t cap = 0;
+        ~DirectBounce() { std::free(buf); }
+    };
+    static thread_local DirectBounce bounce;
+    for (int i = 0; i < ns; ++i) {
+        if (sp[i].n == 0) continue;
+        if (sp[i].dfd < 0) return false;
+        const uint64_t a0 = (sp[i].off / 4096ull) * 4096ull;
+        const uint64_t a1 = ((sp[i].off + sp[i].n + 4095ull) / 4096ull) * 4096ull;
+        const uint64_t need = a1 - a0;
+        const uint64_t skip = sp[i].off - a0;
+        if (need > bounce.cap) {
+            const size_t ncap = (size_t) ((need + 4095ull) / 4096ull * 4096ull);
+            void* p = nullptr;
+            if (posix_memalign(&p, 4096, ncap) != 0 || p == nullptr) return false;
+            std::free(bounce.buf);
+            bounce.buf = (uint8_t*) p;
+            bounce.cap = ncap;
+        }
+        uint64_t got = 0;
+        const uint64_t want_end = skip + sp[i].n;
+        while (got < want_end) {
+            if ((got & 4095ull) != 0) return false;
+            const ssize_t r = ::pread(sp[i].dfd, bounce.buf + got, (size_t) (need - got), (off_t) (a0 + got));
+            if (r < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (r == 0) return false;
+            got += (uint64_t) r;
+        }
+        std::memcpy(dst + sp[i].at, bounce.buf + skip, (size_t) sp[i].n);
+    }
+    return true;
+#else
+    (void) sp;
+    (void) ns;
+    (void) dst;
+    return false;
+#endif
+}
+
+// 3B: the whole blob of (layer, expert) through the O_DIRECT secondary handles, with the pread stats the buffered
+// path keeps (one timed read covers all of its spans).
+bool FileExpertSource::copy_from_files_direct_pf(int64_t layer, int64_t expert, uint8_t* dst) const {
+    if (dst == nullptr || layer < 0 || layer >= n_layers_ || expert < 0 || expert >= n_expert_ || direct_pf_.empty())
+        return false;
+    Span sp[3];
+    const int ns = spans(layer, expert, sp);
+    if (ns <= 0) return false;
+    uint64_t total = 0;
+    for (int i = 0; i < ns; ++i) total += sp[i].n;
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool ok = read_direct_spans(sp, ns, dst);
+    const uint64_t us =
+        (uint64_t) std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    if (!ok) return false;
+    io_pread_us_.fetch_add(us, std::memory_order_relaxed);
+    io_pread_n_.fetch_add((uint64_t) ns, std::memory_order_relaxed);
+    io_pread_bytes_.fetch_add(total, std::memory_order_relaxed);
+    io_direct_bytes_.fetch_add(total, std::memory_order_relaxed);
+    return true;
 }
 
 void FileExpertSource::io_enqueue(int64_t layer, int64_t expert, bool ahead) {
@@ -1443,12 +1590,18 @@ void FileExpertSource::io_worker() {
         {
             std::lock_guard<std::mutex> lk(stage_mu_);
             if (stage_blob_ == 0) continue;
-            const bool have = claim_stage((int64_t) layer * n_expert_ + expert, v, fill, /*ahead=*/true);
+            const bool have = claim_stage((int64_t) layer * n_expert_ + expert, v, fill, ahead);
             if (have || !fill) continue;   // already staged or being read, or no buffer
-            stage_pf_[v] = 1;
+            if (ahead) {
+                stage_pf_[v] = 1;
+                ++stage_ahead_live_;
+            }
             dst = stage_buf_[v].get();
         }
-        const bool ok = copy_from_files(layer, expert, dst);
+        // 3B: closed gate - the read-ahead bypasses the page cache through the O_DIRECT secondary handles; any
+        // failure (a span without one, a short read) falls back to the buffered copy for this blob.
+        const bool ok = (!gate_open() && ahead && direct_pf_ring_on() && copy_from_files_direct_pf(layer, expert, dst)) ||
+                        copy_from_files(layer, expert, dst);
         io_pf_blobs_.fetch_add(1, std::memory_order_relaxed);
         if (ok) file_read_bytes_.fetch_add(layer_blob_bytes_[(size_t) layer], std::memory_order_relaxed);
         if (ok) note_rate(layer_blob_bytes_[(size_t) layer]);
@@ -1458,7 +1611,10 @@ void FileExpertSource::io_worker() {
             if (!ok) {
                 stage_of_.erase(stage_key_[v]);
                 stage_key_[v] = -1;
-                stage_pf_[v] = 0;
+                if (stage_pf_[v]) {
+                    stage_pf_[v] = 0;
+                    if (stage_ahead_live_ > 0) --stage_ahead_live_;
+                }
             }
         }
         stage_cv_.notify_all();
@@ -1732,6 +1888,7 @@ void FileExpertSource::close() {
     direct_.clear();
     for (void* h : pdirect_) close_direct(h);
     pdirect_.clear();
+    close_direct_pf();
     {
         std::lock_guard<std::mutex> lk(stage_mu_);
         // the buffers' last copies end before they are freed (#1237)
@@ -1743,6 +1900,7 @@ void FileExpertSource::close() {
         stage_used_.clear();
         stage_busy_.clear();
         stage_pf_.clear();
+        stage_ahead_live_ = 0;
         stage_of_.clear();
         stage_blob_ = 0;
         stage_seq_ = 0;
@@ -1757,7 +1915,7 @@ void FileExpertSource::close() {
     file_read_bytes_.store(0);
     file_blob_bytes_.store(0);
     file_us_.store(0);
-    io_cached_.store(0); io_uncached_.store(0); io_pread_bytes_.store(0); io_pread_us_.store(0); io_pread_n_.store(0);
+    io_cached_.store(0); io_uncached_.store(0); io_pread_bytes_.store(0); io_direct_bytes_.store(0); io_pread_us_.store(0); io_pread_n_.store(0);
     io_pf_jobs_.store(0); io_pf_blobs_.store(0); io_pf_skips_.store(0); io_pf_dropped_.store(0);
     io_pf_used_.store(0); io_pf_unused_.store(0); io_crit_us_.store(0); io_crit_n_.store(0);
 #if defined(_WIN32)
@@ -1906,15 +2064,31 @@ bool FileExpertSource::copy_from_files(int64_t layer, int64_t expert, uint8_t* d
                 gate_c_.fetch_add(res, std::memory_order_relaxed);
                 gate_u_.fetch_add(sp[i].n - res, std::memory_order_relaxed);
             }
-            if (io_pf_ && res < sp[i].n && sp[i].fd >= 0 && !(dec && !gate_open())) {
-                const auto t0 = std::chrono::steady_clock::now();
-                const bool ok = pread_full(sp[i].fd, dst + sp[i].at, sp[i].n, sp[i].off);
-                io_pread_us_.fetch_add((uint64_t) std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(),
-                                       std::memory_order_relaxed);
-                io_pread_n_.fetch_add(1, std::memory_order_relaxed);
-                if (ok) {
-                    io_pread_bytes_.fetch_add(sp[i].n, std::memory_order_relaxed);
-                    continue;
+            if (io_pf_ && res < sp[i].n && (!dec || gate_open() || closed_gate_io_ > 0)) {
+                // 3B: a closed gate's O_DIRECT-only mode reads this span unbuffered; a failure falls through to
+                // the buffered pread below, so a refused O_DIRECT never costs the read.
+                if (dec && !gate_open() && closed_gate_io_ == 2 && sp[i].dfd >= 0) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    const bool ok = read_direct_spans(&sp[i], 1, dst);
+                    io_pread_us_.fetch_add((uint64_t) std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(),
+                                           std::memory_order_relaxed);
+                    io_pread_n_.fetch_add(1, std::memory_order_relaxed);
+                    if (ok) {
+                        io_pread_bytes_.fetch_add(sp[i].n, std::memory_order_relaxed);
+                        io_direct_bytes_.fetch_add(sp[i].n, std::memory_order_relaxed);
+                        continue;
+                    }
+                }
+                if (sp[i].fd >= 0) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    const bool ok = pread_full(sp[i].fd, dst + sp[i].at, sp[i].n, sp[i].off);
+                    io_pread_us_.fetch_add((uint64_t) std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(),
+                                           std::memory_order_relaxed);
+                    io_pread_n_.fetch_add(1, std::memory_order_relaxed);
+                    if (ok) {
+                        io_pread_bytes_.fetch_add(sp[i].n, std::memory_order_relaxed);
+                        continue;
+                    }
                 }
             }
             std::memcpy(dst + sp[i].at, sp[i].p, (size_t) sp[i].n);
@@ -2166,6 +2340,7 @@ bool FileExpertSource::claim_stage(int64_t key, size_t& v, bool& fill, bool ahea
         stage_used_[v] = seq;
         if (!ahead && stage_pf_[v]) {   // a layer asked for what was read ahead
             stage_pf_[v] = 0;
+            if (stage_ahead_live_ > 0) --stage_ahead_live_;
             io_pf_used_.fetch_add(1, std::memory_order_relaxed);
             io_pf_used_bytes_.fetch_add(layer_blob_bytes_[(size_t) (key / n_expert_)], std::memory_order_relaxed);
         }
@@ -2179,6 +2354,14 @@ bool FileExpertSource::claim_stage(int64_t key, size_t& v, bool& fill, bool ahea
             oldest = stage_used_[i];
             v = i;
         }
+    // 3B: a closed gate's read-ahead holds no more than its own share of the pool (the buffers the decode has not
+    // asked for yet); past it the prediction is dropped instead of growing the pool out from under the layer.  The
+    // recycled victims count the same as a new buffer: a prediction never fills one the decode is still using.
+    if (ahead && !gate_open() && direct_pf_ring_on() && stage_ahead_live_ >= direct_pf_cap_ &&
+        (v == stage_buf_.size() || !stage_pf_[v])) {
+        fill = false;
+        return false;
+    }
     if (v == stage_buf_.size()) {
         // Pinned, where the driver allows: a stage buffer is the source of the cache fill's cudaMemcpyAsync,
         // and a pageable source is staged through the driver's bounce buffer - an extra copy at a fraction of
@@ -2223,7 +2406,11 @@ bool FileExpertSource::claim_stage(int64_t key, size_t& v, bool& fill, bool ahea
         }
     } else {
         stage_of_.erase(stage_key_[v]);
-        if (stage_pf_[v]) { stage_pf_[v] = 0; io_pf_unused_.fetch_add(1, std::memory_order_relaxed); }   // read ahead, never asked for
+        if (stage_pf_[v]) {   // read ahead, never asked for
+            stage_pf_[v] = 0;
+            if (stage_ahead_live_ > 0) --stage_ahead_live_;
+            io_pf_unused_.fetch_add(1, std::memory_order_relaxed);
+        }
         // #1237: a page-locked buffer is read by the DMA after the copy call returned: it is refilled only once the
         // last copy queued out of it (note_async_read) has finished.  Rare: the pool is sized so that a buffer asked
         // for has long been consumed; a wait here means the stream is more than a pool behind.
@@ -3125,6 +3312,9 @@ bool FileExpertSource::end_startup_unbuffered(std::string& why) {
         why += ": the file tier reads it unbuffered";
         return false;   // as after drop_mapping: every read goes through read_direct
     }
+    const bool restart_io = io_pf_;
+    const int saved_threads = io_threads_;
+    if (restart_io) io_stop();
     for (void* d : direct_) close_direct(d);
     direct_.clear();
     {   // clear startup staging buffers cleanly while preserving stage_blob_ when GGUF-in-place still stages reads
@@ -3140,11 +3330,13 @@ bool FileExpertSource::end_startup_unbuffered(std::string& why) {
         stage_used_.clear();
         stage_busy_.clear();
         stage_pf_.clear();
+        stage_ahead_live_ = 0;
         stage_of_.clear();
         if (role_ptr_.empty()) stage_blob_ = 0;
     }
     file_blob_bytes_.store(startup_blob_bytes_);
     file_us_.store(startup_us_);
+    if (restart_io) set_io_prefetch(true, saved_threads);
     return true;
 }
 
@@ -3502,7 +3694,7 @@ void FileExpertSource::warm(int64_t layer, const int64_t* experts, int64_t n) {
             continue;                                                    // in the RAM copy
         if (warm_stamp_) warm_stamp_[index].store(stamp, std::memory_order_relaxed);
         warm_count_.fetch_add(1, std::memory_order_relaxed);
-        if (io_pf_ && direct_.empty() && gate_open()) {   // read it ahead with pread on the I/O threads (instead of an madvise hint)
+        if (io_pf_ && direct_.empty() && (gate_open() || direct_pf_ring_on())) {   // read it ahead with pread on the I/O threads (instead of an madvise hint)
             if (io_ahead_) io_enqueue(layer, e, true);
             continue;
         }
@@ -5525,6 +5717,8 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     if (!d.usage.empty())
         for (int64_t i = 0; i < n_tok * k; ++i)
             if (ids[i] >= 0 && ids[i] < d.n_expert) d.usage[(size_t) d.layers * (size_t) d.n_expert + (size_t) ids[i]] += 1.0f;
+    if (n_tok == 1 && d.map != nullptr && d.map->active())
+        for (int64_t i = 0; i < k; ++i) d.map->note(d.layers, ids[i]);
     // ---- plan v0.3 P6: the GPU's share, decided and published FIRST so the GPU starts while the CPU works.
     // Distinct experts in routing order; resident ones and the last pcie_num/256 of the missed ones go to the GPU.
     const int64_t n = n_tok * k;
@@ -5879,6 +6073,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                 d.fail_expert = e;
                 return;
             }
+            if (n_tok > 1 && d.map != nullptr && d.map->active()) d.map->note(d.layers, e);
             if (kind[i] == -2) {            // STRATA_ROUTE_TAIL_SKIP: a skipped tail expert contributes zero
                 std::memset(row, 0, (size_t) H * sizeof(float));
                 ++d.tail_skipped;

@@ -284,7 +284,22 @@ bool iq256_supported(int type) noexcept {
     return type == 16 || type == 17 || type == 18 || type == 21 || type == 22 || type == 23;
 }
 
-bool kq256_supported(int type) noexcept { return type == 12 || type == 7 || type == 8; }
+bool kq256_supported(int type) noexcept {
+    return type == 10 || type == 11 || type == 12 || type == 13 || type == 14 || type == 6 || type == 7 || type == 8;
+}
+
+// Whether the AVX-2 multi-token rows (kq_avx2.cpp) take this format at this token count, given what the CPU can run.
+// The K-quants answer identically in ggml-cpu's AVX2 and AVX-512 objects, so they go whenever AVX2 exists.  The 32-value
+// formats do NOT: Q5_0 / Q8_0 are only bit-exact while no AVX-512 dot of ggml can answer first, and Q5_1's AVX-512 form
+// rounds differently in the 2-token group (from 3 tokens on the multi-token rows are again ggml's own bits).
+bool kq256_use_type(int type, int nt, bool avx2, bool avx512) noexcept {
+    if (!avx2 || nt < 2) return false;
+    if (type >= 10 && type <= 14) return true;
+    if (type == 7) return !avx512 || nt >= 3;
+    if (type == 6 || type == 8) return !avx512;
+    return false;
+}
+
 bool kq512_supported(int type) noexcept { return type == 12 || type == 7 || type == 8; }
 
 namespace {
@@ -652,10 +667,10 @@ void native_gu_rows_impl(const NativeFmt& f, const uint8_t* blob, const void* co
     }
     const int mt_min = native_gu_mt_min(f.gu_type);   // #152
     const bool singleton_iq = Arithmetic == NativeArithmetic::WindowInvariant && mt_min > 1;
-    // Unsloth UD-Q4_K_XL's Q4_K gate/up: the multi-token kernel is bit-exact against ggml's per-token dot (any group
-    // size, no #152 rule).  Opt-in, STRATA_KQ256=1: measured no faster in the engine (a window's expert groups hold
-    // ~1.4 tokens and the weights stay in L1 across ggml's per-token calls; 1.01-1.13x in native_expert_parity).
-    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return cpu_avx2_ok() && v != nullptr && std::atoi(v) != 0; }();
+    // Unsloth UD-Q5_K_XL / UD-Q4_K_XL's K-quant gate/up (10..14): the multi-token kernel is bit-exact against ggml's
+    // per-token dot for any group size (no #152 rule).  On by default; STRATA_KQ256=0 keeps the per-token dot.  The
+    // 32-value formats (6..8) in a gate/up slot go through the same kernel, behind kq256_use_type's ISA rule.
+    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return cpu_avx2_ok() && (!v || std::atoi(v) != 0); }();
     // BW-4 (0.2.17): on an AVX-512 VNNI CPU the same rows in 512-bit lanes (kq_avx512.cpp): the integer part of a Q4_K block on vpdpbusd / vpdpwssd, the weights decoded once per row
     // for every token of the group.  Bit-exact against the per-token dot (kq512_ok checks that on first use, per build); STRATA_NO_KQ512=1 never takes them, STRATA_KQ512_MIN=N: from N tokens on (default 8 = the prompt share's jobs; the 2-7 token groups of a decode window ran 1-6% slower on the rows at floors 3 and 4 on a Xeon 8352V, level at 8).
     static const bool kq512 = cpu_avx512_ok() && std::getenv("STRATA_NO_KQ512") == nullptr;
@@ -665,8 +680,9 @@ void native_gu_rows_impl(const NativeFmt& f, const uint8_t* blob, const void* co
         kq512_gu_rows(f.gu_type, blob, f.gu_row, f.up_off, (int) f.n_embd, act, nt, ff, r0, r1);
         return;
     }
-    // KQ matches the ggml AVX2/FMA dot; other builds keep their own singleton arithmetic.
-    if (kq && f.gu_type == 12 && nt >= 2 &&
+    // KQ matches the ggml AVX2/FMA dot; other builds keep their own singleton arithmetic.  Below the kq512 check, so
+    // an AVX-512 VNNI CPU still takes the 512-bit rows where kq256_use_type lets them (12 at 8+ tokens).
+    if (kq && f.tail_off == 0 && kq256_use_type(f.gu_type, nt, cpu_avx2_ok(), cpu_avx512_ok()) &&
         (Arithmetic == NativeArithmetic::Default || (flavour_avx2()))) {   // one token: ggml's own dot below (the same bits, less overhead)
         kq256_gu_rows(f.gu_type, blob, f.gu_row, f.up_off, (int) f.n_embd, act, nt, ff, r0, r1);
         return;
@@ -795,7 +811,7 @@ void native_down_rows_impl(const NativeFmt& f, const uint8_t* blob, const void* 
     // block instead of once per token; ggml-cpu's dot is single-token.  STRATA_NO_IQ4NL falls back to it.
     static const bool iq4nl_mt = std::getenv("STRATA_NO_IQ4NL") == nullptr;
     static const int mt_min = [] { const char* e = std::getenv("STRATA_IQ_MT_MIN"); return e ? std::atoi(e) : 2; }();
-    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return v != nullptr && std::atoi(v) != 0; }();
+    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return !v || std::atoi(v) != 0; }();
     // Both multi-token kernels below are /arch:AVX2 translation units (kq_avx2.cpp and iq_avx2.cpp),
     // so a CPU without AVX2 has to reach ggml-cpu's vec_dot instead - same reasoning as the gate/up
     // rows above, where `avx512` tested cpu_avx512_ok() and `avx2` did not.
@@ -811,8 +827,12 @@ void native_down_rows_impl(const NativeFmt& f, const uint8_t* blob, const void* 
         kq512_rows(f.d_type, blob + f.down_off, f.d_row, (int) f.n_ff, hq, nt, out, r0, r1);
         return;
     }
-    if (cpu_avx2_ok() && kq && nt >= 2 && (f.d_type == 7 || f.d_type == 8) &&
-        (Arithmetic == NativeArithmetic::Default || (flavour_avx2()))) {   // Q5_1 / Q8_0 down: bit-exact, any group size
+    // The K-quant down rows (Q2_K..Q6_K) and the 32-value formats (Q5_0 / Q5_1 / Q8_0) in a down slot run on the same
+    // AVX-2 multi-token kernel as the gate/up rows, behind kq256_use_type's ISA rule: that rule keeps Q5_0 and Q8_0 off
+    // an AVX-512 CPU (so q50_512 / kq512 below answer first) and Q5_1 in a 2-token group on the form ggml rounds
+    // differently.  Bit-exact against ggml-cpu's per-token dot for any group size.
+    if (kq && f.tail_off == 0 && kq256_use_type(f.d_type, nt, cpu_avx2_ok(), cpu_avx512_ok()) &&
+        (Arithmetic == NativeArithmetic::Default || flavour_avx2())) {
         kq256_rows(f.d_type, blob + f.down_off, f.d_row, (int) f.n_ff, hq, nt, out, r0, r1);
         return;
     }

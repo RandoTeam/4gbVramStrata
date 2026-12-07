@@ -7,6 +7,7 @@
 #include "strata/kernels/window_limits.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace strata::core {
@@ -183,18 +184,46 @@ bool RemoteExpertOpt::adapt(const std::vector<float>& usage, const std::vector<i
         if ((int) swaps.size() > max_swaps) swaps.resize((size_t) max_swaps);
         if (swaps.empty()) continue;
         const OnDevice on(r.device_);
-        for (const auto& s : swaps) {
-            const uint8_t* in_blob = source.blob(s.layer, s.in);
-            if (!r.cache_.fill_slot(r.cache_.slot_of(s.layer, s.out), in_blob,
+        const int32_t n_present = (int32_t) r.layers_present_.size();
+        std::vector<size_t> filled;   // indices into `swaps` whose victim slot now holds `in`'s bytes, copy in flight
+        filled.reserve(swaps.size());
+        for (size_t i = 0; i < swaps.size(); ++i) {
+            const Swap& s = swaps[i];
+            const int32_t old_ex = s.out, new_ex = s.in;   // `out` is the resident victim, `in` the expert taking it
+            // THE GUARDS `replace()` APPLIES, CHECKED BEFORE THE COPY.  `fill_slot` writes `in`'s weights over the
+            // victim's slot, so a swap the tables would then refuse would leave the expert still named there being
+            // read as `in`'s bytes.  A swap the table would refuse is dropped here, while nothing has moved.
+            if (old_ex < 0 || old_ex >= r.n_expert_ || new_ex < 0 || new_ex >= r.n_expert_ || old_ex == new_ex ||
+                s.layer < 0 || s.layer >= n_present || r.cache_.slot_of(s.layer, old_ex) < 0 ||
+                r.cache_.slot_of(s.layer, new_ex) >= 0)
+                continue;
+            const uint8_t* in_blob = source.blob(s.layer, new_ex);
+            if (!r.cache_.fill_slot(r.cache_.slot_of(s.layer, old_ex), in_blob,
                                     r.stream_, err, (int64_t) lay.blob_bytes(s.layer))) return false;
             source.note_async_read(in_blob, r.stream_);   // #1237
+            filled.push_back(i);
         }
         if (!check(cudaStreamSynchronize(r.stream_), err)) return false;
-        for (const auto& s : swaps) {
-            r.cache_.replace(s.layer, s.out, s.in);
+        for (size_t i : filled) {
+            const Swap& s = swaps[i];
+            const int32_t old_ex = s.out, new_ex = s.in;
+            // `replace()` returns false when the tables refused the move (bad index, `out` not resident, `in` already
+            // resident).  The local `resident` mirror is not readable from the engine, so it must follow the table's
+            // answer exactly: a refusal leaves both experts where they were, and claiming `in` resident (or dropping
+            // `out`) would make the next `adapt` route around an expert this peer does not actually hold.
+            if (!r.cache_.replace(s.layer, old_ex, new_ex)) {
+                // The pre-check above and `replace()` share their guards, so this cannot happen.  If it ever does, the
+                // victim's slot holds `new_ex`'s weights while the table still names `old_ex` - say so instead of
+                // leaving a wrong expert in place silently.
+                std::fprintf(stderr,
+                             "remote_expert_opt: replace(layer %d, expert %d -> %d) was refused after its slot copy; "
+                             "the pre-check and ExpertCache::replace disagree, slot %d holds the wrong bytes\n",
+                             s.layer, old_ex, new_ex, r.cache_.slot_of(s.layer, old_ex));
+                continue;
+            }
             const size_t base = (size_t) s.layer * r.n_expert_;
-            resident[base + s.out] = 0;
-            resident[base + s.in] = 1;
+            resident[base + old_ex] = 0;
+            resident[base + new_ex] = 1;
         }
     }
     return true;

@@ -1,6 +1,6 @@
 // include/strata/kernels/sampler.hpp - the sampler chain, host-callable (P2.S2).
 //
-//     penalties -> top_k -> top_p -> min_p -> temperature -> pick
+//     penalties -> top_k -> top_a -> tfs -> typical -> top_p -> min_p -> temperature -> xtc -> pick
 //
 // llama.cpp's default chain (issue #53): ONE penalties stage, first, and temperature AFTER the truncation filters;
 // top_p cuts before min_p.  `src/kernels/cuda/sampler.cu` has the details and `sampler_parity` pins them.
@@ -12,12 +12,27 @@
 
 namespace strata::kernels {
 
+constexpr int kSamplerNarrowMax = 64;
+inline int sampler_list_len(int top_k, int n_vocab) {
+    return (top_k > 0 && top_k < n_vocab) ? top_k : n_vocab;
+}
+
 struct SamplerParams {
     int top_k = 20;              // sampled path: 1..64 as given; 0 (off) or more than 64 keep the widest list, 64
     float top_p = 0.95f;         // 1.0 disables the filter
     float min_p = 0.0f;          // 0 disables; keeps tokens with p >= min_p * p_max (a prefix of the top_k list)
     float temperature = 1.0f;    // <= 0 means greedy
     int min_keep = 1;            // top_p keeps at least this many
+    float tfs_z = 0.0f;
+    float typical_p = 0.0f;
+    float top_a = 0.0f;
+    float xtc_prob = 0.0f;
+    float xtc_thresh = 0.1f;
+    float dyna_low = 0.0f;
+    float dyna_high = 0.0f;
+    float dyna_exp = 1.0f;
+    float smooth_factor = 0.0f;
+    float smooth_curve = 1.0f;
     int penalty_last_n = 0;      // 0 disables; the window over `history` to count occurrences in
     float penalty_repeat = 1.0f;
     float penalty_freq = 0.0f;

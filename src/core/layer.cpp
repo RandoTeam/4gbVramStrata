@@ -785,6 +785,18 @@ int64_t qsa_kv_resident_min() {
 }
 uint64_t qsa_kv_host_bytes() { return g_kv_host_bytes; }
 
+uint64_t qsa_kv_device_bytes(const ModelGeometry& g, int64_t max_cells, int64_t ring_cells) {
+    if (g.n_qsa_layers() <= 0 || max_cells <= 0) return 0;
+    const QsaShapes s = qsa_shapes(g);
+    const KvPlan p = kv_plan(s, max_cells, ring_cells);
+    if (g_kv_elastic && p.mode == 0) {   // the elastic K/V lives in its own VMM range: what is mapped is what the device holds
+        const uint64_t mapped = qsa_kv_elastic_mapped_bytes();
+        if (mapped > 0) return mapped;
+    }
+    return (uint64_t) g.n_qsa_layers() *
+           kv_pool_bytes(s, p.slots, g_kv_hybrid && ring_cells <= 0, g_kv_int8 || g_kv_hybrid);
+}
+
 uint64_t qsa_state_bytes(const ModelGeometry& g, int64_t max_cells, bool with_rope, int64_t ring_cells) {
     const QsaShapes s = qsa_shapes(g);
     const KvPlan p = kv_plan(s, max_cells, ring_cells);

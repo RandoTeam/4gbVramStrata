@@ -1,6 +1,7 @@
 // src/core/expert_cache.cpp - R4's slot storage and residency table.  Read the header first.
 #include "strata/core/expert_cache.hpp"
 #include "strata/core/expert_cache_refuse.hpp"
+#include "strata/core/tier_policy.hpp"   // sub-phase 1C-1: policy::count_look / yields_before in the heat table
 
 // #533's segmented cache uses CUDA's virtual memory management (cuMem*): not on HIP, neither the RDNA backend nor
 // the gfx906 compat build (PR #638), which compiles this file as HIP without STRATA_USE_HIP
@@ -604,6 +605,11 @@ void ExpertCache::set_vmm(bool enabled) { g_cache_vmm = enabled; }
 
 bool ExpertCache::open(int64_t n_slots, int64_t n_layers, int64_t n_expert, int64_t blob_bytes,
                        std::string& err) {
+    return open_impl(n_slots, n_layers, n_expert, blob_bytes, true, err);
+}
+
+bool ExpertCache::open_impl(int64_t n_slots, int64_t n_layers, int64_t n_expert, int64_t blob_bytes,
+                            bool alloc_meta, std::string& err) {
     close();
     if (n_slots <= 0) {
         err = "ExpertCache: n_slots must be positive";
@@ -690,6 +696,9 @@ bool ExpertCache::open(int64_t n_slots, int64_t n_layers, int64_t n_expert, int6
     next_free_ = 0;
     fills_ = 0;
     admitted_ = 0;
+    // sub-phase 1C-1: the slot-indexed heat tables.  `open_sized` calls this body on byte-sized "slots" and only then
+    // learns the real slot count, so it passes alloc_meta false and builds them itself once `slots_` is right.
+    reset_slot_meta(alloc_meta ? n_slots : 0, alloc_meta ? n_layers : 0);
     // R4.2g: each layer starts at the bottom of its own range.  Built here rather than lazily so `admit`
     // stays allocation-free on the token path.
     layer_next_.assign((size_t) (n_layers > 0 ? n_layers : 0), 0);
@@ -712,13 +721,15 @@ bool ExpertCache::open_sized(const std::vector<int64_t>& slot_bytes, int64_t n_l
         off[i + 1] = off[i] + (uint64_t) slot_stride(slot_bytes[i], guard_req_);
         mx = slot_bytes[i] > mx ? slot_bytes[i] : mx;
     }
-    // one allocation of the summed size, through the uniform path's checks: n "slots" of 1 byte
-    if (!open((int64_t) off.back(), n_layers, n_expert, 1, err)) return false;
+    // one allocation of the summed size, through the uniform path's checks: n "slots" of 1 byte.  alloc_meta false:
+    // the slot count is only known after the arena exists, so the heat tables are built below instead.
+    if (!open_impl((int64_t) off.back(), n_layers, n_expert, 1, false, err)) return false;
     slots_ = (int64_t) slot_bytes.size();
     live_slots_ = slots_;
     blob_ = mx;
     off_ = std::move(off);
     guard_ = guard_req_;
+    reset_slot_meta(slots_, n_layers);
 #if defined(STRATA_USE_HIP)
     if (!ensure_blocking_staging((std::size_t) blob_, err)) {
         close();
@@ -764,6 +775,7 @@ void ExpertCache::close() {
     admitted_ = 0;
     sealed_ = false;
     layer_next_.clear();
+    reset_slot_meta(0, 0);   // sub-phase 1C-1: the heat tables go with the arena
 }
 
 /// R4.2g.  Layer `l` owns `[l*q, (l+1)*q)` with `q = slots_ / n_layers_`; the LAST layer takes whatever is
@@ -772,6 +784,12 @@ void ExpertCache::layer_slot_range(int64_t layer, int64_t& lo, int64_t& hi) cons
     lo = 0;
     hi = 0;
     if (n_layers_ <= 0 || slots_ <= 0 || layer < 0 || layer >= n_layers_) return;
+    // sub-phase 1C-1: set_layer_slots overrides the default division with exact per-layer counts
+    if (!layer_lo_.empty() && (size_t) layer < layer_lo_.size()) {
+        lo = layer_lo_[(size_t) layer];
+        hi = layer_hi_[(size_t) layer];
+        return;
+    }
     const int64_t q = slots_ / n_layers_;
     lo = layer * q;
     hi = (layer == n_layers_ - 1) ? slots_ : (layer + 1) * q;
@@ -793,14 +811,299 @@ int32_t ExpertCache::admit(int64_t layer, int64_t expert) {
         if (layer_next_.empty()) return kNotResident;
         int64_t lo = 0, hi = 0;
         layer_slot_range(layer, lo, hi);
-        if ((int64_t) layer_next_[(size_t) layer] >= hi) return kNotResident;   // this layer's quota is full
-        residency_[at] = layer_next_[(size_t) layer]++;
+        // #533: after a shrink only slots [0, live_slots_) are still mapped - the tail holds no VRAM, so a claim
+        // there would `note_claim` (and later fill) an address the driver already took back.  Clamp the layer's
+        // range to the live prefix before any scan touches it.
+        hi = std::min<int64_t>(hi, live_slots_);
+        if (lo >= hi) {   // empty, or shrunk entirely away: no slot of this layer is mapped
+            layer_next_[(size_t) layer] = (int32_t) hi;
+            return kNotResident;
+        }
+        // a hole may be left by keep_hottest or a shrink: scan past an occupied slot rather than overwrite it,
+        // staying inside [lo, hi) and so inside the mapped prefix
+        int64_t s = std::max<int64_t>(layer_next_[(size_t) layer], lo);
+        while (s < hi && (size_t) s < slot_owner_.size() && slot_owner_[(size_t) s] >= 0) ++s;
+        if (s >= hi) {
+            layer_next_[(size_t) layer] = (int32_t) hi;   // this layer's quota is full
+            return kNotResident;
+        }
+        layer_next_[(size_t) layer] = (int32_t) (s + 1);
+        residency_[at] = (int32_t) s;
         ++admitted_;
-        return residency_[at];
+        note_claim((int32_t) s, at);
+        return (int32_t) s;
     }
-    if (next_free_ >= slots_) return kNotResident;   // full: no eviction, deliberately - see the header
-    residency_[at] = (int32_t) next_free_;
-    return (int32_t) next_free_++;
+    // full: no eviction, deliberately - see the header.  `live_slots_`, not `slots_`: the slots a shrink gave
+    // back are unmapped (#533) and must never be handed out.
+    if (next_free_ >= live_slots_) return kNotResident;
+    // keep_hottest can leave holes below the counter: claim the first free slot at or past it rather than
+    // overwriting a kept expert, and never scan past the mapped prefix.
+    int64_t s = next_free_;
+    while (s < live_slots_ && (size_t) s < slot_owner_.size() && slot_owner_[(size_t) s] >= 0) ++s;
+    if (s >= live_slots_) {
+        next_free_ = live_slots_;
+        return kNotResident;
+    }
+    residency_[at] = (int32_t) s;
+    note_claim((int32_t) s, at);
+    next_free_ = s + 1;
+    return (int32_t) s;
+}
+
+// sub-phase 1C-1: the slot-indexed heat tables, (re)built for `n_slots` slots and `n_layers` layers (0: clear).
+void ExpertCache::reset_slot_meta(int64_t n_slots, int64_t n_layers) {
+    slot_stamp_.assign(n_slots > 0 ? (size_t) n_slots : 0, 0);
+    slot_looks_.assign(n_slots > 0 ? (size_t) n_slots : 0, 0);
+    slot_owner_.assign(n_slots > 0 ? (size_t) n_slots : 0, -1);
+    stamp_tick_ = 0;
+    recall_.assign(n_layers > 0 ? (size_t) n_layers : 0, {});
+    layer_lo_.clear();
+    layer_hi_.clear();
+}
+
+bool ExpertCache::set_layer_slots(const std::vector<int64_t>& counts) {
+    if (n_layers_ <= 0) return false;
+    if (counts.empty()) {   // back to the default division (last layer taking the remainder)
+        layer_lo_.clear();
+        layer_hi_.clear();
+        layer_next_.assign((size_t) n_layers_, 0);
+        for (int64_t l = 0; l < n_layers_; ++l) {
+            int64_t lo = 0, hi = 0;
+            layer_slot_range(l, lo, hi);
+            layer_next_[(size_t) l] = (int32_t) lo;
+        }
+        return true;
+    }
+    if ((int64_t) counts.size() != n_layers_) return false;
+    int64_t sum = 0;
+    for (int64_t c : counts) {
+        if (c < 0) return false;
+        sum += c;
+    }
+    if (sum != slots_) return false;   // the counts must cover the arena exactly
+    layer_lo_.assign((size_t) n_layers_, 0);
+    layer_hi_.assign((size_t) n_layers_, 0);
+    int64_t at = 0;
+    for (int64_t l = 0; l < n_layers_; ++l) {
+        layer_lo_[(size_t) l] = at;
+        at += counts[(size_t) l];
+        layer_hi_[(size_t) l] = at;
+    }
+    layer_next_.assign((size_t) n_layers_, 0);
+    for (int64_t l = 0; l < n_layers_; ++l) {
+        // the first free slot of the new range: a count change moves no bytes, so a slot may still be occupied
+        int64_t s = layer_lo_[(size_t) l];
+        while (s < layer_hi_[(size_t) l] && (size_t) s < slot_owner_.size() && slot_owner_[(size_t) s] >= 0) ++s;
+        layer_next_[(size_t) l] = (int32_t) s;
+    }
+    return true;
+}
+
+void ExpertCache::record_lookup(int64_t layer, int64_t expert) {
+    if (layer < 0 || layer >= n_layers_ || expert < 0 || expert >= n_expert_) return;
+    const int32_t s = residency_[(size_t) (layer * n_expert_ + expert)];
+    if (s >= 0 && (size_t) s < slot_stamp_.size()) {
+        slot_stamp_[(size_t) s] = ++stamp_tick_;
+        policy::count_look(slot_looks_[(size_t) s]);
+    }
+}
+
+bool ExpertCache::keep_hottest(const std::vector<int64_t>& keep, std::string& err, void* stream) {
+    if (!base_) return true;
+    if (n_layers_ <= 0) {
+        err = "ExpertCache::keep_hottest: the cache has no layers";
+        return false;
+    }
+    if ((int64_t) keep.size() < n_layers_) {
+        err = "ExpertCache::keep_hottest: keep has fewer entries than layers";
+        return false;
+    }
+    // ---- THE WHOLE PLAN IS COMPUTED AND REFUSED **BEFORE** ANY STATE CHANGES.
+    //
+    // Every argument, every per-layer bound and every slot capacity a move needs is checked here, so a refusal
+    // (false, `err` populated) leaves `residency_`, `slot_owner_`, `recall_`, `admitted_` and the heat tables
+    // exactly as the caller left them.  The earlier form checked the destination's capacity inside the copy loop,
+    // after left layers had already been compacted and their cold experts already pushed into `recall_`: a refusal
+    // there returned false on a cache that was half compacted, and the caller could not tell.
+    struct LayerPlan {
+        bool active = false;                              // false: an empty range, left alone (as before)
+        int64_t lo = 0, hi = 0, k = 0;
+        std::vector<int32_t> occupied;                    // resident slots of this layer, hottest first
+        std::vector<std::pair<int32_t, int32_t>> moves;   // (destination, source), in copy order
+    };
+    std::vector<LayerPlan> plans((size_t) n_layers_);
+    for (int64_t l = 0; l < n_layers_; ++l) {
+        if (keep[(size_t) l] < 0) {
+            char buf[200];
+            std::snprintf(buf, sizeof buf, "ExpertCache::keep_hottest: keep[%lld] is %lld: a layer keeps a count of "
+                          "experts, never a negative one", (long long) l, (long long) keep[(size_t) l]);
+            err = buf;
+            return false;
+        }
+        LayerPlan& p = plans[(size_t) l];
+        layer_slot_range(l, p.lo, p.hi);
+        // #533: after a shrink only [0, live_slots_) is mapped.  Clamp the layer's range ONCE here, so the plan,
+        // the copies and the cursor reset below all stay inside the live prefix (the plan stage used to clamp a
+        // local copy of `hi` while the cursor reset still walked up to the unmapped `p.hi`).
+        p.hi = std::min<int64_t>(p.hi, live_slots_);
+        if (p.hi <= p.lo) continue;   // nothing to compact: no cursor reset either, as before
+        p.active = true;
+        for (int64_t s = p.lo; s < p.hi; ++s) {
+            const size_t si = (size_t) s;
+            if (si < slot_owner_.size() && slot_owner_[si] >= 0) p.occupied.push_back((int32_t) s);
+        }
+        // hottest first: newer stamp, then more looks, then the lower slot
+        std::stable_sort(p.occupied.begin(), p.occupied.end(), [&](int32_t a, int32_t b) {
+            const size_t ai = (size_t) a, bi = (size_t) b;
+            if (slot_stamp_[ai] != slot_stamp_[bi]) return slot_stamp_[ai] > slot_stamp_[bi];
+            if (slot_looks_[ai] != slot_looks_[bi]) return slot_looks_[ai] > slot_looks_[bi];
+            return a < b;
+        });
+        p.k = std::max<int64_t>(0, std::min<int64_t>(keep[(size_t) l],
+                                                     std::min<int64_t>(p.hi - p.lo, (int64_t) p.occupied.size())));
+        // the destinations: the slots inside [lo, lo + k) that the kept experts do not hold - free now, or freed by
+        // the eviction pass below (the cold ones are `occupied[k..]`)
+        auto cold = [&](int32_t d) {
+            return std::find(p.occupied.begin() + (std::ptrdiff_t) p.k, p.occupied.end(), d) != p.occupied.end();
+        };
+        std::vector<int32_t> dsts;
+        for (int64_t d = p.lo; d < p.lo + p.k; ++d) {
+            const size_t di = (size_t) d;
+            const bool free_now = di < slot_owner_.size() && slot_owner_[di] < 0;
+            if (free_now || cold((int32_t) d)) dsts.push_back((int32_t) d);
+        }
+        size_t next_dst = 0;
+        for (size_t i = 0; i < (size_t) p.k; ++i) {
+            const int32_t h = p.occupied[i];
+            if ((int64_t) h < p.lo + p.k) continue;   // already inside [lo, lo + k)
+            if (next_dst >= dsts.size()) {
+                err = "ExpertCache::keep_hottest: no free destination slot for a kept expert";
+                return false;
+            }
+            const int32_t d = dsts[next_dst++];
+            if (slot_capacity(d) < slot_capacity(h)) {
+                err = "ExpertCache::keep_hottest: the destination slot is smaller than the source's blob";
+                return false;
+            }
+            p.moves.emplace_back(d, h);
+        }
+    }
+    // ---- THE BYTES MOVE FIRST.  NO TABLE ENTRY CHANGES UNTIL EVERY COPY HAS BEEN ISSUED AND VERIFIED.
+    //
+    // A move's destination is always inside [lo, lo + k) and its source always outside it (`p.moves` skips a kept
+    // expert already sitting at its place), so sources and destinations are disjoint sets: no copy can overwrite a
+    // slot another copy still has to read, whatever order the driver completes them in.  If any `cudaMemcpyAsync`
+    // or the synchronisation fails, `residency_`, `slot_owner_`, `recall_`, `admitted_`, `next_free_`, the heat
+    // tables and the layer cursors are left exactly as the caller left them and false is returned; only slot BYTES
+    // may have moved, and a refused compaction is re-filled from the source by the caller.
+    bool any_copy = false;
+    for (int64_t l = 0; l < n_layers_; ++l) {
+        const LayerPlan& p = plans[(size_t) l];
+        if (!p.active) continue;
+        for (const auto& [d, h] : p.moves) {
+            const size_t bytes = std::min(slot_capacity(d), slot_capacity(h));
+            const cudaError_t e = cudaMemcpyAsync(device_slot(d), device_slot(h), bytes, cudaMemcpyDeviceToDevice,
+                                                  (cudaStream_t) stream);
+            if (e != cudaSuccess) {
+                err = std::string("ExpertCache::keep_hottest: ") + cudaGetErrorString(e);
+                return false;
+            }
+            any_copy = true;
+        }
+    }
+    if (any_copy) {
+        const cudaError_t e = stream ? cudaStreamSynchronize((cudaStream_t) stream) : cudaDeviceSynchronize();
+        if (e != cudaSuccess) {
+            err = std::string("ExpertCache::keep_hottest: ") + cudaGetErrorString(e);
+            return false;
+        }
+    }
+    // ---- THE STATE CHANGES FROM HERE ON, and every copy it describes is already complete.
+    for (int64_t l = 0; l < n_layers_; ++l) {
+        const LayerPlan& p = plans[(size_t) l];
+        if (!p.active) continue;
+        // EVICT the cold ones first, so every destination the kept experts need is already free
+        for (size_t i = (size_t) p.k; i < p.occupied.size(); ++i) {
+            const size_t ci = (size_t) p.occupied[i];
+            const int32_t owner = slot_owner_[ci];
+            if (owner >= 0 && (size_t) owner < residency_.size()) residency_[(size_t) owner] = kNotResident;
+            // THE SLOT'S OWNER NAMES ITS TRUE LAYER, NOT THIS ONE: `set_layer_slots` reshuffles the ranges over slots
+            // that already hold experts, so a slot inside layer `l`'s range can hold another layer's expert.  Its heat
+            // belongs in that layer's recall queue - pushing it into `recall_[l]` would offer `l` an expert it never
+            // held.  A slot with no owner has no pair to offer, and is dropped.
+            const int64_t owner_layer = n_expert_ > 0 ? (int64_t) owner / n_expert_ : -1;
+            if (owner >= 0 && owner_layer >= 0 && owner_layer < n_layers_)
+                recall_[(size_t) owner_layer].push_back((int32_t) (owner % n_expert_));   // MRU-first: occupied is sorted
+            slot_owner_[ci] = -1;
+            slot_stamp_[ci] = 0;
+            slot_looks_[ci] = 0;
+            // `admit()` counted this slot and `resident()` reports that count (`admitted_`; the uniform path counts
+            // `next_free_` instead and leaves `admitted_` at 0, which the guard below keeps at 0).  A dropped slot is
+            // no longer resident, so it is uncounted here - never below 0 - the same way `admit()` counts one up.
+            if (admitted_ > 0) --admitted_;
+        }
+        // the copies are done: only the tables move now, and the source slot's metadata is dropped
+        for (const auto& [d, h] : p.moves) {
+            slot_owner_[(size_t) d] = slot_owner_[(size_t) h];
+            slot_stamp_[(size_t) d] = slot_stamp_[(size_t) h];
+            slot_looks_[(size_t) d] = slot_looks_[(size_t) h];
+            if (slot_owner_[(size_t) d] >= 0) residency_[(size_t) slot_owner_[(size_t) d]] = (int32_t) d;
+            slot_owner_[(size_t) h] = -1;
+            slot_stamp_[(size_t) h] = 0;
+            slot_looks_[(size_t) h] = 0;
+        }
+        // the layer's admission cursor restarts at its first free slot inside the mapped range (hi when none)
+        int64_t next = p.hi;
+        for (int64_t s = p.lo; s < p.hi; ++s) {
+            const size_t si = (size_t) s;
+            if (si >= slot_owner_.size() || slot_owner_[si] < 0) {
+                next = s;
+                break;
+            }
+        }
+        if (l < (int64_t) layer_next_.size()) layer_next_[(size_t) l] = (int32_t) next;
+    }
+    if (!per_layer_) {
+        // The uniform path's `resident()` is `next_free_` (its `admitted_` stays 0 - only per-layer admission counts
+        // it up), so the counter must fall to the compacted kept count instead of keeping the pre-compaction peak.
+        // Slots past `live_slots_` are unmapped (#533) and are not claimed; `admit()` skips the holes left below the
+        // counter, so the next claim can never land on a kept expert.
+        int64_t claimed = 0;
+        const int64_t upto = std::min<int64_t>(live_slots_, (int64_t) slot_owner_.size());
+        for (int64_t s = 0; s < upto; ++s)
+            if (slot_owner_[(size_t) s] >= 0) ++claimed;
+        next_free_ = claimed;
+    }
+    return true;
+}
+
+std::vector<int32_t> ExpertCache::pop_recall(int64_t layer, int64_t budget) {
+    std::vector<int32_t> out;
+    if (layer < 0 || (size_t) layer >= recall_.size() || budget <= 0) return out;
+    auto& q = recall_[(size_t) layer];
+    const size_t take = std::min<size_t>((size_t) budget, q.size());
+    out.assign(q.begin(), q.begin() + (std::ptrdiff_t) take);
+    q.erase(q.begin(), q.begin() + (std::ptrdiff_t) take);
+    return out;
+}
+
+bool ExpertCache::verify_slots_invariant() const {
+    std::vector<uint8_t> seen((size_t) (slots_ > 0 ? slots_ : 0), 0);
+    for (size_t s = 0; s < slot_owner_.size(); ++s) {
+        const int32_t at = slot_owner_[s];
+        if (at < 0) continue;
+        if ((int64_t) s >= slots_ || (size_t) at >= residency_.size()) return false;
+        if (residency_[(size_t) at] != (int32_t) s) return false;
+        if (seen[s] != 0) return false;   // two slots claiming one expert
+        seen[s] = 1;
+    }
+    for (size_t at = 0; at < residency_.size(); ++at) {
+        const int32_t s = residency_[at];
+        if (s == kNotResident) continue;
+        if (s < 0 || (int64_t) s >= slots_ || (size_t) s >= slot_owner_.size()) return false;
+        if (slot_owner_[(size_t) s] != (int32_t) at) return false;   // a resident expert with no owning slot
+    }
+    return true;
 }
 
 uint8_t* ExpertCache::device_slot(int32_t slot) {

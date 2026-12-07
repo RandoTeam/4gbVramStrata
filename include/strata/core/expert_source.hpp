@@ -24,6 +24,7 @@
 #include "strata/core/expert_cache.hpp"
 #include "strata/core/pinned.hpp"
 #include "strata/core/exchange_storage.hpp"
+#include "strata/core/expert_map_tally.hpp"
 #include "strata/core/hit_hook.hpp"
 #include "strata/kernels/cpu/pool.hpp"
 
@@ -662,6 +663,7 @@ struct ExpertDispatch {
     /// Plan v0.3 P6: decayed routing counts per (layer, expert) during decode (sized by the caller; empty = off),
     /// which the driver uses to swap the most-routed missing experts into the VRAM tier between rounds.
     std::vector<float> usage;
+    ExpertMapTally* map = nullptr;   ///< optional 256-expert routing sample for XMAP console lines
     /// The adaptive tier's evictions reach the device's table before the next window, not when the round's copies
     /// land: until then doorbell_publish_res can skip a layer's activation while the pool computes an evicted expert
     /// from the one published before.  The driver sets it where the tier does not wait for its copies
@@ -1081,7 +1083,16 @@ public:
     };
     static bool in_decode();
     bool gate_open() const { return !gate_on_ || gate_open_.load(std::memory_order_relaxed); }
-    bool read_ahead_open() const override { return gate_open(); }
+    bool read_ahead_open() const override { return gate_open() || direct_pf_ring_on(); }
+    /// test hook: force the decode gate's state (the gate_tick path is otherwise driven by the room test)
+    void set_gate_open_for_test(bool open) { gate_open_.store(open, std::memory_order_relaxed); }
+    /// test inspector: how many stage buffers a closed-gate read-ahead holds right now
+    int64_t stage_ahead_live() {
+        std::lock_guard<std::mutex> lk(stage_mu_);
+        return stage_ahead_live_;
+    }
+    /// test inspector: bytes read through an O_DIRECT handle (closed-gate path and the read-ahead ring)
+    uint64_t io_direct_bytes() const { return io_direct_bytes_.load(std::memory_order_relaxed); }
 #if defined(__linux__)
     bool linux_file_defaults() const override { return !role_ptr_.empty(); }   // the GGUF in place only (measured)
     int default_cold_mode() const override { return linux_file_defaults() ? 4 : 0; }
@@ -1107,7 +1118,7 @@ public:
 private:
     void gate_tick();
     void gate_capacity();
-    bool gate_on_ = false;
+    std::atomic<bool> gate_on_{false};
     double gate_lo_ = 0.55, gate_hi_ = 0.65, gate_ewma_ = -1.0, gate_ratio_ = -1.0;
     int64_t gate_win_ = 0, gate_useless_since_ = 0;
     uint64_t gate_prev_pf_ = 0, gate_prev_used_ = 0;
@@ -1258,12 +1269,26 @@ private:
     void io_window_tick();                             ///< begin_layer: a new decode window starts at layer 0
     std::vector<char> stage_pf_;                      ///< per stage buffer: filled ahead, not yet used by a layer
     std::vector<int> io_fds_;                         ///< per mapped file: a plain descriptor (POSIX_FADV_RANDOM) for the preads
-    mutable std::atomic<uint64_t> io_cached_{0}, io_uncached_{0}, io_pread_bytes_{0}, io_pread_us_{0}, io_pread_n_{0};
+    /// 3B: the closed gate's read-ahead reads through its own O_DIRECT handles, never through direct_ (that is the
+    /// kernels' unbuffered path and would disable io prefetch entirely).
+    std::vector<int> direct_pf_;                      ///< Linux: per mapped file, O_RDONLY | O_DIRECT | O_CLOEXEC
+    int closed_gate_io_ = 1;                          ///< STRATA_CLOSED_GATE_IO: closed-gate demand reads: 0 mmap/memcpy, 1 buffered pread, 2 O_DIRECT pread
+    bool direct_pf_ring_ = true;                      ///< STRATA_DIRECT_PF_RING: 1 bounded O_DIRECT read-ahead ring while gate closed, 0 off
+    int64_t direct_pf_cap_ = 32;                      ///< STRATA_DIRECT_PF_SLOTS: stage buffers the gate-closed read-ahead may hold
+    int64_t stage_ahead_live_ = 0;                    ///< (under stage_mu_) stage buffers held by a read-ahead not yet asked for
+    mutable std::atomic<uint64_t> io_cached_{0}, io_uncached_{0}, io_pread_bytes_{0}, io_direct_bytes_{0}, io_pread_us_{0}, io_pread_n_{0};
     std::atomic<uint64_t> io_pf_jobs_{0}, io_pf_demand_{0}, io_pf_blobs_{0}, io_pf_skips_{0}, io_pf_dropped_{0}, io_pf_used_{0}, io_pf_unused_{0},
         io_crit_us_{0}, io_crit_n_{0};
-    struct Span { const uint8_t* p; uint64_t n; int fd; uint64_t off; uint64_t at; };
+    struct Span { const uint8_t* p; uint64_t n; int fd; uint64_t off; uint64_t at; int dfd = -1; };
     /// The (up to 3) file ranges of a blob: pointer in the mapping, size, descriptor and file offset, offset in the blob.
     int spans(int64_t layer, int64_t expert, Span* out) const;
+    /// 3B: the O_DIRECT secondary handles are usable (the mapping was validated against them at set_io_prefetch)
+    bool direct_pf_ring_on() const { return direct_pf_ring_ && !io_fill_ && io_pf_ && direct_.empty() && !direct_pf_.empty(); }
+    void close_direct_pf();
+    /// reads the spans through their O_DIRECT handles into `dst` (4 KiB aligned bounce buffer, page-rounded ranges)
+    bool read_direct_spans(const Span* sp, int ns, uint8_t* dst) const;
+    /// the whole blob of (layer, expert) through the O_DIRECT secondary handles, with the pread stats
+    bool copy_from_files_direct_pf(int64_t layer, int64_t expert, uint8_t* dst) const;
     /// Bytes of the blob's pages in the page cache (mincore); `total` the blob's bytes.
     /// `exact` false: four sampled pages (a blob is cached when they are; a handful of syscalls, not hundreds of pages' walk).
     uint64_t cached_bytes(int64_t layer, int64_t expert, uint64_t& total, bool exact = true) const;

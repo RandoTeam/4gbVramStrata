@@ -54,11 +54,13 @@ __device__ __forceinline__ uint32_t philox4x32_round(uint32_t& c0, uint32_t& c1,
     return 0;
 }
 
-__device__ __forceinline__ float philox_uniform(uint64_t seed, uint64_t counter) {
+constexpr uint32_t kPhiloxXtc = 3u;
+
+__device__ __forceinline__ float philox_uniform(uint64_t seed, uint64_t counter, uint32_t purpose = 0u) {
     uint32_t c0 = (uint32_t) counter, c1 = (uint32_t) (counter >> 32);
     uint32_t c2 = (uint32_t) seed, c3 = (uint32_t) (seed >> 32);
     for (int i = 0; i < 10; ++i) {
-        philox4x32_round(c0, c1, c2, c3, (uint32_t) i, 0u);
+        philox4x32_round(c0, c1, c2, c3, (uint32_t) i, purpose);
     }
     // 24 bits of mantissa, so the value is uniform in [0,1) with no rounding to 1.0
     return (float) (c0 >> 8) * (1.0f / 16777216.0f);
@@ -294,6 +296,11 @@ __global__ void __launch_bounds__(kAmThreads) sampler_greedy_cluster_kernel(cons
 /// sweep is O(k) per logit per round, O(k^2 x n_vocab) per row (47 M shared-memory compares at k = 20, 500 M at
 /// 64), and the double-precision tail runs on all 1,024 threads where one warp suffices - GeForce issues FP64 at
 /// 1/64 of FP32.  The kernels after this one remove both and select the same list in the same order.
+__device__ __forceinline__ int tail_list_filters(float* x, int* ids, int k, int n_keep, const SamplerParams& p,
+                                                 double* scr);
+__device__ __forceinline__ void tail_temp_stage(float* x, int n_keep, const SamplerParams& p, double* scr);
+__device__ __forceinline__ int tail_xtc(float* x, int* ids, int n_keep, const SamplerParams& p, int t, double* scr);
+
 __global__ void sampler_kernel(const float* __restrict__ logits, int n_vocab, int n_tokens,
                                const int* __restrict__ history, int history_len, const SamplerParams p,
                                int* __restrict__ out) {
@@ -347,6 +354,8 @@ __global__ void sampler_kernel(const float* __restrict__ logits, int n_vocab, in
     __shared__ float sel_logit[KMAX];
     __shared__ float sv[32];
     __shared__ int si[32];
+    __shared__ double tail_ex[KMAX];
+    __shared__ int stage_keep;
     for (int i = 0; i < k; ++i) {
         // `n_vocab` is the "no candidate" index: it loses every comparison to a real one (same convention as
         // the greedy kernel, whose tie rule this reduction shares).
@@ -381,23 +390,28 @@ __global__ void sampler_kernel(const float* __restrict__ logits, int n_vocab, in
         __syncthreads();
     }
 
-    // ---- top_p over the top_k list (penalised logits, descending as the selection produced them), then min_p,
+    // ---- top_a, tfs, typical, top_p over the top_k list (penalised logits, descending as the selection produced them), then min_p,
     // then temperature and one Philox draw - llama.cpp's order (issue #53).  Every thread computes the same chain
     // redundantly over `sel_*` - the arithmetic is the serial kernel's, instruction for instruction - so they
     // agree on `pick` and thread 0 writes it.
-    int n_keep = k;
+    if (threadIdx.x < 32) {
+        const int filtered = tail_list_filters(sel_logit, sel_ids, k, k, p, tail_ex);
+        if (threadIdx.x == 0) stage_keep = filtered;
+    }
+    __syncthreads();
+    int n_keep = stage_keep;
     float mx = sel_logit[0];
-    for (int i = 1; i < k; ++i) mx = fmaxf(mx, sel_logit[i]);
+    for (int i = 1; i < n_keep; ++i) mx = fmaxf(mx, sel_logit[i]);
     if (p.top_p < 1.0f) {
         double sum = 0.0;
-        for (int i = 0; i < k; ++i) sum += exp((double) sel_logit[i] - (double) mx);
+        for (int i = 0; i < n_keep; ++i) sum += exp((double) sel_logit[i] - (double) mx);
         double cum = 0.0;
-        int cut = k;
-        for (int i = 0; i < k; ++i) {
+        int cut = n_keep;
+        for (int i = 0; i < n_keep; ++i) {
             cum += exp((double) sel_logit[i] - (double) mx) / sum;
             if (cum >= (double) p.top_p) { cut = i + 1; break; }
         }
-        if (cut < p.min_keep) cut = p.min_keep < k ? p.min_keep : k;
+        if (cut < p.min_keep) cut = p.min_keep < n_keep ? p.min_keep : n_keep;
         n_keep = cut;
     }
     // ---- min_p on top_p's survivors: the descending prefix whose probability is at least `min_p` of the top
@@ -409,9 +423,15 @@ __global__ void sampler_kernel(const float* __restrict__ logits, int n_vocab, in
         for (int i = 0; i < n_keep; ++i)
             if (sel_logit[i] < thresh) { n_keep = i; break; }
     }
-    // temperature only: the penalties were applied once, before the selection (issue #53: they were applied a
-    // second time here, after the temperature scaling - llama.cpp's chain has one penalties stage)
-    auto scaled = [&](int i) { return sel_logit[i] * inv_t; };
+    // temperature (dynamic range and smoothing), then XTC and the pick.
+    if (threadIdx.x < 32) {
+        tail_temp_stage(sel_logit, n_keep, p, tail_ex);
+        const int filtered = tail_xtc(sel_logit, sel_ids, n_keep, p, t, tail_ex);
+        if (threadIdx.x == 0) stage_keep = filtered;
+    }
+    __syncthreads();
+    n_keep = stage_keep;
+    auto scaled = [&](int i) { return sel_logit[i]; };
     float smx = scaled(0);
     for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, scaled(i));
     double sum = 0.0;
@@ -445,6 +465,149 @@ __global__ void sampler_kernel(const float* __restrict__ logits, int n_vocab, in
 
 constexpr int kSelMax = 64;               // the widest top_k list, `sampler_kernel`'s KMAX
 constexpr unsigned kFullMask = 0xFFFFFFFFu;
+
+__device__ __forceinline__ int tail_list_filters(float* x, int* ids, int k, int n_keep, const SamplerParams& p,
+                                                 double* scr) {
+    const int lane = (int) (threadIdx.x & 31);
+    auto softmax_into = [&](int n) {
+        float mx = x[0];
+        for (int i = 1; i < n; ++i) mx = fmaxf(mx, x[i]);
+        for (int i = lane; i < n; i += 32) scr[i] = exp((double) (x[i] - mx));
+        __syncwarp();
+        double sum = 0.0;
+        if (lane == 0) for (int i = 0; i < n; ++i) sum += scr[i];
+        sum = __shfl_sync(kFullMask, sum, 0);
+        __syncwarp();
+        for (int i = lane; i < n; i += 32) scr[i] = scr[i] / sum;
+        __syncwarp();
+    };
+    if (p.top_a > 0.0f && n_keep > 1) {
+        softmax_into(n_keep);
+        if (lane == 0) {
+            const float thresh = p.top_a * (float) scr[0] * (float) scr[0];
+            for (int i = p.min_keep; i < n_keep; ++i)
+                if ((float) scr[i] < thresh) { n_keep = i; break; }
+        }
+        n_keep = __shfl_sync(kFullMask, n_keep, 0);
+    }
+    if (p.tfs_z > 0.0f && p.tfs_z < 1.0f && n_keep > 2) {
+        softmax_into(n_keep);
+        if (lane == 0) {
+            double dsum = 0.0;
+            for (int i = 0; i + 2 < n_keep; ++i)
+                dsum += fabs((scr[i] - scr[i + 1]) - (scr[i + 1] - scr[i + 2]));
+            if (dsum > 1e-6) {
+                double cum = 0.0;
+                for (int i = 0; i + 2 < n_keep; ++i) {
+                    cum += fabs((scr[i] - scr[i + 1]) - (scr[i + 1] - scr[i + 2])) / dsum;
+                    if (cum > (double) p.tfs_z && i >= p.min_keep) { n_keep = i; break; }
+                }
+            }
+        }
+        n_keep = __shfl_sync(kFullMask, n_keep, 0);
+    }
+    if (p.typical_p > 0.0f && p.typical_p < 1.0f && n_keep > 1) {
+        softmax_into(n_keep);
+        if (lane == 0) {
+            double entropy = 0.0;
+            for (int i = 0; i < n_keep; ++i) entropy += -(double) scr[i] * ::log((double) scr[i]);
+            float score[64];
+            int idx[64];
+            for (int i = 0; i < n_keep; ++i) {
+                score[i] = fabsf(-logf((float) scr[i]) - (float) entropy);
+                idx[i] = i;
+            }
+            for (int i = 1; i < n_keep; ++i) {
+                const float s = score[i];
+                const int d = idx[i];
+                int j = i - 1;
+                while (j >= 0 && score[j] > s) { score[j + 1] = score[j]; idx[j + 1] = idx[j]; --j; }
+                score[j + 1] = s;
+                idx[j + 1] = d;
+            }
+            float cum = 0.0f;
+            int last = n_keep;
+            for (int i = 0; i < n_keep; ++i) {
+                cum += (float) scr[idx[i]];
+                if (cum > p.typical_p && (p.min_keep == 0 || i >= p.min_keep - 1)) { last = i + 1; break; }
+            }
+            bool kept[64] = {};
+            for (int i = 0; i < last; ++i) kept[idx[i]] = true;
+            int j = 0;
+            for (int i = 0; i < n_keep; ++i)
+                if (kept[i]) { x[j] = x[i]; ids[j] = ids[i]; ++j; }
+            n_keep = j;
+        }
+        n_keep = __shfl_sync(kFullMask, n_keep, 0);
+    }
+    return n_keep;
+}
+
+__device__ __forceinline__ void tail_temp_stage(float* x, int n_keep, const SamplerParams& p, double* scr) {
+    const int lane = (int) (threadIdx.x & 31);
+    if (n_keep <= 1) return;
+    float scale = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
+    if (p.dyna_low != p.dyna_high) {
+        float mx = x[0];
+        for (int i = 1; i < n_keep; ++i) mx = fmaxf(mx, x[i]);
+        for (int i = lane; i < n_keep; i += 32) scr[i] = exp((double) (x[i] - mx));
+        __syncwarp();
+        double sum = 0.0;
+        if (lane == 0) for (int i = 0; i < n_keep; ++i) sum += scr[i];
+        sum = __shfl_sync(kFullMask, sum, 0);
+        __syncwarp();
+        double entropy = 0.0;
+        if (lane == 0)
+            for (int i = 0; i < n_keep; ++i) {
+                const double q = scr[i] / sum;
+                entropy -= q * ::log(q);
+            }
+        entropy = __shfl_sync(kFullMask, entropy, 0);
+        const float normalized = (float) entropy / logf((float) n_keep);
+        const float dyn = p.dyna_low + (p.dyna_high - p.dyna_low) * powf(normalized, p.dyna_exp);
+        scale = 1.0f / fmaxf(dyn, 1e-6f);
+    }
+    if (scale != 1.0f)
+        for (int i = 0; i < n_keep; ++i) x[i] *= scale;
+    if (p.smooth_factor > 0.0f) {
+        const float h = x[0];
+        const float kq = (3.0f - p.smooth_curve) * 0.5f, sq = (p.smooth_curve - 1.0f) * 0.5f;
+        for (int i = 0; i < n_keep; ++i) {
+            const float d = x[i] - h;
+            x[i] = -(kq * p.smooth_factor * d * d) + (sq * p.smooth_factor * d * d * d) + h;
+        }
+    }
+}
+
+__device__ __forceinline__ int tail_xtc(float* x, int* ids, int n_keep, const SamplerParams& p, int t,
+                                         double* scr) {
+    const int lane = (int) (threadIdx.x & 31);
+    if (p.xtc_prob <= 0.0f || p.xtc_thresh > 0.5f || n_keep < 2) return n_keep;
+    const float u = philox_uniform(p.seed, p.counter + (uint64_t) t, kPhiloxXtc);
+    if (u > p.xtc_prob) return n_keep;
+    float mx = x[0];
+    for (int i = 1; i < n_keep; ++i) mx = fmaxf(mx, x[i]);
+    for (int i = lane; i < n_keep; i += 32) scr[i] = exp((double) (x[i] - mx));
+    __syncwarp();
+    double sum = 0.0;
+    if (lane == 0) for (int i = 0; i < n_keep; ++i) sum += scr[i];
+    sum = __shfl_sync(kFullMask, sum, 0);
+    __syncwarp();
+    for (int i = lane; i < n_keep; i += 32) scr[i] = scr[i] / sum;
+    __syncwarp();
+    if (lane == 0) {
+        int pos_last = 0;
+        for (int i = 0; i < n_keep; ++i)
+            if ((float) scr[i] >= p.xtc_thresh) pos_last = i; else break;
+        if (n_keep - pos_last >= p.min_keep && pos_last > 0) {
+            for (int i = 0; i < n_keep - pos_last; ++i) { x[i] = x[i + pos_last]; ids[i] = ids[i + pos_last]; }
+            n_keep -= pos_last;
+        }
+    }
+    n_keep = __shfl_sync(kFullMask, n_keep, 0);
+    __syncwarp();
+    return n_keep;
+}
 
 // top_k 1..64 as given; 0 ("off") and anything wider keep 64; never more than the vocabulary
 __host__ __device__ __forceinline__ int sampled_k(int top_k, int n_vocab) {
@@ -480,35 +643,34 @@ __device__ __forceinline__ void warp_first(float& bv, int& bi) {
 /// kProb (the coupled draft only): lane 0 also writes the pick's probability under the final distribution to
 /// `*prob_out`.  The sampler's own calls take kProb = false, whose code is the tail above, unchanged.
 template <bool kProb = false>
-__device__ void sampled_tail_warp(const int* sel_ids, const float* sel_logit, int k, const SamplerParams& p, int t,
+__device__ void sampled_tail_warp(int* sel_ids, float* sel_logit, int k, const SamplerParams& p, int t,
                                   int* __restrict__ out, double* ex, float* prob_out = nullptr,
                                   const int32_t* __restrict__ sub_to_id = nullptr) {
     const int lane = (int) (threadIdx.x & 31);
-    const float inv_t = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
-    int n_keep = k;
+    int n_keep = tail_list_filters(sel_logit, sel_ids, k, k, p, ex);
     float mx = sel_logit[0];
-    for (int i = 1; i < k; ++i) mx = fmaxf(mx, sel_logit[i]);
+    for (int i = 1; i < n_keep; ++i) mx = fmaxf(mx, sel_logit[i]);
     if (p.top_p < 1.0f) {
-        for (int i = lane; i < k; i += 32) ex[i] = exp((double) sel_logit[i] - (double) mx);
+        for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) sel_logit[i] - (double) mx);
         __syncwarp();
         double sum = 0.0;
         if (lane == 0)
-            for (int i = 0; i < k; ++i) sum += ex[i];
+            for (int i = 0; i < n_keep; ++i) sum += ex[i];
         sum = __shfl_sync(kFullMask, sum, 0);
         __syncwarp();                            // lane 0 has read every `ex` before it is overwritten
-        for (int i = lane; i < k; i += 32) ex[i] = ex[i] / sum;
+        for (int i = lane; i < n_keep; i += 32) ex[i] = ex[i] / sum;
         __syncwarp();
-        int cut = k;
+        int cut = n_keep;
         if (lane == 0) {
             double cum = 0.0;
-            for (int i = 0; i < k; ++i) {
+            for (int i = 0; i < n_keep; ++i) {
                 cum += ex[i];
                 if (cum >= (double) p.top_p) { cut = i + 1; break; }
             }
         }
         cut = __shfl_sync(kFullMask, cut, 0);
-        if (cut < p.min_keep) cut = p.min_keep < k ? p.min_keep : k;
-        n_keep = cut;
+        if (cut < p.min_keep) cut = p.min_keep < n_keep ? p.min_keep : n_keep;
+        n_keep = cut < n_keep ? cut : n_keep;
         __syncwarp();                            // `ex` is written again below
     }
     // min_p on top_p's survivors, as in `sampler_kernel` (every lane, the same float arithmetic)
@@ -517,10 +679,12 @@ __device__ void sampled_tail_warp(const int* sel_ids, const float* sel_logit, in
         for (int i = 0; i < n_keep; ++i)
             if (sel_logit[i] < thresh) { n_keep = i; break; }
     }
-    // temperature, then one Philox draw
-    float smx = sel_logit[0] * inv_t;
-    for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, sel_logit[i] * inv_t);
-    for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) (sel_logit[i] * inv_t) - (double) smx);
+    // temperature (dynamic range and smoothing), XTC, then one Philox draw
+    tail_temp_stage(sel_logit, n_keep, p, ex);
+    n_keep = tail_xtc(sel_logit, sel_ids, n_keep, p, t, ex);
+    float smx = sel_logit[0];
+    for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, sel_logit[i]);
+    for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) sel_logit[i] - (double) smx);
     __syncwarp();
     double sum = 0.0;
     if (lane == 0)
@@ -883,37 +1047,35 @@ coupled_merge_kernel(const int2* __restrict__ cand, int n_blocks, int nv, int kp
 
 // ---- PROBABILISTIC DRAFT ACCEPTANCE (include/strata/core/spec_prob.hpp, STRATA_SPEC_PROB=1) ----
 //
-// `sampled_probs_warp` is `sampled_tail_warp`'s chain without the pick: the same arithmetic instruction for
-// instruction (top_p's cut in double over the top_k list, min_p's threshold in logit space, temperature, the two
-// ordered sums), leaving the row's probabilities in `ex[0 .. n_keep)` and returning n_keep in every lane.  It is a
-// copy, not a refactor, so the sampler's own kernels keep their SASS.
-__device__ int sampled_probs_warp(const float* sel_logit, int k, const SamplerParams& p, double* ex) {
+// `sampled_probs_warp` is `sampled_tail_warp`'s chain without the pick, leaving the row's probabilities in
+// `ex[0 .. n_keep)` and returning n_keep in every lane.  Draft acceptance must use the same filtered distribution
+// as ordinary sampling, including the list filters, dynamic temperature, smoothing and domain-separated XTC draw.
+__device__ int sampled_probs_warp(float* sel_logit, int* sel_ids, int k, const SamplerParams& p, int t, double* ex) {
     const int lane = (int) (threadIdx.x & 31);
-    const float inv_t = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
-    int n_keep = k;
+    int n_keep = tail_list_filters(sel_logit, sel_ids, k, k, p, ex);
     float mx = sel_logit[0];
-    for (int i = 1; i < k; ++i) mx = fmaxf(mx, sel_logit[i]);
+    for (int i = 1; i < n_keep; ++i) mx = fmaxf(mx, sel_logit[i]);
     if (p.top_p < 1.0f) {
-        for (int i = lane; i < k; i += 32) ex[i] = exp((double) sel_logit[i] - (double) mx);
+        for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) sel_logit[i] - (double) mx);
         __syncwarp();
         double sum = 0.0;
         if (lane == 0)
-            for (int i = 0; i < k; ++i) sum += ex[i];
+            for (int i = 0; i < n_keep; ++i) sum += ex[i];
         sum = __shfl_sync(kFullMask, sum, 0);
         __syncwarp();
-        for (int i = lane; i < k; i += 32) ex[i] = ex[i] / sum;
+        for (int i = lane; i < n_keep; i += 32) ex[i] = ex[i] / sum;
         __syncwarp();
-        int cut = k;
+        int cut = n_keep;
         if (lane == 0) {
             double cum = 0.0;
-            for (int i = 0; i < k; ++i) {
+            for (int i = 0; i < n_keep; ++i) {
                 cum += ex[i];
                 if (cum >= (double) p.top_p) { cut = i + 1; break; }
             }
         }
         cut = __shfl_sync(kFullMask, cut, 0);
-        if (cut < p.min_keep) cut = p.min_keep < k ? p.min_keep : k;
-        n_keep = cut;
+        if (cut < p.min_keep) cut = p.min_keep < n_keep ? p.min_keep : n_keep;
+        n_keep = cut < n_keep ? cut : n_keep;
         __syncwarp();
     }
     if (p.min_p > 0.0f) {
@@ -921,9 +1083,11 @@ __device__ int sampled_probs_warp(const float* sel_logit, int k, const SamplerPa
         for (int i = 0; i < n_keep; ++i)
             if (sel_logit[i] < thresh) { n_keep = i; break; }
     }
-    float smx = sel_logit[0] * inv_t;
-    for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, sel_logit[i] * inv_t);
-    for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) (sel_logit[i] * inv_t) - (double) smx);
+    tail_temp_stage(sel_logit, n_keep, p, ex);
+    n_keep = tail_xtc(sel_logit, sel_ids, n_keep, p, t, ex);
+    float smx = sel_logit[0];
+    for (int i = 1; i < n_keep; ++i) smx = fmaxf(smx, sel_logit[i]);
+    for (int i = lane; i < n_keep; i += 32) ex[i] = exp((double) sel_logit[i] - (double) smx);
     __syncwarp();
     double sum = 0.0;
     if (lane == 0)
@@ -966,7 +1130,7 @@ spec_draft_merge_kernel(const int2* __restrict__ cand, int n_blocks, int nv, int
         if (lane == 0) { pick[0] = 0; prob[0] = 1.0f; ex[0] = 1.0; }
         __syncwarp();
     } else {
-        n_keep = sampled_probs_warp(sel_logit, k, p, ex);
+        n_keep = sampled_probs_warp(sel_logit, sel_ids, k, p, j, ex);
         if (lane == 0) {
             const float u = philox_uniform(p.seed, strata::core::coupled_draft_counter((int64_t) step_rec[0]) |
                                                        strata::core::kSpecCtrDraft);
@@ -1027,7 +1191,7 @@ spec_verify_merge_kernel(const int2* __restrict__ cand, int n_blocks, int n_voca
         if (lane == 0) { sel_ids[i] = id < n_vocab ? id : 0; sel_logit[i] = v; }
     });
     __syncwarp();
-    const int n_keep = sampled_probs_warp(sel_logit, k, p, ex);
+    const int n_keep = sampled_probs_warp(sel_logit, sel_ids, k, p, t, ex);
     const uint64_t pos = p.counter + (uint64_t) t;
     const int d = t < T - 1 ? dtok[t] : -1;
     const bool has_q = t < n_q;

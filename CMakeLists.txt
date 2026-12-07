@@ -278,6 +278,8 @@ add_library(strata_artifact INTERFACE)
 target_include_directories(strata_artifact INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(strata_artifact INTERFACE strata_warnings)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_grammar.cmake)
+
 add_executable(strata-gguf src/artifact/gguf_reader.cpp)
 target_link_libraries(strata-gguf PRIVATE strata_artifact)
 
@@ -386,10 +388,23 @@ if(STRATA_BUILD_TESTS)
 
   # #3797: the out-of-memory report at start (per card free/total, the largest other programs): the text is a pure
   # function; the driver query (NVML, loaded at run time) is only checked to be safe to call. No GPU needed.
+  find_package(Threads REQUIRED)
   add_executable(gpu_report_test tests/program/gpu_report_test.cpp)
   target_include_directories(gpu_report_test PRIVATE include)
   target_link_libraries(gpu_report_test PRIVATE ${CMAKE_DL_LIBS})
   add_test(NAME gpu_report_test COMMAND gpu_report_test)
+
+  add_executable(video_decode_test
+    tests/core/video_decode_test.cpp
+    src/vision/ffmpeg_api.cpp
+    src/vision/video.cpp
+    src/vision/preprocess_video.cpp
+  )
+  target_include_directories(video_decode_test PRIVATE include)
+  target_link_libraries(video_decode_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
+  target_compile_features(video_decode_test PRIVATE cxx_std_17)
+  add_test(NAME video_decode_test COMMAND video_decode_test)
+  set_tests_properties(video_decode_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # #3702: the later-stage reserve of the layer split search (header-only arithmetic, pinned against the old expression)
   add_executable(stage_reserve_test tests/program/stage_reserve_test.cpp)
@@ -440,6 +455,16 @@ if(STRATA_BUILD_TESTS)
   add_executable(low_vram_rules_test src/core/low_vram_rules_test.cpp)
   target_include_directories(low_vram_rules_test PRIVATE include)
   add_test(NAME low_vram_rules_test COMMAND low_vram_rules_test)
+
+  # the single-card expert tier admission and placement rules (header-only, no GPU): window, uses, slots per layer, victims
+  add_executable(tier_policy_test tests/core/tier_policy_test.cpp)
+  target_include_directories(tier_policy_test PRIVATE include)
+  add_test(NAME tier_policy_test COMMAND tier_policy_test)
+
+  # an exact --expert-cache count: the 256-byte slot stride of the blobs and the one-line refusal (header-only, no GPU)
+  add_executable(exact_slots_test tests/core/exact_slots_test.cpp)
+  target_include_directories(exact_slots_test PRIVATE include)
+  add_test(NAME exact_slots_test COMMAND exact_slots_test)
 
   # the chunk a prompt piece below the walk floor lends its buffers for (the staged layout, not the rounded chunk's streamed one): header-only rule, no GPU
   add_executable(loan_rules_test tests/prefill/loan_rules_test.cpp)

@@ -9,8 +9,10 @@
 //                 [--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto]
 // Flash attention defaults to auto, and to off on the CPU when ggml is built with AVX-512 (see main).
 //
-// Resident: prints "READY <n_embd>", then per stdin line
+// Resident: prints "VIDEO on|off ..." and "READY <n_embd>", then per stdin line
 //   ENC <image path> <output path>   ->  "OK <n_tokens> <nx> <ny> <ms>"  or  "ERR <message>"
+//   ENCV <video> <output> [fps=F] [max_frames=N] [max_tokens=N]
+//                                    ->  "OK <groups> <nx> <ny> <ms> <time,time,...>"  or  "ERR <message>"
 //   QUIT
 // The output file is one or more records  int32 {0x31455653 'SVE1', n_tokens, nx, ny, n_embd}  then
 // float32 [n_tokens][n_embd], row i at grid position (x = i % nx, y = i / nx), in prompt order: one record for a
@@ -21,6 +23,8 @@
 #include "llama.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#include "strata/vision/ffmpeg_api.hpp"
+#include "strata/vision/video.hpp"
 
 #include <algorithm>
 #include <array>
@@ -71,6 +75,11 @@ int main(int argc, char** argv) {
             if (i + 1 >= argc) { std::fprintf(stderr, "%s needs a value\n", a.c_str()); std::exit(2); }
             return argv[++i];
         };
+        if (a == "--help" || a == "-h") {
+            std::printf("usage: strata-vision --mmproj <mmproj.gguf> --model <model.gguf> [--gpu] [--threads N] "
+                        "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto]\n");
+            return 0;
+        }
         if (a == "--mmproj") mmproj = next();
         else if (a == "--model") model = next();
         else if (a == "--gpu") gpu = true;
@@ -185,6 +194,7 @@ int main(int argc, char** argv) {
         mtmd_input_chunks_free(chunks);
         if (bm) mtmd_bitmap_free(bm);
     }
+    std::printf("%s\n", strata::vision::video_line().c_str());
     std::printf("READY %d\n", n_embd);
     std::fflush(stdout);
 
@@ -192,6 +202,101 @@ int main(int argc, char** argv) {
     while (std::getline(std::cin, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
         if (line == "QUIT") break;
+        if (line.rfind("ENCV ", 0) == 0) {
+            const auto t0 = std::chrono::steady_clock::now();
+            std::string vid_path, out_path, err;
+            strata::vision::VideoOptions vo;
+            vo.group_tokens = max_tokens > 0 ? max_tokens : 4096;
+            if (max_tokens > 0) vo.max_tokens = max_tokens;
+            strata::vision::Video video;
+            if (!strata::vision::parse_encv(line, vid_path, out_path, vo, err) ||
+                !strata::vision::read_video(vid_path, vo, video, err)) {
+                std::printf("ERR %s\n", err.c_str());
+                std::fflush(stdout);
+                continue;
+            }
+
+            FILE* output = std::fopen(out_path.c_str(), "wb");
+            if (!output) {
+                std::printf("ERR cannot write %s\n", out_path.c_str());
+                std::fflush(stdout);
+                continue;
+            }
+            int recs0_nx = -1, recs0_ny = -1;
+            for (int gi = 0; gi < video.groups() && err.empty(); ++gi) {
+                const size_t frame_bytes = (size_t)video.canvas.w * (size_t)video.canvas.h * 3;
+                const uint8_t* rgb = video.frames.data() + (size_t)(2 * gi) * frame_bytes;
+                mtmd_bitmap* bitmap = mtmd_bitmap_init((uint32_t)video.canvas.w, (uint32_t)video.canvas.h,
+                                                       const_cast<uint8_t*>(rgb));
+                mtmd_input_chunks* chunks = mtmd_input_chunks_init();
+                if (!bitmap || !chunks) {
+                    err = "cannot allocate video image input";
+                } else {
+                    const std::string marker = mtmd_default_marker();
+                    mtmd_input_text text{marker.c_str(), marker.size(), false, true};
+                    const mtmd_bitmap* bitmaps[1] = {bitmap};
+                    if (mtmd_tokenize(ctx, chunks, &text, bitmaps, 1) != 0) {
+                        err = "the video frame could not be preprocessed";
+                    } else {
+                        const mtmd_input_chunk* image_chunk = nullptr;
+                        for (size_t c = 0; c < mtmd_input_chunks_size(chunks); ++c) {
+                            const mtmd_input_chunk* chunk = mtmd_input_chunks_get(chunks, c);
+                            if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_IMAGE) {
+                                image_chunk = chunk;
+                                break;
+                            }
+                        }
+                        if (!image_chunk) {
+                            err = "no image chunk for video frame";
+                        } else if (mtmd_encode_chunk(ctx, image_chunk) != 0) {
+                            err = "the video frame encoder failed";
+                        } else {
+                            const int n_all = (int)mtmd_input_chunk_get_n_tokens(image_chunk);
+                            if (n_all <= 0) {
+                                err = "the video frame encoder returned no tokens";
+                            } else {
+                                const mtmd_image_tokens* tokens = mtmd_input_chunk_get_tokens_image(image_chunk);
+                                const mtmd_decoder_pos last =
+                                    mtmd_image_tokens_get_decoder_pos(tokens, 0, (size_t)n_all - 1);
+                                int nx = (int)last.x + 1, ny = (int)last.y + 1;
+                                if (n_all > 1 && nx == n_all && ny == n_all) ny = 1;
+                                if (nx * ny != n_all) {
+                                    err = "the video frame encoder returned a tiled or irregular token grid";
+                                } else if (recs0_nx >= 0 && (nx != recs0_nx || ny != recs0_ny)) {
+                                    err = "video frames produced inconsistent token grids";
+                                } else {
+                                    recs0_nx = nx;
+                                    recs0_ny = ny;
+                                    const int32_t header[5] = {0x31455653, n_all, nx, ny, n_embd};
+                                    const float* embeddings = mtmd_get_output_embd(ctx);
+                                    if (!embeddings ||
+                                        std::fwrite(header, sizeof header, 1, output) != 1 ||
+                                        std::fwrite(embeddings, sizeof(float) * (size_t)n_embd, (size_t)n_all, output) !=
+                                            (size_t)n_all) {
+                                        err = "short write to " + out_path;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (chunks) mtmd_input_chunks_free(chunks);
+                if (bitmap) mtmd_bitmap_free(bitmap);
+            }
+            if (std::fclose(output) != 0 && err.empty()) err = "cannot finish writing " + out_path;
+            if (!err.empty()) {
+                std::printf("ERR %s\n", err.c_str());
+                std::fflush(stdout);
+                continue;
+            }
+            const double ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - t0)
+                                  .count();
+            std::printf("OK %d %d %d %.0f %s\n", video.groups(), recs0_nx, recs0_ny, ms,
+                        strata::vision::times_text(strata::vision::group_times(video.indices, video.fps)).c_str());
+            std::fflush(stdout);
+            continue;
+        }
         std::string img, out;
         if (!parse_enc(line, img, out)) { std::printf("ERR expected: ENC <image> <output>\n"); std::fflush(stdout); continue; }
         const auto t0 = std::chrono::steady_clock::now();

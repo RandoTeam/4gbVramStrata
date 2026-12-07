@@ -2313,6 +2313,11 @@ __global__ void route_kernel(const float* __restrict__ logits, int32_t* __restri
     const float rcp = 1.0f / warp_sum(sum);
 #pragma unroll
     for (int i = 0; i < REG; ++i) { v[i] *= rcp; if (isnan(v[i])) v[i] = -FLT_MAX; }
+    // A row with no finite logit arrives here as the -FLT_MAX the NaN clamp above stored, or as a -INFINITY the
+    // shuffle picked.  `selected_sum` is floored at 2^-14, so a -FLT_MAX pick over it is -INFINITY and poisons the
+    // combine; that pick takes weight 0 instead, and its id is kept a valid expert index.  Finite inputs (every
+    // v[i] is >= 0 after the normalization) take neither branch, so the indices and weights are the same bits.
+    constexpr int NE = REG * 32;
     float selected = 0.0f, selected_sum = 0.0f;
     for (int rank = 0; rank < KU; ++rank) {
         float best = v[0];
@@ -2325,9 +2330,12 @@ __global__ void route_kernel(const float* __restrict__ logits, int32_t* __restri
             const int oi = __shfl_xor_sync(0xffffffffu, ex, m);
             if (ob > best || (ob == best && oi < ex)) { best = ob; ex = oi; }
         }
-        if ((ex & 31) == lane) { v[ex / 32] = -INFINITY; selected_sum += best; }
-        if (lane == 0) ids[t * KU + rank] = ex;
-        if (rank == lane) selected = best;
+        const bool bad = !(best > -FLT_MAX);   // NaN, -INFINITY, or the clamp's -FLT_MAX: no finite logit
+        const float w = bad ? 0.0f : best;
+        const int id = (bad || ex < 0 || ex >= NE) ? 0 : ex;   // an expert table is never indexed out of bounds
+        if ((ex & 31) == lane && ex >= 0 && ex < NE) { v[ex / 32] = -INFINITY; selected_sum += w; }
+        if (lane == 0) ids[t * KU + rank] = id;
+        if (rank == lane) selected = w;
     }
     selected_sum = fmaxf(warp_sum(selected_sum), 6.103515625e-5f);
     if (lane < KU) wout[t * KU + lane] = selected / selected_sum;

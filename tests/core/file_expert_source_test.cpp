@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -40,6 +41,11 @@
 #define PSAPI_VERSION 2
 #include <windows.h>
 #include <psapi.h>
+#endif
+
+#if defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -195,8 +201,8 @@ void test_native_variable_layout() {
     using namespace strata::kernels::cpu;
     constexpr int64_t layers = 2;
     constexpr int64_t experts = 3;
-    constexpr int64_t embedding = 2560;
-    constexpr int64_t feed_forward = 640;
+    constexpr int64_t embedding = strata::core::kCompiledGeometry.n_embd;
+    constexpr int64_t feed_forward = strata::core::kCompiledGeometry.n_ff;
     TempDirectory dir;
 
     NativeFmt first_fmt, second_fmt;
@@ -598,6 +604,24 @@ void set_env(const char* name, const char* value) {
 #endif
 }
 
+// RAII: set one environment variable for a test body and put it back exactly as it was (including "was unset").
+struct ScopedEnv {
+    const char* name;
+    bool had = false;
+    std::string old;
+
+    ScopedEnv(const char* n, const char* value) : name(n) {
+        if (const char* prev = std::getenv(n)) {
+            had = true;
+            old = prev;
+        }
+        set_env(n, value);
+    }
+    ~ScopedEnv() { set_env(name, had ? old.c_str() : nullptr); }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+};
+
 // #286: the unbuffered file tier (Windows: FILE_FLAG_NO_BUFFERING; Linux: O_DIRECT + io_submit) hands out the same
 // bytes as the mapping - one blob at a time, a batch of adjacent experts (merged into one request), and copy_blob - and
 // never falls back to the mapping.  The pack lives in the working directory, not the temp directory: a tmpfs /tmp has
@@ -885,6 +909,199 @@ void test_io_prefetch() {
     require(!source.io_prefetch(), "io prefetch on a platform without it");
 #endif
     source.close();
+}
+
+#if defined(__linux__)
+// Evict experts.bin from the page cache, so the reads below are real ones: fsync what the writer left, then ask the
+// kernel to forget the pages.
+void drop_page_cache(const fs::path& file) {
+    const int fd = ::open(file.c_str(), O_RDONLY);
+    require(fd >= 0, "could not reopen experts.bin to drop its pages");
+    require(::fsync(fd) == 0, "fsync of experts.bin failed");
+    ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+    ::close(fd);
+}
+
+// A tmpfs (often /tmp) rejects O_DIRECT: the source then falls back to buffered pread, and the test says so instead of
+// failing.
+bool o_direct_supported(const fs::path& file) {
+    const int fd = ::open(file.c_str(), O_RDONLY | O_DIRECT);
+    if (fd < 0) return false;
+    void* raw = nullptr;
+    if (::posix_memalign(&raw, 4096, 4096) != 0 || raw == nullptr) {
+        ::close(fd);
+        return false;
+    }
+    size_t got = 0;
+    while (got < 4096) {
+        const ssize_t r = ::pread(fd, (uint8_t*) raw + got, 4096 - got, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        got += (size_t) r;
+    }
+    std::free(raw);
+    ::close(fd);
+    return got == 4096;
+}
+#endif
+
+// STRATA_CLOSED_GATE_IO: with the decode gate shut the pack still hands out the right bytes on all three settings of
+// the closed-gate read path (0 buffered, 1 buffered + O_DIRECT, 2 O_DIRECT only).  The pack lives in the working
+// directory, not /tmp: a tmpfs has no O_DIRECT.  BLOB is not 4 KiB-aligned, so the odd experts read at non-4-KiB
+// offsets and lengths and exercise the page rounding in read_direct_spans.
+void test_closed_gate_direct_io() {
+    using namespace strata::core;
+    using namespace strata::kernels::cpu;
+#if !defined(__linux__)
+    std::cout << "test_closed_gate_direct_io: skipped (not Linux)\n";
+#else
+    constexpr int64_t layers = 3;
+    constexpr int64_t experts = 5;
+    const uint64_t layer_bytes = (uint64_t) experts * BLOB;
+    const uint64_t total = (uint64_t) layers * layer_bytes;
+    TempDirectory dir(fs::current_path());
+    std::string err;
+    require(expert_layout_load(dir.path.string(), layers, experts, err), "could not load canonical layout: " + err);
+    std::vector<uint8_t> bytes((size_t) total);
+    uint64_t x = 0xD1B54A32D192ED03ull;
+    for (uint8_t& b : bytes) {
+        x = x * 6364136223846793005ull + 1442695040888963407ull;
+        b = (uint8_t) (x >> 56);
+    }
+    {
+        std::ofstream out(dir.path / "experts.bin", std::ios::binary | std::ios::trunc);
+        out.write((const char*) bytes.data(), (std::streamsize) bytes.size());
+        require((bool) out, "could not write the synthetic experts.bin");
+    }
+    const bool direct_ok = o_direct_supported(dir.path / "experts.bin");
+    ScopedEnv ring("STRATA_DIRECT_PF_RING", "0");
+    ScopedEnv gate("STRATA_IO_PF_GATE", "1");
+    const int64_t want[4][2] = {{0, 1}, {1, 3}, {2, 4}, {0, 2}};
+    for (const char* mode : {"0", "1", "2"}) {
+        ScopedEnv closed("STRATA_CLOSED_GATE_IO", mode);
+        drop_page_cache(dir.path / "experts.bin");
+        FileExpertSource source;
+        require(source.open(dir.path.string(), layers, experts, err), "could not map the synthetic pack: " + err);
+        source.set_io_prefetch(true, 2);
+        source.set_gate_open_for_test(false);
+        {
+            FileExpertSource::DecodeScope dec;
+            std::vector<uint8_t> copy((size_t) BLOB);
+            for (const auto& w : want) {
+                const size_t off = (size_t) (w[0] * (int64_t) layer_bytes + w[1] * (int64_t) BLOB);
+                // copy_blob first: blob() would fault the pages into the page cache and hide a real pread from it.
+                require(source.copy_blob(w[0], w[1], copy.data()) &&
+                            std::memcmp(copy.data(), bytes.data() + off, (size_t) BLOB) == 0,
+                        std::string("a closed-gate copy_blob differs from the file, mode ") + mode);
+                const uint8_t* b = source.blob(w[0], w[1]);
+                require(b != nullptr, std::string("a closed-gate blob lookup failed, mode ") + mode);
+                require(std::memcmp(b, bytes.data() + off, (size_t) BLOB) == 0,
+                        std::string("a closed-gate blob differs from the file, mode ") + mode);
+            }
+        }
+        const FileExpertSource::IoCounters c = source.io_counters();
+        std::cout << "test_closed_gate_direct_io: mode " << mode << " pread " << c.pread_bytes << " B, cached "
+                  << c.cached_bytes << " B, uncached " << c.uncached_bytes << " B, direct "
+                  << source.io_direct_bytes() << " B: bytes OK\n";
+        if (std::strcmp(mode, "0") == 0) {
+            require(c.pread_bytes == 0 && source.io_direct_bytes() == 0,
+                    "closed-gate mode 0 performed file pread/direct I/O");
+        } else if (std::strcmp(mode, "1") == 0) {
+            require(c.pread_bytes >= 4 * BLOB && source.io_direct_bytes() == 0,
+                    "closed-gate mode 1 did not pread all 4 uncached blobs through buffered fd");
+        } else if (direct_ok) {
+            require(source.io_direct_bytes() >= 4 * BLOB,
+                    "closed-gate mode 2 fell back instead of reading all 4 blobs (including EOF tail) via O_DIRECT");
+        } else {
+            std::cout << "test_closed_gate_direct_io: O_DIRECT read rejected here (tmpfs?), buffered pread fallback;"
+                         " io_direct_bytes not asserted\n";
+        }
+        source.close();
+    }
+    std::cout << "test_closed_gate_direct_io: PASS\n";
+#endif
+}
+
+// STRATA_DIRECT_PF_RING + STRATA_DIRECT_PF_SLOTS: the gate-closed read-ahead never holds more stage buffers than the
+// slot count, however many predictions are queued, and the demanded blobs are still exact.
+void test_direct_pf_ring_bound() {
+    using namespace strata::core;
+    using namespace strata::kernels::cpu;
+#if !defined(__linux__)
+    std::cout << "test_direct_pf_ring_bound: skipped (not Linux)\n";
+#else
+    constexpr int64_t layers = 6;
+    constexpr int64_t experts = 10;
+    constexpr int64_t slots = 4;
+    const uint64_t layer_bytes = (uint64_t) experts * BLOB;
+    const uint64_t total = (uint64_t) layers * layer_bytes;
+    TempDirectory dir(fs::current_path());
+    std::string err;
+    require(expert_layout_load(dir.path.string(), layers, experts, err), "could not load canonical layout: " + err);
+    std::vector<uint8_t> bytes((size_t) total);
+    uint64_t x = 0xD1B54A32D192ED03ull;
+    for (uint8_t& b : bytes) {
+        x = x * 6364136223846793005ull + 1442695040888963407ull;
+        b = (uint8_t) (x >> 56);
+    }
+    {
+        std::ofstream out(dir.path / "experts.bin", std::ios::binary | std::ios::trunc);
+        out.write((const char*) bytes.data(), (std::streamsize) bytes.size());
+        require((bool) out, "could not write the synthetic experts.bin");
+    }
+    ScopedEnv stage("STRATA_IO_PF_STAGE", "1");
+    ScopedEnv ring("STRATA_DIRECT_PF_RING", "1");
+    ScopedEnv slot_env("STRATA_DIRECT_PF_SLOTS", "4");
+    ScopedEnv closed("STRATA_CLOSED_GATE_IO", "2");
+    ScopedEnv gate("STRATA_IO_PF_GATE", "1");
+    drop_page_cache(dir.path / "experts.bin");
+    FileExpertSource source;
+    require(source.open(dir.path.string(), layers, experts, err), "could not map the synthetic pack: " + err);
+    source.set_io_prefetch(true, 2);
+    source.set_gate_open_for_test(false);
+    require(source.io_prefetch(), "io prefetch did not turn on");
+    const bool ring_open = source.read_ahead_open();
+    FileExpertSource::DecodeScope dec;
+    const int64_t preds[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    const auto queue_and_bound = [&](int64_t layer, const char* wave) {
+        source.warm(layer, preds, 10);
+        require(source.stage_ahead_live() <= slots,
+                std::string("the read-ahead holds more than ") + std::to_string(slots) + " stage buffers (" + wave + ")");
+        for (int i = 0; i < 20; ++i) {   // up to 100 ms in 5 ms samples, the bound held at every one
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            require(source.stage_ahead_live() <= slots,
+                    std::string("the read-ahead exceeded ") + std::to_string(slots) + " stage buffers while draining (" +
+                        wave + ")");
+        }
+    };
+    if (!ring_open) {
+        std::cout << "test_direct_pf_ring_bound: O_DIRECT unavailable here, ring bound check skipped\n";
+        source.warm(1, preds, 10);
+    } else {
+        queue_and_bound(1, "first wave");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));   // let the workers drain the first wave
+        // Advance the epoch strictly through every layer without opening a new window: the ring must stay bounded.
+        for (int64_t l = 0; l < layers; ++l) source.begin_layer(l, nullptr, 0);
+        require(source.stage_ahead_live() <= slots, "epoch advance broke direct pf ring slot bound");
+        queue_and_bound(5, "second wave");
+        require(source.io_direct_bytes() > 0, "direct pf ring read nothing via O_DIRECT");
+    }
+    std::vector<uint8_t> copy((size_t) BLOB);
+    constexpr int64_t read_layer = 5;
+    for (int64_t e = 0; e < 10; ++e) {
+        const size_t off = (size_t) (read_layer * layer_bytes + e * BLOB);
+        require(source.copy_blob(read_layer, e, copy.data()) && std::memcmp(copy.data(), bytes.data() + off, (size_t) BLOB) == 0,
+                "a ring-bound copy_blob differs from the file");
+        const uint8_t* b = source.blob(read_layer, e);
+        require(b != nullptr, "a ring-bound blob lookup failed");
+        require(std::memcmp(b, bytes.data() + off, (size_t) BLOB) == 0, "a ring-bound blob differs from the file");
+    }
+    std::string why;
+    require(source.end_startup_unbuffered(why), why);
+    source.close();
+    require(source.stage_ahead_live() == 0, "stage buffers survived the close");
+    std::cout << "test_direct_pf_ring_bound: PASS\n";
+#endif
 }
 
 void test_rotating_source(bool rotate, bool pin) {
@@ -1182,6 +1399,8 @@ int main(int argc, char** argv) {
         test_canonical_layout();
         test_unbuffered_reads();
         test_io_prefetch();
+        test_closed_gate_direct_io();
+        test_direct_pf_ring_bound();
 #if defined(STRATA_NATIVE_EXPERTS)
         test_native_variable_layout();
 #endif

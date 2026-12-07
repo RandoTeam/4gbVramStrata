@@ -5165,6 +5165,14 @@ void fused_gr_persist_init() {
     if (dev < 0 || dev >= 64 || hcp::g_dev[dev].tried) return;
     hcp::DevState& st = hcp::g_dev[dev];
     st.tried = true;
+#if !defined(__HIPCC__)
+    // The persistent read is a HIP-only path (Strata 9f7f0a994a): on CUDA the variable is refused HERE, before the
+    // ~12 device buffers below and the 80-block self-check, so STRATA_HC_PERSIST=1 cannot poison the host pinned
+    // allocations that follow it in a run.
+    std::fprintf(stderr, "strata hc: CUDA%d: STRATA_HC_PERSIST=1 is off here: the persistent read is a HIP path "
+                         "(this build keeps the default read)\n", dev);
+    return;
+#endif
     cudaDeviceProp prop{};
     cudaGetDeviceProperties(&prop, dev);
     if (prop.warpSize != 32) {

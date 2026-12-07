@@ -1754,10 +1754,21 @@ namespace {
 // streamed run lends the prompt path exactly the slots a resident one does (a lent expert runs on the CPU, which
 // rounds differently: without this an A/B compares two expert placements as well as two KV placements)
 bool stage_own() { static const bool v = std::getenv("STRATA_KV_STAGE_OWN") != nullptr; return v; }
+// STRATA_PREFILL_KV_MAP (opt-in, default off): a streamed layer's K/V is read during the prompt through the
+// residency map (`kv_stream_resolve` before each attention batch) instead of a staging pool holding every page of
+// the layer, so the prompt path allocates no staging pool at all.  The VRAM a run needs drops by that pool's size.
+bool prefill_kv_map_on() {
+    static const bool v = [] {
+        const char* e = std::getenv("STRATA_PREFILL_KV_MAP");
+        return e != nullptr && (std::strcmp(e, "1") == 0 || std::strcmp(e, "true") == 0 || std::strcmp(e, "TRUE") == 0);
+    }();
+    return v;
+}
 void take_stage(Alloc& o_borrowed, const core::SessionState& ss, const strata::kernels::QsaShapes& s,
                 strata::kernels::KvHostPools& st, bool& ok) {
     const core::QsaState& q0 = ss.qsa_states[ss.qsa_primary()];
     if (q0.kv_mode != 1) return;
+    if (prefill_kv_map_on()) return;
     if (stage_own() && o_borrowed.count_only) return;
     Alloc own;
     own.owned = o_borrowed.owned;
@@ -1786,6 +1797,88 @@ strata::kernels::QsaAttnPools pools_of(const strata::kernels::KvHostPools& h, co
     p.k_q4 = h.k_q4; p.v_q4 = h.v_q4;
     p.page_table = table;
     return p;
+}
+// one QSA layer's prompt attention (run_impl and lm_run share it): the matrix-core kernel over the whole chunk where it
+// takes it, the pattn kernel (CUDA / HIP, STRATA_PATTN_SM60) or the decode kernel otherwise, and the output gate.
+// `use_kv_map` (STRATA_PREFILL_KV_MAP) means the K/V is read through the residency map, so the layer has no staging
+// pool: a streamed layer without the map reads its staging pool, every other run the session's resident pools.
+// out_any_gated: the fused gate ran for at least one batch (the STRATA_QSA_FUSE_GATE log line).
+void run_qsa_attention(Prefill::Impl& m, const core::QsaState& st, const strata::kernels::QsaShapes& s, int64_t p0, int64_t T,
+                       int64_t ld_a, bool try_pattn, bool use_kv_map, void* stream, bool& out_any_gated) {
+    const bool staged = st.kv_mode == 1 && !use_kv_map;
+    const strata::kernels::QsaAttnPools pools = staged ? pools_of(m.stage, m.ident_table) : core::qsa_attn_pools(st);
+    const int64_t ld_h = ld_a > 0 ? ld_a : ZV;
+    static const bool old_attn = std::getenv("STRATA_PROMPT_ATTN_OLD") != nullptr;
+    // STRATA_PREFILL_KV_MAP: this layer's K/V is read through the residency map instead of a staging pool, so
+    // `kv_stream_resolve` makes the blocks a batch selects resident before that batch's attention.  A batch is as many
+    // queries as the map holds blocks for at once (n_q x (cap / page_size + 2)); a map that holds the whole chunk runs
+    // it in one batch, exactly the single launch the staging pool path makes.
+    int64_t resolve_batch = T;
+    if (use_kv_map) {
+        if (s.page_size <= 0) {
+            std::fprintf(stderr, "prefill: STRATA_PREFILL_KV_MAP invalid QSA page_size=%lld\n", (long long) s.page_size);
+            std::exit(1);
+        }
+        const int64_t total_blocks = (p0 + T + s.page_size - 1) / s.page_size;
+        const int64_t blocks_per_q = (m.cap + s.page_size - 1) / s.page_size + 2;
+        if (total_blocks > st.map.n_slots && blocks_per_q > st.map.n_slots) {
+            std::fprintf(stderr, "prefill: STRATA_PREFILL_KV_MAP requires at least %lld resident KV slots per query (map has %lld)\n", (long long) blocks_per_q, (long long) st.map.n_slots);
+            std::exit(1);
+        }
+        resolve_batch = (total_blocks <= st.map.n_slots) ? T : std::max<int64_t>(1, st.map.n_slots / blocks_per_q);
+    }
+    for (int64_t rq0 = 0; rq0 < T; rq0 += resolve_batch) {
+        const int64_t rnb = std::min(resolve_batch, T - rq0);
+        // the resident pools (`core::qsa_attn_pools`), never the host copy: the copy kernel reads the slots' device
+        // pointers, so the host pools here would resolve a batch against host addresses (core/layer.cpp:1034)
+        if (use_kv_map)
+            strata::kernels::kv_stream_resolve(st.map, pools, st.host, core::qsa_kv_format(st),
+                                               m.sel_ids + rq0 * m.cap,
+                                               m.steps_dev + rq0 * strata::kernels::kStepCount, rnb, m.cap, s, stream);
+        const bool gated = !old_attn && !st.kv_rot && !st.kv_hybrid && qsa_fuse_gate() &&
+                           strata::kernels::qsa_prompt_attn_batch_gated(m.q + rq0 * kQW, pools, m.sel_ids + rq0 * m.cap,
+                                                                       m.steps_dev + rq0 * strata::kernels::kStepCount,
+                                                                       m.cap, s, m.Qf + rq0 * kQFull,
+                                                                       m.attn_h + rq0 * ld_h, ld_h, rnb, stream);
+        out_any_gated = out_any_gated || gated;
+        if (!gated) {
+            // perf-review D-1: the whole chunk on tensor cores, one block per (query, KV head), FP32-level accuracy but
+            // not bitwise (qsa_prompt_attn.hpp); its output gate in the epilogue is the path above.  Q4_0 KV, or
+            // STRATA_PROMPT_ATTN_OLD=1: the decode kernel, 32 queries at a time (K8V4 runs the tensor kernel's mode 3:
+            // INT8 K, V dequantized from its q4_0 blocks to fp16 at gather).
+            bool done = !old_attn && strata::kernels::qsa_prompt_attn_batch(
+                                          m.q + rq0 * kQW, pools, m.sel_ids + rq0 * m.cap,
+                                          m.steps_dev + rq0 * strata::kernels::kStepCount, m.cap, s, m.attn + rq0 * kQW,
+                                          rnb, stream);
+#if !defined(STRATA_GPU_METAL)   // qsa_pattn.cu is in the CUDA / HIP kernel library only
+            if (!done && try_pattn) {
+                // STRATA_PATTN_SM60=1 (qsa_pattn.hpp, sm_6x, int8 K/V): the decode kernels' output bit for bit from a
+                // score kernel and a value kernel that merges as it folds (no partials, no merge kernel), ~100 queries a
+                // batch in the same scratch; any refusal or launch failure runs the loop below
+                done = strata::kernels::pattn_mode() != 0 &&
+                       strata::kernels::qsa_pattn_batch(m.q + rq0 * kQW, pools, m.sel_ids + rq0 * m.cap,
+                                                        m.steps_dev + rq0 * strata::kernels::kStepCount, m.cap, s,
+                                                        m.attn_scratch,
+                                                        (uint64_t) m.attn_batch *
+                                                            strata::kernels::qsa_decode_attn_scratch_floats(m.cap, s),
+                                                        m.attn + rq0 * kQW, rnb, stream);
+            }
+#endif
+            if (!done)
+                for (int64_t t0 = 0; t0 < rnb; t0 += m.attn_batch) {
+                    const int64_t nb = std::min(m.attn_batch, rnb - t0);
+                    strata::kernels::qsa_decode_attn_batch(
+                        m.q + (rq0 + t0) * kQW, pools, m.sel_ids + (rq0 + t0) * m.cap,
+                        m.steps_dev + (rq0 + t0) * strata::kernels::kStepCount, m.cap, s, m.attn_scratch,
+                        m.attn + (rq0 + t0) * kQW, nb, stream);
+                }
+        }
+        if (st.kv_rot || st.kv_hybrid)
+            strata::kernels::fwht256_inplace_cuda(m.attn + rq0 * kQW, rnb * kNHead, stream);
+        // the batch's own gate: a chunk whose tensor kernel refused some batches still writes the rows it did gate, so a
+        // chunk-wide decision would mis-gate a mixed chunk (the fused kernel already wrote its rows to m.attn_h)
+        if (!gated) gate_attn(m.attn + rq0 * kQW, m.Qf + rq0 * kQFull, m.attn_h + rq0 * ld_h, rnb, stream, ld_h);
+    }
 }
 }  // namespace
 
@@ -2666,7 +2759,7 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
         (void) cudaGetLastError();
         std::fprintf(stderr, "prefill: STRATA_PLE_COPY_STREAM=1: the upload stream could not be created, the PLE rows go up on the compute stream\n");
     }
-    if (ss.qsa_states[ss.qsa_primary()].kv_mode == 1) {   // KV streaming: the staging pool's identity page table
+    if (ss.qsa_states[ss.qsa_primary()].kv_mode == 1 && !prefill_kv_map_on()) {   // KV streaming: the staging pool's identity page table
         const int64_t pages = ss.qsa_states[ss.qsa_primary()].n_pages;
         std::vector<int32_t> ident((size_t) pages);
         for (int64_t i = 0; i < pages; ++i) ident[(size_t) i] = (int32_t) i;
@@ -2675,6 +2768,12 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
             ok = false;
         else
             m.owned.push_back(m.ident_table);
+    } else if (ss.qsa_states[ss.qsa_primary()].kv_mode == 1) {
+        static bool told = false;
+        if (!told) {
+            told = true;
+            std::fprintf(stderr, "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)\n");
+        }
     }
     if (!ok) { err = "prefill: host buffers or events for a chunk of " + std::to_string(chunk) + " tokens"; return false; }
 #if defined(STRATA_USE_HIP) && defined(__linux__)
@@ -4652,7 +4751,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
         for (int64_t l = 0; l < LB; ++l) (core::is_qsa_layer(g, l) ? qsa_index : gdn_index) += 1;
         int64_t kv_pending = -1;
         auto kv_prefetch_after = [&](int64_t layer, int64_t ordinal) -> bool {
-            if (!kv_prefetch || p0 <= 0) return true;
+            if (!kv_prefetch || p0 <= 0 || prefill_kv_map_on()) return true;
             if (kv_pending >= 0) return true;   // one staging pool: the pending prefetch has not been consumed yet
             for (int64_t l = layer; l < LE; ++l) {
                 if (!core::is_qsa_layer(g, l)) continue;
@@ -5304,7 +5403,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     }
                     // KV streaming: this layer's cells [0, p0) come in from the host copy to the staging pool, and the
                     // chunk's cells go to the host copy, the staging pool, and the VRAM slots of resident blocks
-                    const bool staged = st.kv_mode == 1;
+                    const bool use_kv_map = st.kv_mode == 1 && prefill_kv_map_on();
+                    const bool staged = st.kv_mode == 1 && !use_kv_map;
                     if (staged) {
                         pt.mark(kPfKvStage, cs);
                         if (kv_pending == qsa_index) {
@@ -5587,18 +5687,10 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             }
                         }
                     }
-                    const strata::kernels::QsaAttnPools pools = staged ? pools_of(m.stage, m.ident_table)
-                                                                       : core::qsa_attn_pools(st);
                     pt.mark(kPfQsaAttn, cs);
-                    // perf-review D-1: the whole chunk on tensor cores, one block per (query, KV head), FP32-level
-                    // accuracy but not bitwise (qsa_prompt_attn.hpp). Q4_0 KV, or STRATA_PROMPT_ATTN_OLD=1: the
-                    // decode kernel, 32 queries at a time (K8V4 runs the tensor kernel's mode 3: INT8 K,
-                    // V dequantized from its q4_0 blocks to fp16 at gather)
-                    static const bool old_attn = std::getenv("STRATA_PROMPT_ATTN_OLD") != nullptr;
                     const int64_t ld_a = pf_pad() && T >= std::max<int64_t>(pf_switch_min_t(), 64) ? ZV + ZV_PAD : 0;
-                    const bool gated = !old_attn && !st.kv_rot && !st.kv_hybrid && qsa_fuse_gate() &&
-                                       strata::kernels::qsa_prompt_attn_batch_gated(m.q, pools, m.sel_ids, m.steps_dev, m.cap, s, m.Qf,
-                                                                                    m.attn_h, ld_a > 0 ? ld_a : ZV, T, m.cs);
+                    bool gated = false;
+                    run_qsa_attention(m, st, s, p0, T, ld_a, true, use_kv_map, m.cs, gated);
                     {
                         static bool told = false;   // once: which of the two fusions this run took
                         if (!told) {
@@ -5607,27 +5699,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                          qsa_fuse_nr() ? "on" : "off", gated ? "on" : "off");
                         }
                     }
-                    // STRATA_PATTN_SM60=1 (qsa_pattn.hpp, sm_6x, int8 K/V): the decode kernels' output bit for bit from a
-                    // score kernel and a value kernel that merges as it folds (no partials, no merge kernel), ~100
-                    // queries a batch in the same scratch; any refusal or launch failure runs the loop below
-                    if (!gated && (old_attn || !strata::kernels::qsa_prompt_attn_batch(m.q, pools, m.sel_ids, m.steps_dev, m.cap, s,
-                                                                                        m.attn, T, m.cs)))
-#if !defined(STRATA_GPU_METAL)   // qsa_pattn.cu is in the CUDA / HIP kernel library only
-                        if (!(strata::kernels::pattn_mode() != 0 &&
-                              strata::kernels::qsa_pattn_batch(m.q, pools, m.sel_ids, m.steps_dev, m.cap, s, m.attn_scratch,
-                                                               (uint64_t) m.attn_batch *
-                                                                   strata::kernels::qsa_decode_attn_scratch_floats(m.cap, s),
-                                                               m.attn, T, m.cs)))
-#endif
-                        for (int64_t t0 = 0; t0 < T; t0 += m.attn_batch) {
-                            const int64_t nb = std::min(m.attn_batch, T - t0);
-                            strata::kernels::qsa_decode_attn_batch(m.q + t0 * kQW, pools, m.sel_ids + t0 * m.cap,
-                                                                   m.steps_dev + t0 * strata::kernels::kStepCount, m.cap,
-                                                                   s, m.attn_scratch, m.attn + t0 * kQW, nb, m.cs);
-                        }
-                    if (st.kv_rot || st.kv_hybrid) strata::kernels::fwht256_inplace_cuda(m.attn, T * kNHead, m.cs);
                     pt.mark(kPfQsa, cs);
-                    if (!gated) gate_attn(m.attn, m.Qf, m.attn_h, T, m.cs, ld_a);
                     if (!native_proj(m.gemm, wo, m.attn_h, m.bo, T, v.name("attn_output.weight"), err, 0, ld_a)) return false;
                     ++qsa_index;
                     if (!kv_prefetch_after(l + 1, qsa_index)) return false;
@@ -9467,7 +9539,8 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
                             rms_rows(m.Kc, (const float*) wkn->data, T * 2, 256, 256, EPS, cs);
                             rope(m.Kc, T, 2, 256, 512, p0, strata::kernels::rope_scaling(), cs);
                         }
-                        const bool staged = st.kv_mode == 1;
+                        const bool use_kv_map = st.kv_mode == 1 && prefill_kv_map_on();
+                        const bool staged = st.kv_mode == 1 && !use_kv_map;
                         if (staged) {
                             pt.mark(kPfKvStage, cs);
                             strata::kernels::kv_stage_from_host(pools_of(m.stage, m.ident_table), st.host,
@@ -9557,24 +9630,11 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
                             strata::kernels::qsa_block_topk(m.sel_scores, steps0, nb, m.max_blocks, m.cap, s,
                                                             m.sel_ids + q0 * m.cap, cs, active);
                         }
-                        const strata::kernels::QsaAttnPools pools = staged ? pools_of(m.stage, m.ident_table)
-                                                                           : core::qsa_attn_pools(st);
                         pt.mark(kPfQsaAttn, cs);
-                        static const bool old_attn = std::getenv("STRATA_PROMPT_ATTN_OLD") != nullptr;
-                        const bool gated = !old_attn && !st.kv_rot && !st.kv_hybrid && qsa_fuse_gate() &&
-                                           strata::kernels::qsa_prompt_attn_batch_gated(m.q, pools, m.sel_ids, m.steps_dev, m.cap, s,
-                                                                                        m.Qf, m.attn_h, ZV, T, cs);
-                        if (!gated && (old_attn || !strata::kernels::qsa_prompt_attn_batch(m.q, pools, m.sel_ids, m.steps_dev, m.cap, s,
-                                                                                            m.attn, T, cs)))
-                            for (int64_t q0 = 0; q0 < T; q0 += m.attn_batch) {
-                                const int64_t nb = std::min(m.attn_batch, T - q0);
-                                strata::kernels::qsa_decode_attn_batch(m.q + q0 * kQW, pools, m.sel_ids + q0 * m.cap,
-                                                                       m.steps_dev + q0 * strata::kernels::kStepCount, m.cap,
-                                                                       s, m.attn_scratch, m.attn + q0 * kQW, nb, cs);
-                            }
-                        if (st.kv_rot || st.kv_hybrid) strata::kernels::fwht256_inplace_cuda(m.attn, T * kNHead, cs);
+                        bool gated = false;
+                        run_qsa_attention(m, st, s, p0, T, /*ld_a=*/0, /*try_pattn=*/false, use_kv_map, cs, gated);
+                        (void) gated;
                         pt.mark(kPfQsa, cs);
-                        if (!gated) gate_attn(m.attn, m.Qf, m.attn_h, T, cs);
                         if (!native_proj(m.gemm, wo, m.attn_h, m.bo, T, v.name("attn_output.weight"), err)) return false;
                         ++qsa_index;
                     } else {

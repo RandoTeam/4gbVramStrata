@@ -350,6 +350,10 @@ public:
         return p->lm_mid_;
     }
 
+    /// The run's private state (defined in prefill.cpp).  The name is public so the anonymous-namespace prompt helpers
+    /// in prefill.cpp can take a `Prefill::Impl&`; the object itself stays out of reach (`impl_` is private below).
+    struct Impl;
+
 private:
     static uint64_t bytes_needed_impl(const core::ModelGeometry& g, const core::SessionState& ss, int64_t chunk,
                                       bool owned_pages, bool src, int64_t tail = -1);
@@ -402,7 +406,6 @@ private:
 
     bool carve(std::size_t T, void* alloc);   // the device buffers of a chunk (prefill.cpp's Alloc)
     void release();                          // the destructor's cleanup (also `reset`'s)
-    struct Impl;
     std::unique_ptr<Impl> impl_;
     PrefillStats stats_;
 };

@@ -314,6 +314,10 @@ int64_t qsa_kv_resident();
 int64_t qsa_kv_resident_min();
 /// Pinned host bytes the streamed states hold (their host copies).
 uint64_t qsa_kv_host_bytes();
+/// Exact resident device (VRAM) bytes of the QSA K/V the QSA layers hold at `max_cells`: the elastic pools' mapped
+/// chunks when those layers are elastic, else every layer's sized slots (`n_qsa_layers` x `kv_pool_bytes`).  The
+/// streamed layers' host copies are RAM, not device (qsa_kv_host_bytes).  `ring_cells` as in qsa_state_bytes.
+uint64_t qsa_kv_device_bytes(const ModelGeometry& g, int64_t max_cells, int64_t ring_cells = 0);
 /// Plan v0.3 P7: store K/V as INT8 with FP16 scales per 64 values (half the VRAM of FP16). Set before sizing and
 /// initializing the session; default off until gate G-C accepts it.
 void qsa_set_kv_int8(bool enabled);

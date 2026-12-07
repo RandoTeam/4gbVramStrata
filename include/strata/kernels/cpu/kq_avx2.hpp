@@ -1,6 +1,7 @@
-// include/strata/kernels/cpu/kq_avx2.hpp - AVX-2 multi-token dot products for Unsloth UD-Q4_K_XL's expert formats
-// (Q4_K gate/up against Q8_K activations; Q5_1 down against Q8_1, Q8_0 down against Q8_0), bit-exact against
-// ggml-cpu's AVX2 vec_dot for every token.  See src/kernels/cpu/kq_avx2.cpp.
+// include/strata/kernels/cpu/kq_avx2.hpp - AVX-2 multi-token dot products for the expert formats this fork ships:
+// Q2_K, Q3_K, Q4_K, Q5_K, Q6_K gate/up against Q8_K activations (UD-Q5_K_XL), Q5_1 against Q8_1 and Q5_0 / Q8_0
+// against Q8_0 (UD-Q4_K_XL), bit-exact against ggml-cpu's AVX2 vec_dot for every token.  Ported from Basalt
+// v0.7.0's kq_avx2.cpp; see src/kernels/cpu/kq_avx2.cpp.
 #pragma once
 
 #include <cstddef>
@@ -8,7 +9,8 @@
 
 namespace strata::kernels::cpu {
 
-/// Q4_K (12), Q5_1 (7), Q8_0 (8).
+/// Q2_K (10), Q3_K (11), Q4_K (12), Q5_K (13), Q6_K (14), Q5_0 (6), Q5_1 (7), Q8_0 (8).  Defined in native_expert.cpp
+/// (#795): this header is used from -mavx2 translation units, which must not answer questions about the host CPU.
 bool kq256_supported(int ggml_type) noexcept;
 /// ff[t][r] = silu(gate_r . a[t]) * (up_r . a[t]), rows [r0, r1); gate rows at blob, up rows at blob + up_off.
 void kq256_gu_rows(int ggml_type, const uint8_t* blob, size_t gu_row, size_t up_off, int n, const void* const* act,

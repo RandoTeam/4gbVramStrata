@@ -149,11 +149,11 @@ struct PhiloxRound {
     }
 };
 
-float host_philox_uniform(uint64_t seed, uint64_t counter) {
+float host_philox_uniform(uint64_t seed, uint64_t counter, uint32_t purpose = 0u) {
     uint32_t c0 = (uint32_t) counter, c1 = (uint32_t) (counter >> 32);
     uint32_t c2 = (uint32_t) seed, c3 = (uint32_t) (seed >> 32);
     PhiloxRound r{c0, c1, c2, c3};
-    for (int i = 0; i < 10; ++i) r.step((uint32_t) i, 0u);
+    for (int i = 0; i < 10; ++i) r.step((uint32_t) i, purpose);
     return (float) (c0 >> 8) * (1.0f / 16777216.0f);
 }
 
@@ -169,10 +169,8 @@ double host_gumbel_exp(uint64_t seed, uint64_t counter, uint32_t token) {
     return -std::log(u);
 }
 
-// The full SAMPLED chain, host side - the kernel's `sampler_kernel` in serial form, in llama.cpp's order:
-// penalties on the raw logits during the top_k selection (ties to the lowest index), top_p's cut in double over
-// the top_k list, the min_p prefix cut on its survivors, the temperature, and one Philox draw at
-// (seed, counter + row).  One penalties stage (issue #53: this reference used to repeat the kernel's second one).
+// The full SAMPLED chain, host side - the kernel's `sampler_kernel` in serial form:
+// penalties -> top_k -> top_a -> tfs -> typical -> top_p -> min_p -> temperature/dynatemp/smoothing -> XTC -> pick.
 int sampled_reference(const std::vector<float>& l, const std::vector<int>& hist,
                       const strata::kernels::SamplerParams& p, int row) {
     auto penal = [&](float logit, int count) {
@@ -198,19 +196,88 @@ int sampled_reference(const std::vector<float>& l, const std::vector<int>& hist,
         taken[(size_t) best] = 1;
         sel_ids.push_back(best); sel_logit.push_back(bv);
     }
-    // llama.cpp's order (issue #53): top_p over the whole top_k list, then min_p on its survivors
     const int n_sel = (int) sel_ids.size();
     int n_keep = n_sel;
+    auto softmax_into = [&](int n, std::vector<double>& scr) {
+        float mx = sel_logit[0];
+        for (int i = 1; i < n; ++i) mx = std::fmax(mx, sel_logit[(size_t) i]);
+        for (int i = 0; i < n; ++i) scr[(size_t) i] = std::exp((double) (sel_logit[(size_t) i] - mx));
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i) sum += scr[(size_t) i];
+        for (int i = 0; i < n; ++i) scr[(size_t) i] /= sum;
+    };
+    std::vector<double> scr((size_t) n_sel);
+    if (p.top_a > 0.0f && n_keep > 1) {
+        softmax_into(n_keep, scr);
+        const float thresh = p.top_a * (float) scr[0] * (float) scr[0];
+        for (int i = p.min_keep; i < n_keep; ++i)
+            if ((float) scr[(size_t) i] < thresh) { n_keep = i; break; }
+    }
+    if (p.tfs_z > 0.0f && p.tfs_z < 1.0f && n_keep > 2) {
+        softmax_into(n_keep, scr);
+        double dsum = 0.0;
+        for (int i = 0; i + 2 < n_keep; ++i)
+            dsum += std::fabs((scr[(size_t) i] - scr[(size_t) (i + 1)]) -
+                              (scr[(size_t) (i + 1)] - scr[(size_t) (i + 2)]));
+        if (dsum > 1e-6) {
+            double cum = 0.0;
+            for (int i = 0; i + 2 < n_keep; ++i) {
+                cum += std::fabs((scr[(size_t) i] - scr[(size_t) (i + 1)]) -
+                                 (scr[(size_t) (i + 1)] - scr[(size_t) (i + 2)])) / dsum;
+                if (cum > (double) p.tfs_z && i >= p.min_keep) { n_keep = i; break; }
+            }
+        }
+    }
+    if (p.typical_p > 0.0f && p.typical_p < 1.0f && n_keep > 1) {
+        softmax_into(n_keep, scr);
+        double entropy = 0.0;
+        for (int i = 0; i < n_keep; ++i)
+            entropy += -(double) scr[(size_t) i] * std::log(scr[(size_t) i]);
+        std::vector<float> score((size_t) n_keep);
+        std::vector<int> idx((size_t) n_keep);
+        for (int i = 0; i < n_keep; ++i) {
+            score[(size_t) i] = std::fabs(-std::log((float) scr[(size_t) i]) - (float) entropy);
+            idx[(size_t) i] = i;
+        }
+        for (int i = 1; i < n_keep; ++i) {
+            const float s = score[(size_t) i];
+            const int d = idx[(size_t) i];
+            int j = i - 1;
+            while (j >= 0 && score[(size_t) j] > s) {
+                score[(size_t) (j + 1)] = score[(size_t) j];
+                idx[(size_t) (j + 1)] = idx[(size_t) j];
+                --j;
+            }
+            score[(size_t) (j + 1)] = s;
+            idx[(size_t) (j + 1)] = d;
+        }
+        float cum = 0.0f;
+        int last = n_keep;
+        for (int i = 0; i < n_keep; ++i) {
+            cum += (float) scr[(size_t) idx[(size_t) i]];
+            if (cum > p.typical_p && (p.min_keep == 0 || i >= p.min_keep - 1)) { last = i + 1; break; }
+        }
+        std::vector<char> kept((size_t) n_keep, 0);
+        for (int i = 0; i < last; ++i) kept[(size_t) idx[(size_t) i]] = 1;
+        int out = 0;
+        for (int i = 0; i < n_keep; ++i) {
+            if (!kept[(size_t) i]) continue;
+            sel_logit[(size_t) out] = sel_logit[(size_t) i];
+            sel_ids[(size_t) out] = sel_ids[(size_t) i];
+            ++out;
+        }
+        n_keep = out;
+    }
     if (p.top_p < 1.0f) {
         double sum = 0.0;
-        for (int i = 0; i < n_sel; ++i) sum += std::exp((double) sel_logit[(size_t) i] - (double) sel_logit[0]);
+        for (int i = 0; i < n_keep; ++i) sum += std::exp((double) sel_logit[(size_t) i] - (double) sel_logit[0]);
         double cum = 0.0;
-        int cut = n_sel;
-        for (int i = 0; i < n_sel; ++i) {
+        int cut = n_keep;
+        for (int i = 0; i < n_keep; ++i) {
             cum += std::exp((double) sel_logit[(size_t) i] - (double) sel_logit[0]) / sum;
             if (cum >= (double) p.top_p) { cut = i + 1; break; }
         }
-        if (cut < p.min_keep) cut = p.min_keep < n_sel ? p.min_keep : n_sel;
+        if (cut < p.min_keep) cut = p.min_keep < n_keep ? p.min_keep : n_keep;
         n_keep = cut;
     }
     if (p.min_p > 0.0f) {
@@ -219,7 +286,51 @@ int sampled_reference(const std::vector<float>& l, const std::vector<int>& hist,
             if (sel_logit[(size_t) i] < thresh) { n_keep = i; break; }
     }
     const float inv_t = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
-    auto scaled = [&](int i) { return sel_logit[(size_t) i] * inv_t; };   // one penalties stage, before (#53)
+    float scale = inv_t;
+    if (p.dyna_low != p.dyna_high && n_keep > 1) {
+        float mx = sel_logit[0];
+        for (int i = 1; i < n_keep; ++i) mx = std::fmax(mx, sel_logit[(size_t) i]);
+        for (int i = 0; i < n_keep; ++i)
+            scr[(size_t) i] = std::exp((double) (sel_logit[(size_t) i] - mx));
+        double sum = 0.0;
+        for (int i = 0; i < n_keep; ++i) sum += scr[(size_t) i];
+        double entropy = 0.0;
+        for (int i = 0; i < n_keep; ++i) {
+            const double q = scr[(size_t) i] / sum;
+            entropy -= q * std::log(q);
+        }
+        const float normalized = (float) entropy / std::log((float) n_keep);
+        const float dyn = p.dyna_low + (p.dyna_high - p.dyna_low) * std::pow(normalized, p.dyna_exp);
+        scale = 1.0f / std::fmax(dyn, 1e-6f);
+    }
+    if (n_keep > 1 && scale != 1.0f)
+        for (int i = 0; i < n_keep; ++i) sel_logit[(size_t) i] *= scale;
+    if (n_keep > 1 && p.smooth_factor > 0.0f) {
+        const float h = sel_logit[0];
+        const float kq = (3.0f - p.smooth_curve) * 0.5f, sq = (p.smooth_curve - 1.0f) * 0.5f;
+        for (int i = 0; i < n_keep; ++i) {
+            const float d = sel_logit[(size_t) i] - h;
+            sel_logit[(size_t) i] = -(kq * p.smooth_factor * d * d) +
+                                     (sq * p.smooth_factor * d * d * d) + h;
+        }
+    }
+    if (p.xtc_prob > 0.0f && p.xtc_thresh <= 0.5f && n_keep >= 2) {
+        const float u = host_philox_uniform(p.seed, p.counter + (uint64_t) row, 3u);
+        if (u <= p.xtc_prob) {
+            softmax_into(n_keep, scr);
+            int pos_last = 0;
+            for (int i = 0; i < n_keep; ++i)
+                if ((float) scr[(size_t) i] >= p.xtc_thresh) pos_last = i; else break;
+            if (n_keep - pos_last >= p.min_keep && pos_last > 0) {
+                for (int i = 0; i < n_keep - pos_last; ++i) {
+                    sel_logit[(size_t) i] = sel_logit[(size_t) (i + pos_last)];
+                    sel_ids[(size_t) i] = sel_ids[(size_t) (i + pos_last)];
+                }
+                n_keep -= pos_last;
+            }
+        }
+    }
+    auto scaled = [&](int i) { return sel_logit[(size_t) i]; };
     float smx = scaled(0);
     for (int i = 1; i < n_keep; ++i) smx = std::fmax(smx, scaled(i));
     double sum = 0.0;
@@ -1422,6 +1533,89 @@ int main(int argc, char** argv) {
         std::printf("  %-34s %s (%d of %d sampled picks equal the inverse-CDF ones; greedy %s)\n", "gumbel: flag read, greedy unchanged",
                     flag_bad ? "*** WRONG ***" : "matches", same, T, greedy_same ? "unchanged" : "CHANGED");
         bad += flag_bad;
+    }
+
+    // ---- The tail filters also define the distributions used by draft acceptance and proposal verification. ----
+    {
+        const int nv = 64, T = 64;
+        std::vector<float> logits((size_t) nv * T);
+        std::mt19937 rng(7319u);
+        std::normal_distribution<float> gd(0.0f, 1.7f);
+        for (auto& v : logits) v = gd(rng);
+        auto expected = [&](const strata::kernels::SamplerParams& p) {
+            std::vector<int> out((size_t) T);
+            for (int t = 0; t < T; ++t)
+                out[(size_t) t] = sampled_reference(
+                    {logits.begin() + (size_t) t * nv, logits.begin() + (size_t) (t + 1) * nv}, {}, p, t);
+            return out;
+        };
+        auto differs = [](const std::vector<int>& a, const std::vector<int>& b) {
+            for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i]) return true;
+            return false;
+        };
+        strata::kernels::SamplerParams base;
+        base.top_k = 32; base.top_p = 0.92f; base.temperature = 0.83f; base.seed = 1907; base.counter = 311;
+        const std::vector<int> base_want = expected(base);
+        bad += run("new stages: defaults unchanged", logits, T, base, base_want);
+        const float u0 = host_philox_uniform(base.seed, base.counter);
+        const float u0_purpose = host_philox_uniform(base.seed, base.counter, 0u);
+        if (std::memcmp(&u0, &u0_purpose, sizeof(float)) != 0) ++bad;
+        std::printf("  %-34s %s\n", "defaults: Philox stream bitwise identical",
+                    std::memcmp(&u0, &u0_purpose, sizeof(float)) == 0 ? "matches" : "*** WRONG ***");
+
+        auto feature = [&](const char* name, strata::kernels::SamplerParams p) {
+            const std::vector<int> want = expected(p);
+            const bool effective = differs(base_want, want);
+            const int wrong = run(name, logits, T, p, want);
+            if (!effective) {
+                std::printf("  %-34s *** WRONG *** (fixture did not trigger)\n", name);
+                ++bad;
+            }
+            bad += wrong;
+        };
+        auto skip = [&](const char* name, strata::kernels::SamplerParams p) {
+            const std::vector<int> want = expected(p);
+            const bool unchanged = !differs(base_want, want);
+            const int wrong = run(name, logits, T, p, want);
+            if (!unchanged) {
+                std::printf("  %-34s *** WRONG *** (disabled stage changed picks)\n", name);
+                ++bad;
+            }
+            bad += wrong;
+        };
+
+        auto p = base; p.top_a = 0.12f; feature("top_a: trigger", p);
+        p = base; p.tfs_z = 0.55f; feature("tfs_z: trigger", p);
+        p = base; p.typical_p = 0.62f; feature("typical_p: trigger", p);
+        p = base; p.dyna_low = 0.35f; p.dyna_high = 1.55f; p.dyna_exp = 1.0f;
+        feature("dynatemp: trigger", p);
+        p = base; p.smooth_factor = 0.18f; p.smooth_curve = 1.7f;
+        feature("smoothing: trigger", p);
+        p = base; p.xtc_prob = 1.0f; p.xtc_thresh = 0.08f;
+        feature("xtc: trigger", p);
+        p = base; p.xtc_prob = 0.5f; p.xtc_thresh = 0.08f;
+        const std::vector<int> mixed_xtc = expected(p);
+        int xtc_yes = 0, xtc_no = 0;
+        for (int t = 0; t < T; ++t) {
+            if (host_philox_uniform(p.seed, p.counter + (uint64_t) t, 3u) <= p.xtc_prob) ++xtc_yes;
+            else ++xtc_no;
+        }
+        const int xtc_wrong = run("xtc: Philox trigger and skip", logits, T, p, mixed_xtc);
+        if (xtc_yes == 0 || xtc_no == 0) {
+            std::printf("  %-34s *** WRONG *** (stream did not exercise both paths)\n",
+                        "xtc: Philox trigger and skip");
+            ++bad;
+        }
+        bad += xtc_wrong;
+        p = base; p.xtc_prob = 0.0f; p.xtc_thresh = 0.08f;
+        skip("xtc: probability skip", p);
+
+        p = base;
+        p.top_a = 0.08f; p.tfs_z = 0.72f; p.typical_p = 0.78f;
+        p.dyna_low = 0.45f; p.dyna_high = 1.35f; p.dyna_exp = 1.2f;
+        p.smooth_factor = 0.09f; p.smooth_curve = 1.4f;
+        p.xtc_prob = 1.0f; p.xtc_thresh = 0.06f;
+        feature("combined tail-stage chain", p);
     }
 
     std::printf("\nsampler: %d failures\n", bad);

@@ -1,4 +1,5 @@
 #include "strata/core/logit_bias.hpp"
+#include "strata/program/grammar/guard.hpp"
 // src/program/generate.cpp - P2.S6: `strata generate`.
 //
 // THE DRIVER, and the first program in this project that answers a question.  Everything below it is a
@@ -46,6 +47,8 @@
 #include "strata/core/device.hpp"
 #include "strata/core/remote_expert_opt.hpp"
 #include "strata/core/expert_cache.hpp"
+#include "strata/core/tier_policy.hpp"
+#include "strata/core/exact_slots.hpp"
 #include "strata/core/expert_nibble.hpp"
 #include "strata/core/conversation_snapshot.hpp"
 #include "strata/core/lookup_default.hpp"
@@ -71,6 +74,10 @@
 #include "strata/core/layer.hpp"
 #include "strata/core/kv_grow_rules.hpp"
 #include "strata/core/layout.hpp"
+#include "strata/core/expert_map_tally.hpp"
+#include "strata/program/console_stats.hpp"
+#include "strata/program/decode_gaps.hpp"
+#include "strata/program/flight_recorder.hpp"
 #include "strata/core/session.hpp"
 #include "strata/core/weights.hpp"
 #include "strata/prefill/moe_fp4_tc.hpp"
@@ -1077,6 +1084,55 @@ struct Options {
     bool split_skip_if_fits = false;
     /// Plan v0.3 P8: stay resident and take requests on stdin (see the --serve block in main).
     bool serve = false;
+    bool grammar = false;
+    std::string grammar_vocab;
+    bool more_samplers = false;
+    std::optional<strata::program::grammar::PackVocab> loaded_grammar_vocab;
+    struct ResampleBuffers {
+        float* d_res_logits = nullptr;
+        float* d_res_bias = nullptr;
+        int32_t* d_res_out = nullptr;
+        int32_t* d_res_hist = nullptr;
+        size_t vocab_cap = 0, hist_cap = 0;
+        ~ResampleBuffers() {
+            if (d_res_logits) cudaFree(d_res_logits);
+            if (d_res_bias) cudaFree(d_res_bias);
+            if (d_res_out) cudaFree(d_res_out);
+            if (d_res_hist) cudaFree(d_res_hist);
+        }
+        bool ensure_vocab(size_t n) {
+            if (vocab_cap >= n) return true;
+            float* logits = nullptr;
+            float* bias = nullptr;
+            int32_t* out = nullptr;
+            if (cudaMalloc((void**) &logits, n * sizeof(float)) != cudaSuccess ||
+                cudaMalloc((void**) &bias, n * sizeof(float)) != cudaSuccess ||
+                cudaMalloc((void**) &out, sizeof(int32_t)) != cudaSuccess) {
+                if (logits) cudaFree(logits);
+                if (bias) cudaFree(bias);
+                if (out) cudaFree(out);
+                return false;
+            }
+            if (d_res_logits) cudaFree(d_res_logits);
+            if (d_res_bias) cudaFree(d_res_bias);
+            if (d_res_out) cudaFree(d_res_out);
+            d_res_logits = logits;
+            d_res_bias = bias;
+            d_res_out = out;
+            vocab_cap = n;
+            return true;
+        }
+        bool ensure_hist(size_t n) {
+            if (hist_cap >= n) return true;
+            int32_t* hist = nullptr;
+            if (cudaMalloc((void**) &hist, n * sizeof(int32_t)) != cudaSuccess) return false;
+            if (d_res_hist) cudaFree(d_res_hist);
+            d_res_hist = hist;
+            hist_cap = n;
+            return true;
+        }
+    };
+    std::shared_ptr<ResampleBuffers> resample_buffers = std::make_shared<ResampleBuffers>();
     /// The vision path: keep a per-cell (t, h, w) rotary position table so --serve can take GENI requests.
     bool vision = false;
     int adapt_swaps = 96;
@@ -1140,6 +1196,12 @@ struct Options {
     int64_t short_read = 64;
     bool short_read_set = false;       // --short-read given: the class default (Prefill::short_read_default) does not apply
     bool prefill_head_alias = false;   // lend the native output head's VRAM to prompt buffers between request phases
+    double trace_ring_s = 0.0;
+    std::string trace_dir;
+    double trace_gap_ms = 0.0;
+    double gap_warn_ms = 50.0;
+    bool gap_warn_on = true;
+    bool gap_warn_all = false;
     /// --pipeline-windows N (--serve, a layer split on exactly two GPUs; opt-in): 1 = a prompt's short reads through
     /// the verify windows run with the stages overlapped (stage 0 reads window K+1 while stage 1 reads window K);
     /// 2 = the decode windows too: stage 0 runs window K+1 speculatively while stage 1 verifies window K (rolled back
@@ -1323,6 +1385,9 @@ void usage() {
                  "                       STRATA_PIPELINE_AUTO=0 or N=0 turns it off): one conversation's verify windows\n"
                  "                       with the GPUs overlapped - 1 = the prompt's short reads, 2 = decode as well\n"
                  "                       (stage 0 runs the next window while stage 1 verifies this one); docs/MULTI_GPU.md\n"
+                 "  --grammar on|off     --serve: enable request grammars (default off)\n"
+                 "  --grammar-vocab DIR  --serve: tokenizer directory for request grammars (default <pack>/tokenizer)\n"
+                 "  --more-samplers on|off  --serve: enable extended request sampling parameters (default off)\n"
                  "  --trim-stage-weights a layer split (the default): each GPU loads only its own layers' dense weights\n"
                  "  --prompt-cache-every N  --serve: also checkpoint every N fresh prompt tokens (default 16384, 0 = off)\n"
                  "  --prompt-cache-tail  --serve, single GPU: one extra checkpoint near the prompt's end, at an existing\n"
@@ -1402,6 +1467,7 @@ void usage() {
                  "                       when you give none), the prompt does not use CPU experts\n"
                  "                       (STRATA_PREFILL_CPU_SHARE=0), and verify window sizes follow a fixed table\n"
                  "                       (STRATA_SPEC_FIXED=1)\n"
+                 "  --reproducible       alias for --deterministic\n"
                  "  --gpu-stages         R0.9: capture the layer as three graphs (mixer / ffn+router / post)\n"
                  "                       and time them from OUTSIDE the capture.  The per-stage table on the\n"
                  "                       real graph that --stage-timing cannot give.  Prints and exits.\n"
@@ -1414,9 +1480,14 @@ void usage() {
                  "  --no-hit-poke        R4.2d's A/B arm.  The hit path pokes the driver once right after its\n"
                  "                       launch so the GPU starts while the CPU pool runs; without it the work\n"
                  "                       waits for the next driver entry and does not overlap at all.\n"
-                 "  --no-ple-prefetch     A/B arm: read the PLE table's sixteen rows one at a time, instead of\n"
-                 "                       issuing them in one PrefetchVirtualMemory call.\n"
-                 "  --expert-cache N     R4: keep N expert blobs resident in VRAM and compute their rows on the\n"
+                  "  --no-ple-prefetch     A/B arm: read the PLE table's sixteen rows one at a time, instead of\n"
+                  "                       issuing them in one PrefetchVirtualMemory call.\n"
+                  "  --trace-ring SEC     keep a flight-recorder trace ring for SEC seconds\n"
+                  "  --trace-dir DIR      write flight-recorder dumps to DIR\n"
+                  "  --trace-gap-ms MS    dump a trace when a decode gap reaches MS milliseconds\n"
+                  "  --gap-warnings[=N|=all] [N|all]  warn on decode gaps (default bar: 50 ms)\n"
+                  "  --gap-warn-ms MS     alias for --gap-warnings=MS\n"
+                  "  --expert-cache N     R4: keep N expert blobs resident in VRAM and compute their rows on the\n"
                  "                       GPU via `moe_hit_grouped_s2`.  DEFAULT 0.  Measured at 4096 slots\n"
                  "                       with --expert-cache-per-layer: 54.4%% hits, CPU pool drain 19.1 -> 10.3\n"
                  "                       ms/token, -2.7 ms/token end to end.\n"
@@ -3674,6 +3745,57 @@ int main(int argc, char** argv) {
     // pipe or a file is block-buffered, so a program that dies loses every line it had already printed - which
     // turns "it crashed at step 7" into "it crashed somewhere", and the difference is a debugging session.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--list-flags") != 0) continue;
+        std::vector<std::string> flags;
+        const std::string names = R"FLAGS(
+--adapt-async --adapt-decay --adapt-every --adapt-min-gain --adapt-swaps --aux-cpus
+--batch --batch-groups --batch-mtp --check-logits --control-vector --control-vector-layer-range
+--control-vector-scaled --conversation-cache-mib --conversation-cache-min-free-mib --conversation-cache-min-tokens --conversation-cache-park-gain --conversation-cache-rewind-keep
+--conversation-cache-slots --conversation-cache-swap-block-mib --conversation-spill-dir --conversation-spill-mib --conversation-spill-persist --coupled-draft
+--cpu-oracle-q8-0 --cvec-dir --cvec-mode --deterministic --draft --draft-cap
+--draft-conf --draft-costs --draft-costs-key --draft-fallback --draft-model --draft-mtp-min-p
+--draft-mtp-spec --draft-rule --dump-final-r --dump-halves --dump-layers --dump-logits
+--dump-mixed --dump-residual --dump-routing --embd-gguf --eos-ids --expert-cache
+--expert-cache-cpu-order --expert-cache-device1 --expert-cache-device2 --expert-cache-device3 --expert-cache-per-layer --expert-cache-remote-placement
+--expert-profile --expert-profile-save --expert-profile-save-every --expert-support --families --gap-warn-ms
+--gap-warnings --geometry --gpu --gpu-only-full --gpu-stages --gr-fp32-activations
+--gr-native-mmvf --graph-only --greedy --help --host-core --keep-canonical
+--kv --kv-grow --kv-resident --layer-split --list-flags --logits-stride
+--lookup-chain --lookup-chain-min --lookup-max-t --lookup-sizes --max-context --max-new
+--memory-limit-mib --mmap-experts --mtp --mtp-draft-vocab --mtp-hnorm --mtp-max-t
+--mtp-q4 --mtp-window --native --native-bf16 --native-bf16-extra --native-dense-gguf
+--native-flash-attn-short --native-gdn --native-head-gguf --native-moe-combine --native-ple-key --native-ple-postops
+--native-qsa --native-qsa-indexer --native-rope --native-router --no-capture --no-coupled-draft
+--no-fast-attn --no-fast-select --no-fused-gdn --no-fused-gr --no-hit-poke --no-host-worker
+--no-kv-grow --no-ple --no-ple-prefetch --no-pool --no-prefill-borrow --no-publish-kernel
+--no-spec-split --no-split-rows --no-token-graph --no-trim-stage-weights --pack --pcie-frac
+--pcie-mode --peer-adapt-swaps --peer-device --peer-prefill-rows --peer-reserve-mib --peer-slots
+--pipeline-windows --ple-delay-us --ple-gguf --ple-inflight --ple-io --ple-row-cache
+--ple-sync-submit --pool-affinity --pool-cores --pool-tasks --pool-workers --prefill
+--prefill-head-alias --prefill-pipe --prefill-until --prompt-cache --prompt-cache-every --prompt-cache-root
+--prompt-cache-spread --prompt-cache-tail --ram-experts-gb --ram-keep-gib --remote-expert-opt --reproducible
+--resident-budget-gib --resident-cpu-experts --resident-experts --rope-freq-base --rope-freq-scale --rope-scale
+--rope-scaling --seed --serve --session-min-free-mib --session-save-reclaim --shared-expert-arena --shared-late
+--short-read --slots --spec --spec-corrupt --spec-follow --spec-min-p --spec-oracle
+--spec-split --split-device --split-skip-if-fits --ssd-experts --stage-timing --stats
+--stop-eos --stream-token --suffix-draft --sync-every-layer --tail-role-token --temperature
+--tokens --tokens-file --top-k --top-p --trace-dir --trace-gap-ms --trace-ring
+--trim-stage-weights --turn-token --version --vision --vram-elastic --vram-reserve-later-mib
+--vram-reserve-mib --vram-segment-mib --window-hashes --yarn-attn-factor --yarn-beta-fast --yarn-beta-slow
+--yarn-ext-factor --yarn-orig-ctx
+)FLAGS";
+        for (size_t pos = 0; pos < names.size();) {
+            pos = names.find_first_not_of(" \t\r\n", pos);
+            if (pos == std::string::npos) break;
+            const size_t end = names.find_first_of(" \t\r\n", pos);
+            flags.emplace_back(names.substr(pos, end == std::string::npos ? end : end - pos));
+            pos = end == std::string::npos ? names.size() : end;
+        }
+        std::sort(flags.begin(), flags.end());
+        for (const std::string& flag : flags) std::printf("%s\n", flag.c_str());
+        return 0;
+    }
 #if defined(STRATA_USE_HIP) && defined(__linux__)
     // #4866 (PR #4867): keep the kernel's NUMA scanner off the memory the GPU reads, before any thread is made or anything allocated
     // (include/strata/platform/numa_balancing.hpp: it evicted the GPU queues for minutes per start on a two-socket host).  AMD only:
@@ -3805,7 +3927,7 @@ int main(int argc, char** argv) {
     {   // --deterministic / STRATA_DETERMINISTIC=1: opt-in repeatable answers (off by default).
         bool det = false;
         for (int i = 1; i < argc; ++i)
-            if (std::strcmp(argv[i], "--deterministic") == 0) det = true;
+            if (std::strcmp(argv[i], "--deterministic") == 0 || std::strcmp(argv[i], "--reproducible") == 0) det = true;
         if (const char* dv = std::getenv("STRATA_DETERMINISTIC")) det = det || (dv[0] != '\0' && dv[0] != '0');
         if (det) {
             g_deterministic = true;
@@ -4101,6 +4223,23 @@ int main(int argc, char** argv) {
         else if (a == "--split-skip-if-fits") o.split_skip_if_fits = true;
         else if (a == "--pcie-mode") o.pcie_mode = next("--pcie-mode");
         else if (a == "--serve") { o.serve = true; strata::core::set_serve_error_line(true); }   // #6054: a check that fails ends at once, with an ERR line
+        else if (a == "--grammar") {
+            const std::string v = next("--grammar");
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "strata generate: --grammar takes on or off\n");
+                return 2;
+            }
+            o.grammar = v == "on";
+        }
+        else if (a == "--grammar-vocab") o.grammar_vocab = next("--grammar-vocab");
+        else if (a == "--more-samplers") {
+            const std::string v = next("--more-samplers");
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "strata generate: --more-samplers takes on or off\n");
+                return 2;
+            }
+            o.more_samplers = v == "on";
+        }
         else if (a == "--vision") o.vision = true;
         else if (a == "--session-save-reclaim") o.session_save_reclaim = true;
         else if (a == "--prompt-cache") o.prompt_cache = std::max(0, std::atoi(next("--prompt-cache")));
@@ -4228,6 +4367,7 @@ int main(int argc, char** argv) {
             else { std::fprintf(stderr, "--cvec-dir: per-layer or single:L, got '%s'\n", d.c_str()); return 2; }
         }
         else if (a == "--no-spec-split") o.spec_split = false;
+        else if (a == "--reproducible") { /* handled in main(): g_deterministic */ }
         else if (a == "--eos-ids") {
             std::string e;
             if (!parse_i64_list(next("--eos-ids"), o.eos_ids, e)) { std::fprintf(stderr, "--eos-ids: %s\n", e.c_str()); return 2; }
@@ -4248,6 +4388,20 @@ int main(int argc, char** argv) {
         else if (a == "--draft-costs-key") o.draft_costs_key = next("--draft-costs-key");
         else if (a == "--expert-profile-save-every")
             o.expert_profile_save_min = std::atof(next("--expert-profile-save-every"));
+        else if (a == "--trace-ring") o.trace_ring_s = std::atof(next("--trace-ring"));
+        else if (a == "--trace-dir") o.trace_dir = next("--trace-dir");
+        else if (a == "--trace-gap-ms") o.trace_gap_ms = std::atof(next("--trace-gap-ms"));
+        else if (a == "--gap-warnings" || a.rfind("--gap-warnings=", 0) == 0) {
+            o.gap_warn_on = true;
+            o.gap_warn_ms = 50.0;
+            o.gap_warn_all = false;
+            std::string value;
+            if (a.rfind("--gap-warnings=", 0) == 0) value = a.substr(std::strlen("--gap-warnings="));
+            else if (i + 1 < argc && argv[i + 1][0] != '-') value = next("--gap-warnings");
+            if (value == "all") o.gap_warn_all = true;
+            else if (!value.empty()) o.gap_warn_ms = std::atof(value.c_str());
+        }
+        else if (a == "--gap-warn-ms") o.gap_warn_ms = std::atof(next("--gap-warn-ms"));
         else if (a == "--gpu-stages") o.gpu_stages = true;
         else if (a == "--mmap-experts") o.mmap_experts = true;
         else if (a == "--shared-expert-arena") o.shared_expert_arena = next("--shared-expert-arena");
@@ -4307,6 +4461,10 @@ int main(int argc, char** argv) {
             return 2;
         }
         }
+    }
+    if (o.trace_ring_s <= 0.0) {
+        const char* tr = std::getenv("STRATA_TRACE_RING");
+        if (tr && tr[0]) o.trace_ring_s = std::atof(tr);
     }
     {   // --ram-keep-gib W (or STRATA_RAM_KEEP_GIB, for a program that cannot pass the flag; the flag wins): the RAM to leave free.  It also
         // raises the headroom of the explicit RAM modes (--resident-budget-gib, --resident-experts) to at least W, unless
@@ -9494,6 +9652,7 @@ int main(int argc, char** argv) {
     // blobs, and the quota is however many copies of every layer fit in it.
     std::vector<int64_t> sized_slots;
     uint64_t per_layer_bytes = 0;
+    std::vector<int64_t> per_layer_counts;
     if (native_pack && o.expert_cache > 0 && o.expert_cache_per_layer) {
         const size_t free_b = strata::core::device_free_bytes();   // the same reading the shared-cache sizing uses
         const auto& lay = strata::kernels::cpu::expert_layout();
@@ -9506,13 +9665,25 @@ int main(int argc, char** argv) {
             sum += (uint64_t) strata::core::ExpertCache::slot_stride((int64_t) nib::slot_bytes(l), slot_guard);
         int64_t q = sum > 0 ? (int64_t) (cap / sum) : 0;
         if (q > g.n_expert) q = g.n_expert;
+        const char* ee = std::getenv("STRATA_EXPERT_EXACT");
+        if (!auto_cache && ee != nullptr && ee[0] == 49 && ee[1] == 0 && q * g.n_layers < asked) {
+            std::fprintf(stderr, "strata generate: %s\n",
+                         strata::core::exact_slots_refusal(asked, q * g.n_layers, "", free_room,
+                                                           o.vram_reserve_mib).c_str());
+            return 1;
+        }
         if (q > 0) {
+            const std::vector<int64_t> layer_counts =
+                strata::core::policy::layer_slots(q, std::vector<float>((size_t) g.n_layers, 1.0f), 1, g.n_expert);
+            int64_t total_layer_slots = 0;
+            for (int64_t c : layer_counts) total_layer_slots += c;
             per_layer_bytes = sum;
-            sized_slots.reserve((size_t) q * (size_t) g.n_layers);
+            sized_slots.reserve((size_t) total_layer_slots);
             for (int64_t l = 0; l < g.n_layers; ++l) {
                 const int64_t b = (int64_t) nib::slot_bytes(l);
-                for (int64_t s = 0; s < q; ++s) sized_slots.push_back(b);
+                for (int64_t s = 0; s < layer_counts[(size_t) l]; ++s) sized_slots.push_back(b);
             }
+            per_layer_counts = layer_counts;
             o.expert_cache = (int) sized_slots.size();
             std::fprintf(stderr, "strata generate: per-layer slots use each layer's blob: %d uniform slots "
                                  "(%.2f GiB) -> %d slots, %lld per layer (%.2f GiB)\n",
@@ -9660,7 +9831,12 @@ int main(int argc, char** argv) {
                 int64_t q = keep_bytes / (int64_t) per_layer_bytes;
                 if (q > g.n_expert) q = g.n_expert;
                 sized_slots.clear();
-                if (q <= 0) { o.expert_cache = 0; return false; }
+                if (q <= 0) {
+                    std::fprintf(stderr, "strata generate: expert cache shrink_to(%.1f MiB) left 0 slots/layer (1 slot/layer needs %.1f MiB)\n",
+                                 (double) keep_bytes / 1048576.0, (double) per_layer_bytes / 1048576.0);
+                    o.expert_cache = 0;
+                    return false;
+                }
                 for (int64_t l = 0; l < g.n_layers; ++l) {
                     const int64_t b = (int64_t) nib::slot_bytes(l);
                     for (int64_t s = 0; s < q; ++s) sized_slots.push_back(b);
@@ -9769,6 +9945,17 @@ int main(int argc, char** argv) {
                      (long long) xcache.slots(), xcache.gib());
         mem_mark("opening the expert cache");
         xcache.set_per_layer_admission(o.expert_cache_per_layer);
+        if (o.expert_cache_per_layer && per_layer_counts.size() == (size_t) g.n_layers) {
+            if (!xcache.set_layer_slots(per_layer_counts)) {
+                // set_layer_slots refuses counts that do not cover the arena exactly: the cache was resized (a
+                // smaller-tries retry, a shrink) after these counts were planned, and every slot must have an owner
+                std::fprintf(stderr, "strata generate: --expert-cache-per-layer: the %zu per-layer slot counts do not "
+                                     "cover the expert cache's %lld slots (it was resized after they were planned); "
+                                     "run without --expert-cache-per-layer or with a fixed --expert-cache\n",
+                             per_layer_counts.size(), (long long) xcache.slots());
+                return 1;
+            }
+        }
         // Round 328 warned here that the GPU hit path was wrong (tokens diverged from a cache-off run from
         // token 0). That fault was fixed long since (native_expert_parity, expert_parity, the grouped kernels'
         // tests), and the warning outlived it (issue #23). What remains is rounding: a GPU expert and the CPU's
@@ -12841,6 +13028,20 @@ int main(int argc, char** argv) {
                 const bool lm_tail_init = (g_lend_keep < 128) && (lm_env_init != nullptr && lm_env_init[0] == '1');
                 for (PfPart& p : pf_parts) {
                     const int64_t base_s = part_slots(p, chunk);
+                    // #2090: an explicit chunk is reduced to fit the cache (above) without counting the slots a
+                    // loan must keep for the hot experts.  When the 128-slot floor and the cache cannot both
+                    // hold, keep what is left (never below the tight-cache floor of 16) instead of failing
+                    // every request with "no chunk of this request fits the slots that can be lent".
+                    if (base_s > 0 && base_s + g_lend_keep > p.cache->slots()) {
+                        const int64_t keep = std::max<int64_t>(16, (int64_t) p.cache->slots() - base_s);
+                        if (keep < g_lend_keep) {
+                            std::fprintf(stderr, "strata serve: the %lld-token chunk borrows %lld of %lld cache slots: "
+                                                 "the loan keeps %lld, not %lld\n",
+                                         (long long) chunk, (long long) base_s, (long long) p.cache->slots(),
+                                         (long long) keep, (long long) g_lend_keep);
+                            g_lend_keep = keep;
+                        }
+                    }
                     const int64_t take_s = lm_tail_init ? std::max<int64_t>(base_s, (int64_t) p.cache->slots() - g_lend_keep) : base_s;
                     p.first = (int32_t) (p.cache->slots() - take_s);
                     p.first_now = p.first;
@@ -13960,6 +14161,17 @@ int main(int argc, char** argv) {
         strata::core::ConversationCache conversations(
             o.prompt_cache > 0 ? (size_t) o.conversation_cache_mib * 1024 * 1024 : 0,
             (size_t) o.conversation_cache_slots, o.conversation_cache_min_tokens);
+        size_t conv_refused = 0;
+        auto emit_conv = [&](size_t parked, size_t bytes, size_t evictions, size_t refused,
+                             int64_t restored = -1, double restored_ms = 0.0) {
+            if (restored >= 0)
+                std::printf("CONV parked=%zu bytes=%zu evictions=%zu refused=%zu restored=%lld restored_ms=%.1f\n",
+                            parked, bytes, evictions, refused, (long long) restored, restored_ms);
+            else
+                std::printf("CONV parked=%zu bytes=%zu evictions=%zu refused=%zu\n",
+                            parked, bytes, evictions, refused);
+            std::fflush(stdout);
+        };
         // The park pools (park_pool_policy.hpp): memory held idle between parks so a park does not pay the first touch of fresh pages.
         //   * the segment pool: one arena for the K/V buffers of parked conversations (STRATA_PARK_SEGPOOL_MIB=N sets its size, 0 turns it
         //     off; unset: min(2 GiB, a quarter of the cache); Linux only, the OS layer of Windows and macOS is not written yet: inert there);
@@ -14499,9 +14711,11 @@ int main(int argc, char** argv) {
                 if (!fits) {
                     std::fprintf(stderr, "strata serve: conversation cache: skip parking (physical RAM admission; need %zu MiB plus %lld MiB floor, %s; evicted %zu, %zu still parked%s%s)\n",
                                  additional >> 20, (long long) o.conversation_cache_min_free_mib, ram_note(mem).c_str(),
-                                 evicted, conversations.size(),
-                                 no_progress ? "; the last eviction gave no memory back, so the rest stay parked" : "",
-                                 cannot_help_note.c_str());
+                                  evicted, conversations.size(),
+                                  no_progress ? "; the last eviction gave no memory back, so the rest stay parked" : "",
+                                  cannot_help_note.c_str());
+                    ++conv_refused;
+                    emit_conv(conversations.size(), conversations.bytes(), conversations.evictions(), conv_refused);
                     return true;
                 }
                 if (evicted)
@@ -14560,6 +14774,8 @@ int main(int argc, char** argv) {
                     if (spill_put(image, "the RAM floor after the capture")) return true;
                     std::fprintf(stderr, "strata serve: conversation cache: skip parking (RAM floor after capture: %lld MiB needed, %s)\n",
                                  (long long) o.conversation_cache_min_free_mib, ram_note(mem_after).c_str());
+                    ++conv_refused;
+                    emit_conv(conversations.size(), conversations.bytes(), conversations.evictions(), conv_refused);
                     return true;
                 }
                 const size_t snapshot_bytes = image.bytes();
@@ -14568,6 +14784,7 @@ int main(int argc, char** argv) {
                              stored ? "parked" : "skipped", src.ids.size(), src.what.c_str(),
                              std::chrono::duration<double, std::milli>(Clock::now() - t0).count(),
                              conversations.size(), conversations.bytes(), conversations.evictions(), snapshot_bytes, reused_bytes);
+                emit_conv(conversations.size(), conversations.bytes(), conversations.evictions(), conv_refused);
                 if (segpool != nullptr) {
                     segpool_kick();   // what this park freed or the pool gave back is topped up again in the background
                     if (std::getenv("STRATA_PARK_TRACE"))
@@ -16044,6 +16261,8 @@ int main(int argc, char** argv) {
         // EOF after QUIT used to lock a destroyed mutex (undefined behaviour; an abort on macOS).
         struct StdinShared {
             std::atomic<bool> stop_req{false};
+            std::atomic<int> stats_req{0};
+            std::atomic<bool> trace_req{false};
             std::mutex mu;
             std::condition_variable cv;
             std::deque<std::string> lines;
@@ -16051,6 +16270,8 @@ int main(int argc, char** argv) {
         };
         const auto in_shared = std::make_shared<StdinShared>();
         std::atomic<bool>& stop_req = in_shared->stop_req;
+        std::atomic<int>& stats_req = in_shared->stats_req;
+        std::atomic<bool>& trace_req = in_shared->trace_req;
         std::mutex& in_mu = in_shared->mu;
         std::condition_variable& in_cv = in_shared->cv;
         std::deque<std::string>& in_lines = in_shared->lines;
@@ -16093,6 +16314,9 @@ int main(int argc, char** argv) {
             while (getline_fd(l)) {
                 if (!l.empty() && l.back() == '\r') l.pop_back();
                 if (l == "STOP") { st->stop_req.store(true); g_prompt_stop_req.store(true); continue; }
+                if (l == "STATS" || l == "STATS 1") st->stats_req.store(1);
+                else if (l == "NOSTATS" || l == "STATS 0") st->stats_req.store(-1);
+                else if (l == "TRACE") st->trace_req.store(true);
                 std::lock_guard<std::mutex> lk(st->mu);
                 st->lines.push_back(std::move(l));
                 st->cv.notify_one();
@@ -16235,6 +16459,51 @@ int main(int argc, char** argv) {
             if (!(o.batch > 0 && o.batch_groups > 1 && !stages.empty() && piped_mtp && ver.deferred_commit_on())) return false;
             return (o.batch / o.batch_groups) * pm_slot_rows() <= batch_max_t();
         }();
+        bool cards_probe_attempted = false;
+        std::string cards_sent;
+        auto format_cards_info = [&]() {
+            if (!cards_probe_attempted && g_last_h2d_gbps <= 0.0) {
+                cards_probe_attempted = true;
+                (void) probe_pcie_h2d_gbps(nullptr);
+            }
+            int dev0 = 0;
+            if (cudaGetDevice(&dev0) != cudaSuccess) {
+                (void) cudaGetLastError();
+                dev0 = 0;
+            }
+            std::string cards;
+            auto append_card = [&](int dev, int64_t slots, int64_t expert_mib, const char* kv_mib) {
+                char bus[32] = {};
+                if (cudaDeviceGetPCIBusId(bus, (int) sizeof bus, dev) != cudaSuccess) {
+                    (void) cudaGetLastError();
+                    return;
+                }
+                char entry[128];
+                if (g_last_h2d_gbps > 0.0)
+                    std::snprintf(entry, sizeof entry, "%s/%lld/%.1f/%lld/%s",
+                                  bus, (long long) slots, g_last_h2d_gbps, (long long) expert_mib, kv_mib);
+                else
+                    std::snprintf(entry, sizeof entry, "%s/%lld/-/%lld/%s",
+                                  bus, (long long) slots, (long long) expert_mib, kv_mib);
+                if (!cards.empty()) cards += ';';
+                cards += entry;
+            };
+            const long long kv_mib = (long long) (strata::core::qsa_kv_device_bytes(g, o.max_context) >> 20);
+            char primary_kv[32];
+            std::snprintf(primary_kv, sizeof primary_kv, "%lld", kv_mib);
+            append_card(dev0, xcache.slots(), (int64_t) (xcache.mapped_bytes() >> 20), primary_kv);
+            for (size_t k = 0; k < stages.size(); ++k)
+                append_card(stages[k]->dev, stages[k]->cache.slots(),
+                            (int64_t) (stages[k]->cache.mapped_bytes() >> 20), "0");
+            return cards;
+        };
+        auto emit_cards_info = [&](bool force) {
+            const std::string cards = format_cards_info();
+            if (!cards.empty() && (force || cards != cards_sent)) {
+                std::printf("INFO cards=%s\n", cards.c_str());
+                cards_sent = cards;
+            }
+        };
         // what the server's Monitor tab shows (servers before 0.1.8 skip unknown lines until READY)
         {
             size_t free_b = 0, total_b = 0;
@@ -16254,15 +16523,34 @@ int main(int argc, char** argv) {
                 if (o.expert_cache_remote[(size_t) r] > 0) {
                     slots_all += remote_experts[(size_t) r].resident();
                     mib_all += (int64_t) (remote_experts[(size_t) r].gib() * 1024.0);
-                }
+            }
             // (#5012: experts = every routed (layer, expert) pair, so the Monitor shows "slots / experts" as a share)
+            // the RAM the experts hold and the K/V on the device, both in MiB
+            const long long ram_experts_mib = (long long) ((o.mmap_experts ? src.resident_bytes()
+                                                                          : strata::kernels::cpu::expert_layout().total) >> 20);
+            const long long kv_mib = (long long) (strata::core::qsa_kv_device_bytes(g, o.max_context) >> 20);
+            if (o.grammar) {
+                const std::string tok_dir = !o.grammar_vocab.empty()
+                                                ? o.grammar_vocab
+                                                : (!o.pack.empty() ? o.pack + "/tokenizer" : "");
+                std::vector<int32_t> eos32;
+                eos32.reserve(o.eos_ids.size());
+                for (int64_t id : o.eos_ids) eos32.push_back((int32_t) id);
+                strata::program::grammar::PackVocab pack_vocab;
+                std::string gerr;
+                if (!strata::program::grammar::vocab_from_dir(tok_dir, (size_t) n_vocab, eos32, pack_vocab, gerr)) {
+                    std::printf("ERR --grammar: %s\n", gerr.c_str());
+                    return 1;
+                }
+                o.loaded_grammar_vocab = std::move(pack_vocab);
+            }
             std::printf("INFO logit_bias=1 context=%lld kv=%s kv_resident=%lld expert_slots=%lld experts=%lld expert_cache_mib=%lld "
                         "expert_slots_primary=%lld expert_cache_primary_mib=%lld spec=%d "
                         "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
                         "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
                         "conversation_cache_min_free_mib=%lld conversation_cache_min_tokens=%lld "
                         "tail_role_token=%lld vram_elastic=%d "
-                        "prefill_cap=%lld prefill_stages=%d stream_all_min=%lld prefill_pipe=%g%s engine=" STRATA_VERSION "\n",
+                        "prefill_cap=%lld prefill_stages=%d stream_all_min=%lld prefill_pipe=%g%s kv_mib=%lld ram_experts_mib=%lld %s%sengine=" STRATA_VERSION "\n",
                         (long long) o.max_context, o.kv.c_str(),
                         (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
                                          ? ss.qsa_states[ss.qsa_primary()].n_slots * 4 : 0),
@@ -16270,7 +16558,7 @@ int main(int argc, char** argv) {
                         (long long) slots_primary, (long long) mib_primary,
                         o.spec, o.mtp_max_t,
                         o.suffix_draft, (long long) (free_b >> 20), cvec_summary.c_str(),
-                        (long long) ((o.mmap_experts ? src.resident_bytes() : strata::kernels::cpu::expert_layout().total) >> 20),
+                        ram_experts_mib,
                         pool.workers(), o.pcie_frac,
                         o.spec_min_p, (long long) o.conversation_cache_mib, o.conversation_cache_slots,
                         (long long) o.conversation_cache_min_free_mib, (long long) o.conversation_cache_min_tokens,
@@ -16283,7 +16571,11 @@ int main(int argc, char** argv) {
                         o.batch > 0 ? (" batch_slots=" + std::to_string(o.batch) +
                                        " slot_cache=" + std::to_string(o.prompt_cache > 0 ? 1 : 0) +
                                        " batch_groups=" + std::to_string(o.batch_groups) +
-                                       " slot_read=" + std::to_string(slot_read_cap ? 1 : 0)).c_str() : "");
+                                       " slot_read=" + std::to_string(slot_read_cap ? 1 : 0)).c_str() : "",
+                         kv_mib, ram_experts_mib,
+                         o.loaded_grammar_vocab.has_value() ? "grammar=1 " : "",
+                         o.more_samplers ? "more_samplers=1 " : "");
+            emit_cards_info(true);
             if (strata::core::manifest::enabled()) {   // STRATA_MANIFEST: engine choice and budgets (a diagnostic; off by default)
                 auto& M = strata::core::manifest::instance();
                 M.engine("version", STRATA_VERSION);
@@ -16449,7 +16741,74 @@ int main(int argc, char** argv) {
             }
         }
         g_gpu_pause_idle.idle(gpu_pause_now());   // AMD on Linux: the gap before the first request starts here (the start-up's own pauses are not a "between")
-        std::printf("READY %lld stop hold holdb\n", (long long) o.max_context);   // "stop": this engine honours STOP; "hold": GEN hold=N:ID; "holdb": the --batch slots end at the hold too (BDONE hold)
+        strata::program::ConsoleStats console_stats;
+        strata::program::GapWarnings gap_warn(o.gap_warn_ms, true);
+        gap_warn.configure(o.gap_warn_on, o.gap_warn_ms, o.gap_warn_all);
+        const strata::program::GapClock::time_point engine_start_tp = strata::program::GapClock::now();
+        double xgap_decode_busy_s = 0.0;
+        int64_t xgap_decode_tokens = 0;
+        strata::program::FlightRecorder flight_rec;
+        flight_rec.configure(o.trace_ring_s);
+        flight_rec.set_dir(o.trace_dir);
+        flight_rec.set_gap_ms(o.trace_gap_ms);
+        strata::core::ExpertMapTally expert_map;
+        if (g.n_layers > 0 && g.n_expert > 0) {
+            expert_map.init(g.n_layers, g.n_expert);
+            drive.d.map = &expert_map;
+        }
+        auto emit_xmap_line = [&]() {
+            int64_t total = 0;
+            std::vector<uint8_t> homes;
+            std::vector<uint32_t> routed;
+            if (!expert_map.drain(total, homes, routed, [&](int64_t l, int64_t e) -> uint8_t {
+                    const size_t flat = (size_t) l * (size_t) g.n_expert + (size_t) e;
+                    if (flat < host_res.size() && host_res[flat] >= 0) return 0;
+                    for (int ri = 0; ri < drive.d.remote_count; ++ri)
+                        if (drive.d.remote[ri] != nullptr && drive.d.remote[ri]->holds(l, e)) return 1;
+                    return 2;
+                })) return;
+            const std::string ml = strata::program::ConsoleStats::map_line(total, homes, routed);
+            std::fwrite(ml.data(), 1, ml.size(), stdout);
+        };
+        auto poll_async_cmds = [&]() {
+            if (const int sr = stats_req.exchange(0); sr != 0) {
+                if (sr > 0) {
+                    expert_map.set_enabled(true);
+                    console_stats.set_on(true);
+                    emit_xmap_line();
+                    const std::string gl = gap_warn.xgap_line(strata::program::GapClock::now(), engine_start_tp,
+                                                              xgap_decode_busy_s, xgap_decode_tokens);
+                    std::fwrite(gl.data(), 1, gl.size(), stdout);
+                    std::fflush(stdout);
+                } else {
+                    console_stats.set_on(false);
+                    expert_map.set_enabled(false);
+                }
+            }
+            if (trace_req.exchange(false)) {
+                const std::string rep = flight_rec.handle_trace_command();
+                std::fwrite(rep.data(), 1, rep.size(), stdout);
+                std::fflush(stdout);
+            }
+        };
+        auto tick_telemetry = [&](bool force) {
+            poll_async_cmds();
+            const auto now = strata::program::GapClock::now();
+            if (console_stats.due(now, force)) {
+                const std::string sls = console_stats.slot_lines();
+                if (!sls.empty()) std::fwrite(sls.data(), 1, sls.size(), stdout);
+                emit_xmap_line();
+                if (force || gap_warn.xgap_due(now)) {
+                    const std::string gl = gap_warn.xgap_line(now, engine_start_tp, xgap_decode_busy_s, xgap_decode_tokens);
+                    std::fwrite(gl.data(), 1, gl.size(), stdout);
+                }
+                for (const std::string& wl : gap_warn.take_lines())
+                    std::fprintf(stderr, "%s\n", wl.c_str());
+                emit_cards_info(false);
+                std::fflush(stdout);
+            }
+        };
+        std::printf("READY %lld stop hold holdb stats\n", (long long) o.max_context);   // "stop": this engine honours STOP; "hold": GEN hold=N:ID; "holdb": the --batch slots end at the hold too (BDONE hold)
         std::fflush(stdout);
         std::string line;
         int64_t rounds = 0;
@@ -16791,11 +17150,46 @@ int main(int argc, char** argv) {
                 std::snprintf(d, sizeof d, " device=%d vram_free_on_device_mib=%lld", dev_sel, dev_free);
                 extra += d;
             }
+            const long long kv_mib = (long long) (strata::core::qsa_kv_device_bytes(g, o.max_context) >> 20);
+            const long long ram_experts_mib = (long long) ((o.mmap_experts ? src.resident_bytes()
+                                                                          : strata::kernels::cpu::expert_layout().total) >> 20);
             std::printf("VRAM reserve_mib=%lld expert_slots=%lld expert_slots_full=%lld expert_cache_mib=%lld "
-                        "expert_cache_full_mib=%lld vram_free_mib=%lld prompt_chunk=%lld%s\n", reserve,
+                        "expert_cache_full_mib=%lld vram_free_mib=%lld prompt_chunk=%lld kv_mib=%lld ram_experts_mib=%lld%s\n", reserve,
                         sum_slots, sum_full, (long long) (sum_mapped >> 20), (long long) (sum_bytes >> 20),
-                        (long long) (free_b >> 20), (long long) o.prefill_chunk, extra.c_str());
+                        (long long) (free_b >> 20), (long long) o.prefill_chunk, kv_mib, ram_experts_mib, extra.c_str());
             return true;
+        };
+        std::string sleep_restore_cmd = "VRAM";
+        auto emit_current_vram = [&]() {
+            {
+                const strata::core::OnDevice on(0);
+                (void) cudaDeviceSynchronize();
+                for (const auto& stage : stages) {
+                    const strata::core::OnDevice on_stage(stage->dev);
+                    (void) cudaDeviceSynchronize();
+                }
+            }
+            size_t free_b = 0, total_b = 0;
+            {
+                const strata::core::OnDevice on(0);
+                (void) cudaMemGetInfo(&free_b, &total_b);
+            }
+            long long slots = (long long) xcache.slots(), slots_full = (long long) xcache.full_slots();
+            long long cache_mib = (long long) (xcache.mapped_bytes() >> 20);
+            long long cache_full_mib = (long long) (xcache.full_bytes() >> 20);
+            for (const auto& stage : stages) {
+                slots += (long long) stage->cache.slots();
+                slots_full += (long long) stage->cache.full_slots();
+                cache_mib += (long long) (stage->cache.mapped_bytes() >> 20);
+                cache_full_mib += (long long) (stage->cache.full_bytes() >> 20);
+            }
+            const long long kv_mib = (long long) (strata::core::qsa_kv_device_bytes(g, o.max_context) >> 20);
+            const long long ram_experts_mib = (long long) ((o.mmap_experts ? src.resident_bytes()
+                                                                          : strata::kernels::cpu::expert_layout().total) >> 20);
+            std::printf("VRAM reserve_mib=%lld expert_slots=%lld expert_slots_full=%lld expert_cache_mib=%lld "
+                        "expert_cache_full_mib=%lld vram_free_mib=%lld prompt_chunk=%lld kv_mib=%lld ram_experts_mib=%lld\n",
+                        (long long) o.vram_reserve_mib, slots, slots_full, cache_mib, cache_full_mib,
+                        (long long) (free_b >> 20), (long long) o.prefill_chunk, kv_mib, ram_experts_mib);
         };
         // ---- --batch: the slots of the batch windows
         struct BSlot {
@@ -17167,6 +17561,9 @@ int main(int argc, char** argv) {
         };
         // one batch window over the active slots only (row t is the t-th active slot): an idle slot is not touched,
         // so it keeps the conversation it holds
+        bool first_batch_gap = true;
+        auto prev_batch_end = strata::program::GapClock::now();
+        double prev_batch_cpu_ms = drive.cpu_ms;
         auto batch_step = [&]() -> bool {
             int S = 0;
             int rows[strata::kernels::kVerifyMaxT] = {};
@@ -17361,18 +17758,31 @@ int main(int argc, char** argv) {
             };
             std::vector<PendingSlotMtp> pending_mtp;
             if (try_fused_mtp) pending_mtp.reserve((size_t) A);
+            bool any_ended = false;
+            std::vector<int> finished_slots;
             for (int t = 0; t < A; ++t) {
                 const int b = active[t];
                 BSlot& sl = bs[(size_t) b];
                 bool nf = false;   // #879: a row of this slot held non-finite logits: the slot ends, nothing emitted
                 for (int r = first[t]; r < first[t] + (batch_mtp ? nrow[t] : 1); ++r) nf = nf || ver.nonfinite_in(r);
                 if (nf) {
+                    any_ended = true;
+                    finished_slots.push_back(b);
                     std::fprintf(stderr, "strata batch: non-finite logits (#879) in slot %d at position %lld: it ends "
                                          "(BDONE nonfinite) and the next request reads its prompt from token 0\n", b,
                                  (long long) pos[first[t]]);
-                    const double ms = std::chrono::duration<double, std::milli>(Clock::now() - sl.t0).count();
-                    std::printf("BDONE %d %lld nonfinite %.1f\n", b, (long long) sl.produced, ms);
-                    sl.active = false;
+                     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - sl.t0).count();
+                     std::printf("BDONE %d %lld nonfinite %.1f\n", b, (long long) sl.produced, ms);
+                     const strata::program::LookupCounts batch_c = {
+                         drive.d.cache_hits,
+                         drive.d.cache_hits + drive.d.cache_admitted + drive.d.cache_refused,
+                         drive.d.offload_entries,
+                         src.file_reads()};
+                     console_stats.lookups_begin(batch_c);
+                     console_stats.window(b, batch_mtp ? std::max(0, nrow[t] - 1) : 0,
+                                          batch_mtp ? std::max(0, keep[b] - 1) : 0, 0);
+                     console_stats.lookups_end(batch_c);
+                     sl.active = false;
                     sl.cached = false;
                     sl.checks.clear();
                     nan_flush = true;
@@ -17389,15 +17799,26 @@ int main(int argc, char** argv) {
                                     : strata::core::slot_hold_reached(sl.hold, sl.produced, sl.max_new) ? "hold"
                                     : sl.p + 2 > o.max_context ? "length" : nullptr;
                     if (fin != nullptr) {
+                        any_ended = true;
+                        finished_slots.push_back(b);
                         const double ms = std::chrono::duration<double, std::milli>(Clock::now() - sl.t0).count();
                         std::printf("BDONE %d %lld %s %.1f%s\n", b, (long long) sl.produced, fin, ms, strata::program::bdone_drafts_text(sl.drafts_off, sl.drafts_acc).c_str());
                         sl.active = false;
                         sl.cached = o.prompt_cache > 0 && !sl.img && !sl.tainted;
                         break;
                     }
-                    sl.x = y;
-                    sl.p += 1;
-                }
+                     sl.x = y;
+                     sl.p += 1;
+                 }
+                 const strata::program::LookupCounts batch_c = {
+                     drive.d.cache_hits,
+                     drive.d.cache_hits + drive.d.cache_admitted + drive.d.cache_refused,
+                     drive.d.offload_entries,
+                     src.file_reads()};
+                 console_stats.lookups_begin(batch_c);
+                 console_stats.window(b, batch_mtp ? std::max(0, nrow[t] - 1) : 0,
+                                      batch_mtp ? std::max(0, keep[b] - 1) : 0, keep[b]);
+                 console_stats.lookups_end(batch_c);
 #if defined(STRATA_HAVE_DFLASH2)
                 if (batch_df2 && sl.active) {
                     // The slot's committed rows' taps (every stage's share, landed on the drafter's card) are its drafter's next context; its drafts follow
@@ -17453,6 +17874,45 @@ int main(int argc, char** argv) {
                         sl.draft_ready = true;
                     }
                 }
+            }
+            const auto batch_end = strata::program::GapClock::now();
+            const double gap_ms = first_batch_gap ? -1.0
+                : std::chrono::duration<double, std::milli>(batch_end - prev_batch_end).count();
+            const double step_ms = std::chrono::duration<double, std::milli>(w1 - w0).count();
+            const double cpu_offload_ms = std::max(0.0, drive.cpu_ms - prev_batch_cpu_ms);
+            first_batch_gap = false;
+            prev_batch_end = batch_end;
+            prev_batch_cpu_ms = drive.cpu_ms;
+            bool over_bar = false;
+            if (gap_ms >= 0.0) {
+                for (int a = 0; a < A; ++a) {
+                    strata::program::WindowRecord wr;
+                    wr.slot = active[a];
+                    wr.site = "batch_window";
+                    wr.emitted = batch_end;
+                    wr.gap_ms = gap_ms;
+                    wr.window_ms = step_ms;
+                    wr.have_parts = true;
+                    wr.parts.cpu_offload_ms = cpu_offload_ms;
+                    const bool slot_over_bar = gap_warn.judge(wr);
+                    over_bar = slot_over_bar || over_bar;
+                }
+                if (over_bar || gap_ms >= o.trace_gap_ms) {
+                    const std::string gp = flight_rec.maybe_dump_on_gap(gap_ms);
+                    if (!gp.empty()) std::fprintf(stderr, "strata trace: dump %s\n", gp.c_str());
+                }
+            }
+            int batch_tokens = 0;
+            for (int a = 0; a < A; ++a) batch_tokens += keep[active[a]];
+            char args_buf[160];
+            std::snprintf(args_buf, sizeof args_buf,
+                          "{\"window_ms\":%.3f,\"cpu_ms\":%.3f,\"tokens\":%d}",
+                          step_ms, cpu_offload_ms, batch_tokens);
+            flight_rec.record(-1, "decode", "batch_window", (int64_t) (step_ms * 1000.0), args_buf);
+            tick_telemetry(any_ended);
+            for (const int b : finished_slots) {
+                const std::string gs = gap_warn.summary(b);
+                if (!gs.empty()) std::fprintf(stderr, "%s\n", gs.c_str());
             }
 #if defined(STRATA_HAVE_DFLASH2)
             for (const int b : df2_launched) {
@@ -18473,6 +18933,8 @@ int main(int argc, char** argv) {
                 // a request reads its prompt through every stage: the groups in flight finish first
                 // (STRATA_PIPE_BYIELD_NODRAIN: not for a BYIELD, which is dropped below)
                 if (piped && line.rfind("BSTOP ", 0) != 0 &&
+                    line != "STATS" && line != "STATS 1" && line != "STATS 0" &&
+                    line != "NOSTATS" && line != "TRACE" &&
                     !(pipe_byield_nodrain_env() && line.rfind("BYIELD", 0) == 0)) {
                     const int in_flight = (trace || pc.on()) ? (int) std::count_if(pg.begin(), pg.end(), [](const PGroup& G) {
                                                       return G.inflight; }) : 0;
@@ -18520,11 +18982,31 @@ int main(int argc, char** argv) {
                                  (int) std::count_if(pg.begin(), pg.end(), [](const PGroup& G) { return G.inflight; }));
                 continue;
             }
+            if (line == "STATS" || line == "STATS 1" || line == "STATS 0" || line == "NOSTATS" || line == "TRACE") { poll_async_cmds(); continue; }
+            if (line == "SLEEP" || line == "WAKE") {
+                std::string verr;
+                if (batch_on()) {
+                    std::printf("ERR %s: not while batch slots are decoding\n", line.c_str());
+                } else if (xcache.segmented() && !src.complement_ready() && !peer.valid()) {
+                    const std::string cmd = line == "SLEEP" ? "VRAM 1048576" : sleep_restore_cmd;
+                    if (!vram_command(cmd, verr)) {
+                        std::printf("ERR %s\n", verr.c_str());
+                    }
+                } else {
+                    emit_current_vram();
+                }
+                emit_cards_info(true);
+                std::fflush(stdout);
+                continue;
+            }
             if (line.rfind("VRAM", 0) == 0) {   // #533 (above): between requests, not a request
                 std::string verr;
+                bool ok = false;
                 if (batch_on()) verr = "VRAM: not while batch slots are decoding";
-                else vram_command(line, verr);
+                else ok = vram_command(line, verr);
                 if (!verr.empty()) std::printf("ERR %s\n", verr.c_str());
+                if (ok) sleep_restore_cmd = line;
+                emit_cards_info(true);
                 std::fflush(stdout);
                 continue;
             }
@@ -18886,7 +19368,11 @@ int main(int argc, char** argv) {
             int req_top_k = 20;   // the sampler's own default; the sampled path REQUIRES top_k in 1..64
             unsigned long long req_seed = 0;
             float req_min_p = 0.0f, req_penalty_repeat = 1.0f, req_penalty_freq = 0.0f, req_penalty_present = 0.0f;
+            float req_tfs = 0.0f, req_typ = 0.0f, req_top_a = 0.0f, req_xtc_p = 0.0f, req_xtc_t = 0.1f;
+            float req_dyna_lo = 0.0f, req_dyna_hi = 0.0f, req_dyna_exp = 1.0f, req_sm_f = 0.0f, req_sm_c = 1.0f;
             int req_penalty_last_n = 0;
+            std::string req_grammar_text;
+            long long req_gprompt = 0;
             long long req_pen_from = -1;   // pen_from=N: this request continues one that began at token N (the last token of the original prompt): the penalty window starts there
             std::string req_bias_text;
             bool req_bias_present = false;
@@ -18976,6 +19462,18 @@ int main(int argc, char** argv) {
                     else if (key == "penalty_repeat") req_penalty_repeat = fv;
                     else if (key == "penalty_freq") req_penalty_freq = fv;
                     else if (key == "penalty_present") req_penalty_present = fv;
+                    else if (key == "grammar") req_grammar_text = tok.substr(eq + 1);
+                    else if (key == "gprompt") req_gprompt = std::atoll(tok.c_str() + eq + 1);
+                    else if (key == "tfs") req_tfs = fv;
+                    else if (key == "typ") req_typ = fv;
+                    else if (key == "top_a") req_top_a = fv;
+                    else if (key == "xtc_p") req_xtc_p = fv;
+                    else if (key == "xtc_t") req_xtc_t = fv;
+                    else if (key == "dyna_lo") req_dyna_lo = fv;
+                    else if (key == "dyna_hi") req_dyna_hi = fv;
+                    else if (key == "dyna_exp") req_dyna_exp = fv;
+                    else if (key == "sm_f") req_sm_f = fv;
+                    else if (key == "sm_c") req_sm_c = fv;
                     else if (key == "seed") req_seed = std::strtoull(tok.c_str() + eq + 1, nullptr, 10);
                     else if (key == "pcie_frac") { req_pcie_frac = std::clamp((double) fv, 0.0, 1.0); req_pcie_set = true; }
                     else if (key == "spec_min_p") { req_spec_min_p = std::clamp((double) fv, 0.0, 1.0); req_min_p_set = true; }
@@ -18998,6 +19496,49 @@ int main(int argc, char** argv) {
                     // unknown keys are skipped: the ids start at the first token without '='
                 }
             }
+            const char* bad_sampling = nullptr;
+            if (!std::isfinite(req_temperature) || req_temperature < 0.0f) bad_sampling = "temperature: a number >= 0";
+            else if (!(req_top_p > 0.0f && req_top_p <= 1.0f)) bad_sampling = "top_p: 0 < top_p <= 1";
+            else if (req_top_k < -1) bad_sampling = "top_k: an integer >= 0 (0 or -1 = off)";
+            else if (!(req_min_p >= 0.0f && req_min_p <= 1.0f)) bad_sampling = "min_p: 0 <= min_p <= 1";
+            else if (req_penalty_last_n < 0 || req_penalty_last_n > kPenaltyWindowCap)
+                bad_sampling = "penalty_last_n: 0 to the engine's penalty window (4096)";
+            else if (!std::isfinite(req_penalty_repeat) || req_penalty_repeat <= 0.0f)
+                bad_sampling = "penalty_repeat: a number > 0";
+            else if (!std::isfinite(req_penalty_freq) || !std::isfinite(req_penalty_present))
+                bad_sampling = "penalty_freq, penalty_present: numbers";
+            else if (!std::isfinite(req_tfs) || req_tfs < 0.0f || req_tfs > 1.0f)
+                bad_sampling = "tfs: 0 <= tfs <= 1 (0 or 1 = off)";
+            else if (!std::isfinite(req_typ) || req_typ < 0.0f || req_typ > 1.0f)
+                bad_sampling = "typ: 0 <= typical <= 1 (0 or 1 = off)";
+            else if (!std::isfinite(req_top_a) || req_top_a < 0.0f || req_top_a > 1.0f)
+                bad_sampling = "top_a: 0 <= top_a <= 1";
+            else if (!std::isfinite(req_xtc_p) || req_xtc_p < 0.0f || req_xtc_p > 1.0f)
+                bad_sampling = "xtc_p: 0 <= xtc_p <= 1";
+            else if (!std::isfinite(req_xtc_t) || req_xtc_t < 0.0f || req_xtc_t > 0.5f)
+                bad_sampling = "xtc_t: 0 <= xtc_t <= 0.5";
+            else if (!std::isfinite(req_dyna_lo) || !std::isfinite(req_dyna_hi) || req_dyna_lo < 0.0f || req_dyna_hi < 0.0f)
+                bad_sampling = "dyna_lo, dyna_hi: numbers >= 0";
+            else if (!std::isfinite(req_dyna_exp) || req_dyna_exp < 0.0f)
+                bad_sampling = "dyna_exp: a number >= 0";
+            else if (!std::isfinite(req_sm_f) || req_sm_f < 0.0f) bad_sampling = "sm_f: a number >= 0";
+            else if (!std::isfinite(req_sm_c)) bad_sampling = "sm_c: a number";
+            else if (!o.more_samplers &&
+                     ((req_tfs > 0.0f && req_tfs < 1.0f) || (req_typ > 0.0f && req_typ < 1.0f) || req_top_a > 0.0f ||
+                      req_xtc_p > 0.0f || req_dyna_lo != req_dyna_hi || req_sm_f > 0.0f))
+                bad_sampling = "tfs, typ, top_a, xtc_p, dyna_*, sm_f: start the engine with --more-samplers on";
+            else if ((req_tfs > 0.0f && req_tfs < 1.0f) || (req_typ > 0.0f && req_typ < 1.0f) || req_top_a > 0.0f ||
+                     req_xtc_p > 0.0f) {
+                if (req_top_k <= 0 || req_top_k > strata::kernels::kSamplerNarrowMax)
+                    bad_sampling = "tfs, typ, top_a, xtc_p: the list filters need top_k 1..64";
+            } else if (req_dyna_lo != req_dyna_hi || req_sm_f > 0.0f) {
+                if (req_top_k <= 0 || req_top_k > strata::kernels::kSamplerNarrowMax)
+                    bad_sampling = "dyna_lo/dyna_hi, sm_f: the dynamic temperature needs top_k 1..64";
+            }
+            if (bad_sampling != nullptr) {
+                std::printf("ERR sampling %s\n", bad_sampling);
+                continue;
+            }
             strata::prefill::Prefill::set_pipe_request(req_pipe);   // every request sets it: none carries over
             bool req_df2 = use_df2;   // --draft auto: this request's drafter, decided once the prompt is parsed (below)
             std::vector<float> req_bias;
@@ -19016,6 +19557,16 @@ int main(int argc, char** argv) {
                 s.seed = req_seed ? req_seed
                                   : (unsigned long long) std::chrono::steady_clock::now().time_since_epoch().count();
                 s.min_p = std::clamp(req_min_p, 0.0f, 1.0f);
+                s.tfs_z = req_tfs;
+                s.typical_p = req_typ;
+                s.top_a = req_top_a;
+                s.xtc_prob = req_xtc_p;
+                s.xtc_thresh = req_xtc_t;
+                s.dyna_low = req_dyna_lo;
+                s.dyna_high = req_dyna_hi;
+                s.dyna_exp = req_dyna_exp;
+                s.smooth_factor = req_sm_f;
+                s.smooth_curve = req_sm_c;
                 s.penalty_last_n = std::max(req_penalty_last_n, 0);
                 s.penalty_repeat = req_penalty_repeat;
                 s.penalty_freq = req_penalty_freq;
@@ -19037,6 +19588,31 @@ int main(int argc, char** argv) {
                 continue;
             }
             const int64_t n = (int64_t) ids.size();
+            std::unique_ptr<strata::program::grammar::Guard> gguard;
+            if (!req_grammar_text.empty() && o.loaded_grammar_vocab) {
+                std::string gerr;
+                gguard = std::make_unique<strata::program::grammar::Guard>(*o.loaded_grammar_vocab);
+                const size_t gp = req_gprompt > 0 && (size_t) req_gprompt < ids.size() ? (size_t) req_gprompt : ids.size();
+                if (!gguard->begin(req_grammar_text, ids.data(), gp, gerr)) gguard.reset();
+                else if (gp < ids.size() && gguard->on()) {
+                    const std::vector<int32_t> done(ids.begin() + (std::ptrdiff_t) gp, ids.end());
+                    constexpr int kScanChunk = 4096;
+                    for (int off = 0; off < (int) done.size(); off += kScanChunk) {
+                        const int n_chunk = (std::min)(kScanChunk, (int) done.size() - off);
+                        if (gguard->scan(done.data() + off, n_chunk, 0) >= 0) {
+                            gerr = "the tokens already generated do not satisfy the grammar";
+                            gguard.reset();
+                            break;
+                        }
+                    }
+                } else if (!gguard->on()) gguard.reset();
+                if (!gerr.empty()) {
+                    std::printf("ERR grammar: %s\n", gerr.c_str());
+                    continue;
+                }
+            } else if (!req_grammar_text.empty()) {
+                std::fprintf(stderr, "strata serve: the request has a grammar but this engine runs with --grammar off; ignored\n");
+            }
             // --draft auto: this request's drafter.  Without the DFlash2 drafter loaded every request uses the MTP, as before.
             uint64_t bandit_key = 0;
             if (use_df2 && o.draft_auto) {
@@ -20102,6 +20678,8 @@ int main(int argc, char** argv) {
                              (long long) resume, from_live ? "live" : "checkpoint",
                              std::chrono::duration<double, std::milli>(Clock::now() - t0).count(),
                              conversations.size(), conversations.bytes());
+                emit_conv(conversations.size(), conversations.bytes(), conversations.evictions(), conv_refused,
+                          resume, std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
             }
             if (want_cvec != cvec_cached) {
                 live_ok = false;
@@ -21511,6 +22089,53 @@ int main(int argc, char** argv) {
                                                ? drive.d.pcie_num : pcie_num_of(stages[(size_t) st - 1]->pcie_frac);
             if (pipe) for (int st = 0; st < split_drive.n; ++st) split_drive_b.pcie_num[st] = split_drive.pcie_num[st];
             const int hist_n = std::min(req_sp.penalty_last_n, kPenaltyWindowCap);
+            auto gpu_resample_row = [&](auto& verifier, int row, int64_t pos0, strata::kernels::SamplerParams sp,
+                                        const std::vector<float>& bias, const int32_t* hrow, int hist_count,
+                                        int64_t vocab_n, int32_t& tok, std::string& sample_err) {
+                if (vocab_n <= 0 || !o.resample_buffers->ensure_vocab((size_t) vocab_n)) {
+                    sample_err = "cannot allocate grammar resampling buffers";
+                    return false;
+                }
+                std::vector<float> host_lg((size_t) vocab_n);
+                if (!verifier.copy_logits(row, host_lg.data())) {
+                    sample_err = "cannot copy verifier logits for grammar resampling";
+                    return false;
+                }
+                if (cudaMemcpy(o.resample_buffers->d_res_logits, host_lg.data(), (size_t) vocab_n * sizeof(float),
+                               cudaMemcpyHostToDevice) != cudaSuccess) {
+                    sample_err = "cannot upload verifier logits for grammar resampling";
+                    return false;
+                }
+                if (!bias.empty()) {
+                    if (bias.size() < (size_t) vocab_n ||
+                        cudaMemcpy(o.resample_buffers->d_res_bias, bias.data(), (size_t) vocab_n * sizeof(float),
+                                   cudaMemcpyHostToDevice) != cudaSuccess) {
+                        sample_err = "cannot upload logit bias for grammar resampling";
+                        return false;
+                    }
+                    sp.logit_bias = o.resample_buffers->d_res_bias;
+                } else {
+                    sp.logit_bias = nullptr;
+                }
+                const int32_t* d_hist_row = nullptr;
+                if (hist_count > 0 && hrow != nullptr) {
+                    if (!o.resample_buffers->ensure_hist((size_t) hist_count) ||
+                        cudaMemcpy(o.resample_buffers->d_res_hist, hrow, (size_t) hist_count * sizeof(int32_t),
+                                   cudaMemcpyHostToDevice) != cudaSuccess) {
+                        sample_err = "cannot upload penalty history for grammar resampling";
+                        return false;
+                    }
+                    d_hist_row = o.resample_buffers->d_res_hist;
+                }
+                sp.counter = (uint64_t) pos0 + (uint64_t) row;
+                strata::kernels::sample_tokens(o.resample_buffers->d_res_logits, 1, (int) vocab_n, d_hist_row,
+                                               d_hist_row != nullptr ? hist_count : 0, sp, o.resample_buffers->d_res_out, nullptr);
+                if (cudaMemcpy(&tok, o.resample_buffers->d_res_out, sizeof(int32_t), cudaMemcpyDeviceToHost) != cudaSuccess) {
+                    sample_err = "cannot read grammar-resampled token";
+                    return false;
+                }
+                return true;
+            };
             // #4590: the repeat / frequency / presence penalties count the tokens this reply has written, not the prompt's last
             // tokens (the prompt's own numbers and quoted answers were penalised, and a conversation whose last turn asks for
             // something new could get its previous answer back).  Earlier assistant turns inside the prompt are not counted
@@ -21707,9 +22332,58 @@ int main(int argc, char** argv) {
             }
             const double prompt_ms = std::chrono::duration<double, std::milli>(Clock::now() - r0).count();
             const double read_pass_ms = std::chrono::duration<double, std::milli>(Clock::now() - read_t0).count();
-            std::printf("REUSED %lld\n", (long long) resume);   // the prompt is read; the first window comes next
-            std::fflush(stdout);
-            // the verify windows: the first holds the last prompt token alone (STRATA_ADMIT_MERGE_FIRST: the prompt
+                 std::printf("REUSED %lld\n", (long long) resume);   // the prompt is read; the first window comes next
+                 std::fflush(stdout);
+                 const int stat_slot = admit_slot >= 0 ? admit_slot : 0;
+                 console_stats.start(stat_slot);
+                 gap_warn.reset_request(stat_slot);
+                 auto lookup_now = [&]() -> strata::program::LookupCounts {
+                     return {drive.d.cache_hits,
+                             drive.d.cache_hits + drive.d.cache_admitted + drive.d.cache_refused,
+                             drive.d.offload_entries,
+                             src.file_reads()};
+                 };
+                 strata::program::LookupCounts prev_look_c = lookup_now();
+                 auto prev_win_end = strata::program::GapClock::now();
+                 bool first_win_gap = true;
+                 double prev_cpu_ms = drive.cpu_ms;
+                 auto note_solo_window = [&](int produced_w, int offered_w, int accepted_w, double win_ms) {
+                     const auto now = strata::program::GapClock::now();
+                     const double gap_ms = first_win_gap ? -1.0 : std::chrono::duration<double, std::milli>(now - prev_win_end).count();
+                     const double cpu_delta_ms = std::max(0.0, drive.cpu_ms - prev_cpu_ms);
+                     prev_cpu_ms = drive.cpu_ms;
+                     first_win_gap = false;
+                     prev_win_end = now;
+                     const strata::program::LookupCounts cur_c = lookup_now();
+                     console_stats.lookups_begin(prev_look_c);
+                     console_stats.window(stat_slot, offered_w, accepted_w, produced_w);
+                     console_stats.lookups_end(cur_c);
+                     prev_look_c = cur_c;
+                     if (gap_ms >= 0.0) {
+                         xgap_decode_busy_s += win_ms / 1000.0;
+                         xgap_decode_tokens += produced_w;
+                         strata::program::WindowRecord wr;
+                         wr.slot = stat_slot;
+                         wr.site = "decode_window";
+                         wr.emitted = now;
+                         wr.gap_ms = gap_ms;
+                         wr.window_ms = win_ms;
+                         wr.have_parts = true;
+                         wr.parts.cpu_offload_ms = cpu_delta_ms;
+                         const bool over_bar = gap_warn.judge(wr);
+                         if (over_bar || gap_ms >= o.trace_gap_ms) {
+                             const std::string gp = flight_rec.maybe_dump_on_gap(gap_ms);
+                             if (!gp.empty()) std::fprintf(stderr, "strata trace: dump %s\n", gp.c_str());
+                         }
+                     }
+                     char args_buf[160];
+                     std::snprintf(args_buf, sizeof args_buf,
+                                   "{\"window_ms\":%.3f,\"cpu_ms\":%.3f,\"tokens\":%d}",
+                                   win_ms, cpu_delta_ms, produced_w);
+                     flight_rec.record(stat_slot, "decode", "verify_window", (int64_t) (win_ms * 1000.0), args_buf);
+                     tick_telemetry(false);
+                 };
+                 // the verify windows: the first holds the last prompt token alone (STRATA_ADMIT_MERGE_FIRST: the prompt
             // tokens from merge_at on, the last one's output its first token)
             const int merge_T = merge_at >= 0 && !cancelled ? (int) (n - merge_at) : 0;
             int64_t p = merge_T > 0 ? merge_at : n - 1;
@@ -22472,9 +23146,11 @@ int main(int argc, char** argv) {
                     draft_offered += A.T - 1;
                     draft_accepted += a;
                     ++rounds;
-                    if (drive.d.fs) drive.d.fs->completed.fetch_add(1, std::memory_order_release);
-                    ++dec_windows;
-                    dec_T += A.T;
+                     if (drive.d.fs) drive.d.fs->completed.fetch_add(1, std::memory_order_release);
+                     ++dec_windows;
+                     const double dt = ms_now() - last_verdict;
+                     note_solo_window(a + 1, std::max(0, A.T - 1), a, dt);
+                     dec_T += A.T;
                     const bool nf = nonfinite_hit(V1(A), "decode");   // #879: none of its tokens goes out
                     bool eos = false;
                     for (int i = 0; !nf && i <= a && produced_n < cap_now() && !eos; ++i) {
@@ -23053,6 +23729,12 @@ int main(int argc, char** argv) {
                 else if (strata::spec::mtp_q_applies(use_mtp, req_df2, use_mtp && mtp.prob(), from_sfx, first_window, T_mtp)) ver.set_spec_q(mtp.spec_q(), T_mtp - 1);   // only candidates the MTP drew
                 const auto decode_pool_fn = use_mtp && mtp.prob() ? invariant_win_pool_fn : win_pool_fn;
                 exit_if_gpu_fatal("");   // (the test hook counts windows here)
+                if (gguard && gguard->on() && !first_window && !merged && fol == nullptr && T > 1 && !from_sfx) {
+                    const int cap = std::max(0, std::min({(int) WS - 1, (int) (o.max_context - p - 1),
+                                                         (int) std::max<int64_t>(0, cap_now() - produced_n - 1)}));
+                    const auto gr = gguard->refine_drafts(window.data() + 1, T - 1, cap);
+                    T = gr.n + 1;
+                }
                 if (!ver.run(T, window.data(), p, decode_pool_fn, win_pool_user, outv.data(), err) || drive.d.failed) {
                     exit_if_gpu_fatal(drive.d.failed && drive.d.fail ? drive.d.fail : err);
                     std::printf("ERR %s\n", drive.d.failed && drive.d.fail ? drive.d.fail : err.c_str());
@@ -23094,6 +23776,61 @@ int main(int argc, char** argv) {
                 }
                 int a = merged ? T - 1 : 0;   // a merged window commits every row, as the prompt windows do
                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
+                bool grammar_dead = false;
+                int grammar_miss = -1;
+                if (gguard && gguard->on() && fol == nullptr) {
+                    const int e0 = merged ? T - 1 : 0;
+                    const int original_a = a;
+                    int scan_end = a + 1;
+                    for (int i = e0; i < scan_end; ++i) {
+                        if (produced_n + (i - e0) >= cap_now() ||
+                            std::find(o.eos_ids.begin(), o.eos_ids.end(), (int64_t) outv[(size_t) i]) != o.eos_ids.end()) {
+                            scan_end = i;
+                            break;
+                        }
+                    }
+                    int scan_from = e0;
+                    bool first_scan = true;
+                    while (scan_from < scan_end) {
+                        const int miss = gguard->scan(outv.data(), scan_end, scan_from, first_scan);
+                        first_scan = false;
+                        if (miss < e0) break;
+                        if (miss < 0) break;
+                        grammar_miss = miss;
+                        auto draw_fn = [&](const std::vector<float>& bias, int32_t& tok) {
+                            const int32_t* hrow_miss = hist_n > 0
+                                                            ? hist_stage.data() + (size_t) miss * (size_t) hist_n
+                                                            : nullptr;
+                            return gpu_resample_row(ver, miss, p, req_sp, bias, hrow_miss, hist_n, n_vocab, tok, err);
+                        };
+                        auto logits_fn = [&](std::vector<float>& lg) {
+                            lg.resize((size_t) n_vocab);
+                            return ver.copy_logits(miss, lg.data());
+                        };
+                        int32_t gtok = -1;
+                        const auto redraw = gguard->redraw(req_bias, draw_fn, logits_fn, gtok);
+                        if (redraw == strata::program::grammar::Redraw::failed) {
+                            std::printf("ERR %s\n", err.c_str());
+                            return 1;
+                        }
+                        if (redraw == strata::program::grammar::Redraw::dead) {
+                            finish = "stop";
+                            a = std::max(e0, miss - 1);
+                            grammar_dead = true;
+                            break;
+                        }
+                        outv[(size_t) miss] = gtok;
+                        a = miss;
+                        if (miss + 1 < T && window[(size_t) miss + 1] == gtok) {
+                            scan_from = miss + 1;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (!grammar_dead && a < original_a) {
+                        while (a < original_a && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
+                    }
+                }
                 if (fol != nullptr && fol_lp != nullptr) {   // rows 0..a have valid logits (their inputs are the accepted tokens)
                     std::vector<int32_t> fol_tg((size_t) a + 1, -1);
                     for (int i = 0; i <= a; ++i) {
@@ -23179,7 +23916,8 @@ int main(int argc, char** argv) {
                 const bool initial_round = first_window;   // a single-row window: no proposal to learn from
                 first_window = false;
                 bool eos = false;
-                for (int i = merged ? a : 0; i <= a && produced_n < cap_now() && !eos; ++i) {   // (merged: row T-1 only)
+                const int emit_end = grammar_dead ? grammar_miss - 1 : a;
+                for (int i = merged ? a : 0; i <= emit_end && produced_n < cap_now() && !eos; ++i) {   // (merged: row T-1 only)
                     std::printf("T %d\n", (int) outv[(size_t) i]);
                     if (hold_on && (int64_t) outv[(size_t) i] == req_hold_id) hold_on = false;
                     if (dump_on) dump_ids.push_back(outv[(size_t) i]);
@@ -23215,9 +23953,10 @@ int main(int argc, char** argv) {
                 {
                     const Clock::time_point tw3 = Clock::now();
                     auto msd = [](Clock::time_point a0, Clock::time_point b0) { return std::chrono::duration<double, std::milli>(b0 - a0).count(); };
-                    dt_run += msd(tw0, tw1); dt_commit += msd(tw1, tw2); dt_draft += msd(tw2, tw3);
-                    ++dec_windows; dec_T += merged ? 1 : T;   // a merged window's prompt rows are not decode rows
-                }
+                     dt_run += msd(tw0, tw1); dt_commit += msd(tw1, tw2); dt_draft += msd(tw2, tw3);
+                     ++dec_windows; dec_T += merged ? 1 : T;   // a merged window's prompt rows are not decode rows
+                     note_solo_window(a + 1, merged ? 0 : std::max(0, T - 1), merged ? 0 : a, msd(tw0, tw3));
+                 }
                 pcie_auto_step(req_pcie_frac);   // the default share, refined from the CPU pool's speed (PcieAuto); a request's own share is left alone
                 if (adapt_thr.joinable()) {
                     const Clock::time_point taj0 = Clock::now();
@@ -23639,11 +24378,12 @@ int main(int argc, char** argv) {
                     std::fclose(f);
                 }
             }
-            if (fol != nullptr && fol_rows > 0)
-                std::fprintf(stderr, "strata follow: %lld rows on the forced text, %lld of their picks were the forced token (%.2f%%)\n",
-                             (long long) fol_rows, (long long) fol_same, 100.0 * (double) fol_same / (double) fol_rows);
-            if (yielded_at >= 0) std::printf("YIELDED %d %lld\n", yielded_slot, (long long) yielded_at);
-            std::printf("DONE %lld %lld %.1f %.1f %s %lld %lld %lld %lld %lld %lld %lld %.1f %lld %lld%s chunk=%lld "
+             if (fol != nullptr && fol_rows > 0)
+                 std::fprintf(stderr, "strata follow: %lld rows on the forced text, %lld of their picks were the forced token (%.2f%%)\n",
+                              (long long) fol_rows, (long long) fol_same, 100.0 * (double) fol_same / (double) fol_rows);
+             if (yielded_at >= 0) std::printf("YIELDED %d %lld\n", yielded_slot, (long long) yielded_at);
+             if (console_stats.on()) tick_telemetry(true); else poll_async_cmds();
+             std::printf("DONE %lld %lld %.1f %.1f %s %lld %lld %lld %lld %lld %lld %lld %.1f %lld %lld%s chunk=%lld "
                         "experts_streamed=%lld\n",
                         (long long) produced_n,
                         (long long) n, prompt_ms, decode_ms, finish, (long long) draft_accepted, (long long) draft_offered,
@@ -23653,6 +24393,8 @@ int main(int argc, char** argv) {
                         (long long) req_offload, chain_txt, (long long) req_chunk,
                         (long long) (sp.chain_experts_streamed() - streamed0));
             std::fflush(stdout);
+            const std::string gs = gap_warn.summary(stat_slot);
+            if (!gs.empty()) std::fprintf(stderr, "%s\n", gs.c_str());
             if (admit_slot >= 0) {   // --batch: BADM <slot> <1 = continues in the batch windows | 0 = done>
                 bool cont = !cancelled && produced_n == 1 && admit_max_new > 1 && std::strcmp(finish, "length") == 0 &&
                             (int64_t) live.size() == p;
@@ -23662,10 +24404,12 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "strata serve: batch admission failed: %s\n", err.c_str());
                     bs[(size_t) admit_slot].cached = false;   // its sessions may be half written
                     cont = false;
-                }
-                const auto tc1 = Clock::now();
-                if (cont) {
-                    ver.set_slot_sampling(admit_slot, req_sp);   // the request's own sampling, row by row
+                 }
+                 const auto tc1 = Clock::now();
+                 if (cont) {
+                     console_stats.start(admit_slot);
+                     gap_warn.reset_request(admit_slot);
+                     ver.set_slot_sampling(admit_slot, req_sp);   // the request's own sampling, row by row
                     if (!ver.set_slot_logit_bias(admit_slot, req_bias, err)) {   // and its own logit bias
                         std::printf("ERR %s\n", err.c_str());
                         return 1;

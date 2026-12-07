@@ -159,11 +159,32 @@ public:
     /// sweep) and a placeholder policy would set the hit rate that everything downstream is then sized against.
     int32_t admit(int64_t layer, int64_t expert);
 
-    /// Publish a same-layer replacement after its slot copy has completed.
-    void replace(int64_t layer, int32_t old_expert, int32_t new_expert) {
-        auto& old = residency_[(size_t) layer * n_expert_ + old_expert];
-        residency_[(size_t) layer * n_expert_ + new_expert] = old;
-        old = kNotResident;
+    /// Publish a same-layer replacement after its slot copy has completed.  Sub-phase 1C-1: the slot keeps its
+    /// address and its bytes; `note_claim` re-points it at `new_expert` - `slot_owner_[s]` becomes the new pair, its
+    /// stamp the newest (`++stamp_tick_`) and its look count back to 1.  The replaced expert's heat is NOT inherited.
+    ///
+    /// **A CALL THAT IS NOT A REAL REPLACEMENT CHANGES NOTHING AND RETURNS `false`.**  An index outside the table (a
+    /// bad layer, an expert < 0 or >= `n_expert_`), `old_expert == new_expert`, an `old_expert` that owns no slot, or
+    /// a `new_expert` that ALREADY owns one each return `false` at once.  The last is the dangerous one: the table
+    /// can only say one slot per expert, so overwriting `residency_[new_at]` would leave the expert that owned `s`
+    /// before pointing at a slot whose `slot_owner_` names someone else - two experts on one slot, which
+    /// `verify_slots_invariant` refuses and which the hit path would read as the wrong expert's bytes.  `true` only
+    /// once the table has been updated: a caller that mirrors residency (remote_expert_opt) can key its mirror on
+    /// the return value instead of assuming the claim happened.
+    bool replace(int64_t layer, int32_t old_expert, int32_t new_expert) {
+        if (layer < 0 || layer >= n_layers_ || old_expert < 0 || old_expert >= n_expert_ || new_expert < 0 ||
+            new_expert >= n_expert_)
+            return false;
+        if (old_expert == new_expert) return false;   // nothing moved: the expert keeps its slot, its bytes and its heat
+        const size_t old_at = (size_t) layer * n_expert_ + old_expert;
+        const size_t new_at = (size_t) layer * n_expert_ + new_expert;
+        const int32_t s = residency_[old_at];
+        if (s == kNotResident || s < 0 || s >= (int32_t) slots_) return false;   // old_expert owns no slot to move
+        if (residency_[new_at] != kNotResident) return false;                    // new_expert already owns one: never take it
+        residency_[new_at] = s;
+        residency_[old_at] = kNotResident;
+        note_claim(s, new_at);
+        return true;
     }
 
     /// **R4.2g: GIVE EACH LAYER ITS OWN SLOTS.  ROUND 328 MEASURED WHY THE GLOBAL FORM CANNOT WORK.**
@@ -186,6 +207,27 @@ public:
     bool per_layer_admission() const { return per_layer_; }
     /// The slot range layer `l` may admit into under per-layer admission.  Exposed so a test can check it.
     void layer_slot_range(int64_t layer, int64_t& lo, int64_t& hi) const;
+
+    /// **SUB-PHASE 1C-1: PER-LAYER SLOT COUNTS.**  `counts[l]` slots for layer `l`, in layer order, summing to
+    /// `slots()`; the ranges become exactly those counts instead of `slots() / n_layers`.  Empty: back to the
+    /// default division (last layer taking the remainder).  False and nothing changed when the counts do not
+    /// cover the arena exactly.  Admission cursors restart at each layer's low slot.
+    bool set_layer_slots(const std::vector<int64_t>& counts);
+
+    /// **SUB-PHASE 1C-1: THE LOOKUP THAT FEEDS THE HEAT TABLE.**  When `(layer, expert)` is resident, its slot
+    /// becomes the newest and its look count rises (`policy::count_look`, capped at `policy::kLookCap`).  A miss
+    /// changes nothing.
+    void record_lookup(int64_t layer, int64_t expert);
+
+    /// **SUB-PHASE 1C-1: KEEP THE HOTTEST `keep[l]` EXPERTS OF EACH LAYER.**  The k = min(keep[l], occupied) hottest
+    /// (stamp, then looks, then lower slot) are moved into that layer's first slots `[lo, lo + k)`; the rest are
+    /// dropped, recorded most-recently-used first in `pop_recall`.  Bytes move device-to-device on `stream`
+    /// (device-wide synchronised when null).  The layer's admission cursor restarts at its first free slot.
+    bool keep_hottest(const std::vector<int64_t>& keep, std::string& err, void* stream = nullptr);
+    /// The experts `keep_hottest` dropped from `layer`, most recently used first, up to `budget` (removed).
+    std::vector<int32_t> pop_recall(int64_t layer, int64_t budget);
+    /// True when `residency_` and `slot_owner_` are an exact bijection over the slots (a test's check).
+    bool verify_slots_invariant() const;
 
     /// The device address of one slot, and its byte capacity inside the arena.
     uint8_t* device_slot(int32_t slot);
@@ -255,6 +297,19 @@ private:
     std::size_t blocking_staging_bytes_ = 0;
 #endif
     int64_t slot_end(int64_t n) const { return off_.empty() ? n * blob_ : (int64_t) off_[(size_t) n]; }
+    /// The one body of `open`/`open_sized`.  `alloc_meta` false: the slot-indexed heat tables are left empty,
+    /// because `open_sized` calls it on byte-sized "slots" and only then learns the real slot count.
+    bool open_impl(int64_t n_slots, int64_t n_layers, int64_t n_expert, int64_t blob_bytes, bool alloc_meta,
+                   std::string& err);
+    /// (Re)builds the slot-indexed heat tables for `n_slots` slots and `n_layers` layers (0: clear).
+    void reset_slot_meta(int64_t n_slots, int64_t n_layers);
+    /// Sub-phase 1C-1: slot `s` claimed by flat index `at` - newest, one look.
+    void note_claim(int32_t s, size_t at) {
+        if (s < 0 || (size_t) s >= slot_owner_.size()) return;
+        slot_owner_[(size_t) s] = (int32_t) at;
+        slot_stamp_[(size_t) s] = ++stamp_tick_;
+        slot_looks_[(size_t) s] = 1;
+    }
     bool open_segmented(uint64_t want, std::string& err);
     void release_segmented();
     uint8_t* base_ = nullptr;
@@ -279,6 +334,15 @@ private:
     /// pre-existing path is untouched.
     bool per_layer_ = false;
     std::vector<int32_t> layer_next_;   ///< [n_layers] -> that layer's next free slot
+    /// Sub-phase 1C-1: slot-indexed heat metadata (`slots()` entries, empty while closed or before open_sized
+    /// installs the real slot count).
+    std::vector<uint64_t> slot_stamp_;  ///< slot -> claim/use stamp (newer is hotter)
+    std::vector<uint16_t> slot_looks_;  ///< slot -> lookups, capped by policy::count_look
+    std::vector<int32_t> slot_owner_;   ///< slot -> layer * n_expert + expert, or -1
+    uint64_t stamp_tick_ = 0;           ///< the monotonic stamp counter
+    std::vector<std::vector<int32_t>> recall_;  ///< [n_layers] -> dropped experts, most recently used first
+    std::vector<int64_t> layer_lo_;     ///< set_layer_slots: each layer's low slot (empty: the default division)
+    std::vector<int64_t> layer_hi_;     ///< set_layer_slots: each layer's high slot (exclusive)
     std::vector<uint64_t> off_;         ///< plan v0.3 P6: slot offsets (slots + 1 entries) when sized
     int64_t admitted_ = 0;
     bool sealed_ = false;               ///< STRATA_EXPERT_NIBBLE: `seal` was called (no slot is written after it)
