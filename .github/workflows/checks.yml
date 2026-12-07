@@ -62,12 +62,17 @@ jobs:
         # with no CUDA, no driver and no network reaches the same code paths a user's PC does.
         run: python -m unittest discover -s tools -p "test_setup_*.py"
 
-      - name: Server, tokenizer and build-guard unit tests (Inkling 2, Laguna, frontend, models, ISA/MMQ/spill guards)
+      - name: Server, tokenizer and build-guard unit tests
         run: >
           python -m unittest
           serve.test_inkling serve.test_laguna serve.test_frontend serve.test_models
+          serve.test_monitor serve.test_page_cache_header serve.test_responses serve.test_runconfig serve.test_vram
+          serve.test_web_sampling serve.test_answer_now serve.test_basalt_parity_full serve.test_basalt_ui
+          serve.test_chat_ui_fixes serve.test_console_lines serve.test_cycle2_parity serve.test_documents
+          serve.test_logprobs serve.test_tier_stats serve.test_totals_logbuf serve.test_trace
+          serve.test_ui_dual_and_idle serve.test_web_tools serve.test_mcp
           tools.test_gdn_mma_sync tools.test_gdn_mma_shared
-          tools.test_check_isa_guard tools.test_check_no_mmq tools.test_check_cuda_spills
+          tools.test_check_isa_guard tools.test_check_no_mmq tools.test_check_cuda_spills tools.test_qwen4_budget
 
       - name: The fork's names stay the fork's
         # A merge that brings the donors' strings back is the failure this check exists for: it has happened once.
@@ -85,18 +90,21 @@ jobs:
         run: python tools/package_release.py --check --no-engine --platform "${{ matrix.os == 'windows-latest' && 'windows-x64' || 'linux-x64' }}"
 
       - name: The docs a user reads have no broken links
-        # Every relative link in README.md must resolve in the checkout: docs get renamed by merges, and a release note
-        # that points at a page nobody has is the cheapest bug to find and the most embarrassing to ship.
+        # Every markdown relative link on the maintained project pages must resolve in the checkout.
         shell: bash
         run: |
           set -eu
           python - <<'PY'
           import pathlib, re, sys
           bad = []
-          for page in ["README.md", "docs/RELEASE.md", "docs/INDEX.md"]:
+          for page in ["README.md", "AGENTS.md", "CLAUDE.md", "docs/DEVELOPMENT.md", "docs/RELEASE.md",
+                       "docs/PLATFORMS.md", "docs/TESTING-METHODOLOGY.md", "docs/INDEX.md"]:
               text = pathlib.Path(page).read_text(encoding="utf-8")
-              for target in re.findall(r"\]\((docs/[^)#\s]+|LICENSE|SECURITY\.md|DONATION\.md)", text):
-                  if not pathlib.Path(target).exists():
+              for raw_target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
+                  if re.match(r"^(?:https?|mailto|file):", raw_target) or raw_target.startswith("#"):
+                      continue
+                  target = raw_target.split("#", 1)[0]
+                  if target and not (pathlib.Path(page).parent / target).resolve().exists():
                       bad.append(f"{page} -> {target}")
           if bad:
               sys.exit("broken links:\n  " + "\n  ".join(bad))

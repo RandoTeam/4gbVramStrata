@@ -5,7 +5,7 @@ claim and a half-built binary do the most damage: a number that was not measured
 commit than the one it names, is a wrong thing downloaded a thousand times.
 
 AGENTS.md says what may be claimed; this page says how a release is cut, which platforms are built, and what must be
-true before an asset is uploaded.
+true before an asset is uploaded. See [DEVELOPMENT.md](DEVELOPMENT.md) for the full operations and verification matrix.
 
 ## Where this contract comes from
 
@@ -50,7 +50,7 @@ coverage only: Qwen4 has not been started or measured on Windows. Do not describ
    hash is not its own checkout's, so a stale asset cannot be installed by accident.
 2. **The name is the contract.** `strata-fourgbvram-<platform>-<arch>-<src>.{zip,tar.gz}` — the name
    `setup.fourgbvram_asset()` asks for. An asset under another name is never found.
-3. **CUDA architectures of the build, named** in the release notes (`sm_75`, `sm_86`, `sm_89`, `sm_120`; the
+3. **CUDA architectures of the build, named** in the release notes (`sm_75`, `sm_80`, `sm_86`, `sm_89`, `sm_120`; the
    CUDA 12 asset would add `sm_60`–`sm_70` with the experimental flag — none has been built by this fork yet).
 4. **The installer tarball** for the platform (`setup.sh` / `START-HERE.bat`, `setup.py`, `serve/`, `tools/` setup
    runs, `docs/` a user reads, and the engine's source — `setup.source_hash()` walks it, so a tarball without it
@@ -101,11 +101,12 @@ coverage only: Qwen4 has not been started or measured on Windows. Do not describ
   time this fork's suite ran on Windows, and the reason to trust that the tree really is one tree.
   It does not run `package_release.py --check` in full: that requires the compiled engine, so CI uses its
   `--no-engine` form and a release runs the full one.
-  `.github/workflows/backends.yml` is the other half, and it compiles all backends (`CUDA 13`, `CUDA 12`, `HIP`,
-  `Linux aarch64`, `Windows x64 MSVC`, `macOS Metal`); `.github/workflows/release-windows.yml` builds the Windows
-  CUDA 13 release zips (`strata-fourgbvram-windows-x64-<src>.zip` and `4gbVramStrata-v<VERSION>-windows-x64.zip`) on
-  `windows-2022` using `Jimver/cuda-toolkit` + `ilammy/msvc-dev-cmd` + `ccache`. A compile is still not a run: the
-  matrix above keeps saying so.
+  `.github/workflows/backends.yml` is the backend and parity gate: eight jobs / nine matrix runs covering CUDA 13,
+  geometry compile (`flash_next`, `q4_lite`), CUDA 12, HIP, Linux host/quant tests, Windows host tests, Linux aarch64,
+  and macOS Metal. CUDA 13 covers `sm_75`, `sm_80`, `sm_86`, `sm_89`, and `sm_120`.
+  `.github/workflows/release-windows.yml` builds the Windows CUDA 13 release zips
+  (`strata-fourgbvram-windows-x64-<src>.zip` and `4gbVramStrata-v<VERSION>-windows-x64.zip`) on `windows-2022` using
+  `Jimver/cuda-toolkit` + `ilammy/msvc-dev-cmd` + `ccache`. A compile is still not a run: the matrix above keeps saying so.
 - **No signed feeds, no `.sig`.** Strata signs its assets; this fork does not. `setup.py` checks a downloaded engine
   against the size and SHA-256 GitHub's release API publishes for that asset, and `verify_engine_archive` states what
   that does not cover in its own docstring: a digest proves the bytes are the ones GitHub released, not that they are

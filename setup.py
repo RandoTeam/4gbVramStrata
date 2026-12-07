@@ -5019,7 +5019,7 @@ def cmake_build(src, bdir, target, defs, vcvars, bat_name):
 
 
 ENGINE_SOURCES = ("CMakeLists.txt", "cmake", "src", "include", "third_party/ggml")
-VISION_SOURCES = ("tools/vision",)
+VISION_SOURCES = ("tools/vision", "src/vision", "include/strata/vision", "include/strata/platform/dynlib.hpp")
 
 
 def source_hash(parts) -> str:

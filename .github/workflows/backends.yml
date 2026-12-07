@@ -17,12 +17,12 @@
 # What is NOT here, and why - both are honest gaps rather than oversights:
 #   Windows CUDA.  The GitHub Windows images carry no CUDA toolkit (checked in Windows2025-Readme.md: Visual Studio yes,
 #                  no NVIDIA entry), and a container cannot supply MSVC + nvcc on Windows the way `nvidia/cuda` does on
-#                  Ubuntu. A CUDA build for Windows therefore stays the maintainer's PC, as docs/RELEASE.md says.
-#   -- but there IS a `windows` job below, and it is not a compromise: MSVC, no GPU backend, all 41 host targets built
+#                  Ubuntu. `release-windows.yml` builds Windows CUDA 13 zips on windows-2022.
+#   -- but there IS a `windows` job below, and it is not a compromise: MSVC host/CTest checks, no GPU backend, all 41 host targets built
 #      and the 40 that need no card RUN. That is the same shape as Strata's own check.yml, and it is what a Windows
 #      install exercises before a model starts.
 #   A CPU-only Windows build is impossible for a second reason worth knowing: `strata-fourgbvram` is registered only
-#   under `STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP` (CMakeLists.txt:2054), so a CUDA-less configure builds this engine
+#   under `STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP` (cmake/strata_fourgbvram.cmake:97,216), so a CUDA-less configure builds this engine
 #   not at all - it would configure, compile zero engine files and report success. `strata_kernels_cpu` and
 #   `strata_spec` are all a CPU build gets.
 #
@@ -41,6 +41,7 @@ on:
       - 'CMakePresets.json'
       - 'cmake/**'
       - 'src/**'
+      - 'tools/vision/**'
       - 'include/**'
       - 'metal/**'
       - 'sycl/**'
@@ -55,6 +56,7 @@ on:
       - 'CMakePresets.json'
       - 'cmake/**'
       - 'src/**'
+      - 'tools/vision/**'
       - 'include/**'
       - 'metal/**'
       - 'sycl/**'
@@ -79,7 +81,7 @@ env:
 
 jobs:
   cuda13:
-    name: CUDA 13 (sm_75, sm_86, sm_89, sm_120)
+    name: CUDA 13 (sm_75, sm_80, sm_86, sm_89, sm_120)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container: nvidia/cuda:13.0.2-devel-ubuntu24.04
@@ -95,7 +97,7 @@ jobs:
             -DSTRATA_ENABLE_CUDA=ON \
             -DSTRATA_ENABLE_HIP=OFF \
             -DSTRATA_BUILD_TESTS=OFF \
-            -DCMAKE_CUDA_ARCHITECTURES="75-real;86-real;89-real;120-real" \
+            -DCMAKE_CUDA_ARCHITECTURES="75-real;80-real;86-real;89-real;120-real" \
             -DSTRATA_MMQ_KQUANTS=ON \
             -DSTRATA_Q6K_EXPERTS=ON
       - name: Build ${{ env.STRATA_TARGET }}
@@ -216,7 +218,7 @@ jobs:
             -DSTRATA_PORTABLE=ON
       - name: Build all CPU test targets
         run: cmake --build build --parallel 4
-      - name: Run CTest suite (183 tests)
+      - name: Run CTest suite (host & quant parity tests)
         run: ctest --test-dir build --output-on-failure -j 4
 
   windows:

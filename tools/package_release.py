@@ -2,9 +2,10 @@
 """Build a 4gbVramStrata release archive for Linux x86-64 (.tar.gz) or Windows x86-64 (.zip).
 
 The archive contains the user entrypoints (setup.sh / START-HERE.bat, setup.py, server, web UI, tools, docs),
-engine-fourgbvram/ (strata-fourgbvram[.exe], strata-vision[.exe], and BUILD.json), and the engine sources because
-setup.source_hash() checks them at startup: without the sources a user checkout would treat BUILD.json as stale and
-recompile.  Tests, benchmark records, the paper, local build folders, and quarantined files (_attic/) stay out.
+engine-fourgbvram/ (strata-fourgbvram[.exe], strata-vision[.exe], and BUILD.json), and source trees needed to compile.
+setup.source_hash() hashes setup.ENGINE_SOURCES; SOURCES also packages the additional build directories
+(third_party/strata-ggml, third_party/zstd-dec, ref/tqp, and tools/vision) needed by a release archive build.
+Tests, benchmark records, the paper, local build folders, and quarantined files (_attic/) stay out.
 
     python tools/package_release.py                               # current OS defaults
     python tools/package_release.py --platform linux-x64          # dist/4gbVramStrata-v<version>-linux-x64.tar.gz
@@ -29,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 COMMON_FILES = [
     "setup.py", "fourgbvramstrata.py", "chat.py",
-    "requirements.txt", "LICENSE", "README.md",
+    "requirements.txt", "LICENSE", "README.md", "models.json",
 ]
 PLATFORM_FILES = {
     "linux-x64": ["setup.sh", "update.sh", "bench.sh"],
@@ -59,6 +60,8 @@ def version() -> str:
 def wanted(rel: Path, platform: str) -> bool:
     if any(part in SKIP_DIRS for part in rel.parts):
         return False
+    if rel.parts[:2] in {("bench", "quality"), ("bench", "speed")} and "results" in rel.parts[2:]:
+        return False
     name = rel.name
     if name in SKIP_NAMES or name.startswith(SKIP_PREFIXES) or name.endswith(BASE_SKIP_SUFFIXES):
         return False
@@ -71,7 +74,10 @@ def tree_files(tree: str, platform: str = "linux-x64") -> list[Path]:
     base = ROOT / tree
     out: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        rel_dir = Path(dirpath).relative_to(ROOT)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not (
+            rel_dir.parts[:2] in {("bench", "quality"), ("bench", "speed")} and d == "results"
+        ))
         for name in sorted(filenames):
             rel = Path(dirpath, name).relative_to(ROOT)
             if wanted(rel, platform):
@@ -80,7 +86,7 @@ def tree_files(tree: str, platform: str = "linux-x64") -> list[Path]:
 
 
 def source_files() -> list[Path]:
-    """Every file under SOURCES, unfiltered: setup.source_hash() covers all of them."""
+    """Include every source file needed to build; SOURCES extends setup.ENGINE_SOURCES for release builds."""
     out: list[Path] = []
     for part in SOURCES:
         base = ROOT / part

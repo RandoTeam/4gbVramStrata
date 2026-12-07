@@ -1,12 +1,60 @@
 # AGENTS.md — how to work in this repository
 
 **`RandoTeam/4gbVramStrata`**, public, a fork of [Strata](https://github.com/Niko1221/Strata). It runs large
-mixture-of-experts models on a 4 GB laptop. The current release is **`4gbVramStrata v0.1.67`** (tracking
+mixture-of-experts models on a 4 GB laptop. The current release is **`4gbVramStrata v0.1.68`** (tracking
 [PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.7` subset + [Basalt](https://github.com/jesdga95/basalt)
 `#593` doorbell + Issue `#27` topology-aware CPU pool + 5 Basalt optimizations including AVX2 multi-token kernels,
 adaptive PCIe miss split, CPU activation prequant, `sm_86` occupancy tuning, opt-in `--kv-policy hybrid`, and opt-in
 `--kv k8v5`), built for CUDA 13 (`sm_75`–`sm_120`). The plan is `.local/ROADMAP.md` (git-ignored, never published); this
 file is the contract.
+
+## Start Here (New Agent Onboarding)
+
+Before investigating or changing anything:
+
+1. Read `AGENTS.md`, then [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/RELEASE.md](docs/RELEASE.md),
+   [docs/TESTING-METHODOLOGY.md](docs/TESTING-METHODOLOGY.md), and `.local/ROADMAP.md` in that order.
+2. Inspect `git status -s`, `git branch -vv`, and `git remote -v`; preserve all pre-existing work and confirm file ownership.
+3. Run `gh release list` for the two project remotes and both donor projects; learn mechanisms, never copy donor speed claims.
+4. Before any benchmark, verify the GPU is quiet and record the power envelope and CPU governor. Never compare across
+   power envelopes or governors.
+
+## Architecture & Dual-Engine Map
+
+- `strata-fourgbvram` is the 4 GB engine in `src/fourgbvram/`.
+- `strata` runs the `flash_next` and `q4_lite` geometries from `src/program/` and `src/core/`; Qwen3.8-Flash-Next and
+  Qwen4-35B-A3B q4_lite use this separate engine path.
+- `strata-vision` is implemented in `tools/vision/` and `src/vision/`.
+- `serve/` owns the HTTP/API server, Basalt UI in `serve/web/`, classic UI in `serve/web-classic/`, opt-in
+  `serve/web_tools.py`, GBNF grammar support, MCP integration, and telemetry.
+- `setup.py`, `setup.sh`, and `START-HERE.bat` are the shared setup/build flow and platform launch entry points.
+
+## Hardware & Power Envelopes
+
+The reference hardware is an RTX 3050 Laptop 4 GB (`sm_86`), Ryzen 5 5500U (6C/12T), and 30 GB usable RAM.
+Automated/background runs often use reduced power (about 40 W GPU and `powersave` CPU); the owner also tests at full
+power. **Never compare results across these power envelopes or CPU governors.** Record the GPU power limit, CPU
+governor, and whether the machine was otherwise idle with each measurement.
+
+## Git Remotes & Hygiene
+
+- `origin` is `RandoTeam/4gbVramStrata-Linux`; `windows` is `RandoTeam/4gbVramStrata`. They are one shared tree:
+  keep `main` and release tags synchronized across both project remotes when an approved release is pushed.
+- The read-only upstream donor is [PolyStrata](https://github.com/VecSzn/PolyStrata); the other read-only donor is the
+  simplexai-labs project. Do not push to donor projects.
+- Make atomic, scoped commits. Never stage unrelated pre-existing work.
+- Respect `.gitignore`: never commit `*.trace`, `*.tok`, `*.feat`, `*.log`, `*.pid`, `/bench/profile-traces*/`,
+  `strata-*.json`, `run-*.sh`, `build*/`, `engine*/`, `dist/`, `.local/`, `.opencode/`, or
+  `4gbvramstrata.totals*.json`.
+- Never run `git push`, create a tag, or push a tag without explicit user approval.
+
+## Orchestrator & Subagent Protocol (Anti-Regression Workflow)
+
+The main agent is the Orchestrator: plan the change, decompose it into bounded tasks, and protect existing test
+contracts, especially `test_web_sampling.py` slice-between markers and `test_mcp.py`. Assign disjoint file ownership
+to every OpenCode or research/browser subagent; never allow parallel edits to the same file. Verify each diff and run
+the relevant unit tests, all CTest parity suites, naming checks, and packaging checks directly before accepting work.
+Never weaken, delete, skip, or bypass a test, and never lower precision to pass a gate.
 
 ## The machine, and the models this fork is about
 
@@ -27,6 +75,10 @@ rather than implying parity.
 | Gemma 4 26B-A4B QAT-UD-Q4_K_XL | 14.7 GB | **31.3** Linux (`v0.1.66`) · 39.0 `poly.10` | 471 (`v0.1.66`) / 524 tokens/s | `--max-context 32768 --draft-model`, no `--no-graphs` |
 | Inkling 2 Mini UD-Q4_K_XL | 17 GB | **24.1** Linux (`v0.1.66`) · 25.1 `v0.2.19-poly.1` | 214 tokens/s | `--attn-requant q5_k` (was `q5_0` in `v0.1.66`) `--loop-bf16 --tail-skip 4 --kv fp8` |
 | Flint 40B-A2.5B UD-Q3_K_XL | 17.2 GB | **21.9** Windows (history) | 331 tokens/s | `--prompt-batch 512 --expert-swaps 32 --no-graphs` |
+
+Qwen3.8-Flash-Next Q2_0 uses the `strata`/`flash_next` engine; Qwen4-35B-A3B q4_lite uses the separate `strata`/
+`q4_lite` geometry. These join Clover, Gemma 4, Inkling 2 Mini, and Flint as active engine/model paths; their
+measurement and platform claims remain subject to the evidence below.
 
 Windows numbers measured 2026-11-03 on the saved prompt `bench/speed/prompt.txt` (about 1,900 tokens, a question at the
 end), 8 runs, quiet machine, engine `a37654f5f940047f…`. The `4gbVramStrata v0.1.66` 8-run Linux numbers (`39.2` Clover,
@@ -92,19 +144,17 @@ the visible answer starts: use 2000 and up.
 **`docs/RELEASE.md` is the release contract** and outranks convenience: which platforms we build, what an asset must
 contain, the order of work, and what is deliberately not shipped. Two rules from it, because they are the ones broken
 first: an asset is published only for a platform this project has started on, and the tag names the commit that was
-built. Two workflows, and both are green since 2026-11-21:
+built. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full command matrix. The three workflows are:
 - `.github/workflows/checks.yml` — the part of the gate that needs no card: the setup tests, both name checks, the
   release sources, the docs' links. Linux for Python 3.10 and 3.12 and Windows for 3.12, the first time this fork's
   suite ran on Windows.
-- `.github/workflows/backends.yml` — six jobs: CUDA 13, CUDA 12, HIP, aarch64, Metal, and Windows (MSVC with no GPU
-  backend: 40 host executables built, 36 tests run, 4 skipped for a missing AVX-512). A compile is not a run, so it
-  never licenses a speed or a platform claim; what it does is make a kernel or an API that only one backend has fail in
-  CI, and it found six such defects in its first hours, all real: a CUDA-only constant in the 4 GB host-KV fallback
-  that HIP does not define, an `MTLGPUFamilyMetal4` name only the macOS 26 SDK has, the Metal tree needing a llama.cpp
-  checkout a fresh clone lacks, two unconditional `<immintrin.h>` includes (this fork's engine, then four files of the
-  donor's core) that made an aarch64 build impossible, and a Windows run step that had never existed to be wrong.
-  `docs/PLATFORMS.md` is every platform in one table, with the three states kept apart: compiles in CI, started on
-  hardware, ships as a download.
+- `.github/workflows/backends.yml` — eight jobs / nine matrix runs: CUDA 13, geometry compile (`flash_next`, `q4_lite`),
+  CUDA 12, HIP, Linux host/quant, Windows host, aarch64, and Metal. CUDA 13 covers `sm_75`, `sm_80`, `sm_86`, `sm_89`,
+  and `sm_120`. A compile is not a run, so it never licenses a speed or a platform claim.
+- `.github/workflows/release-windows.yml` — builds Windows CUDA 13 release assets; it does not establish hardware speed.
+
+`docs/PLATFORMS.md` is every platform in one table, with the three states kept apart: compiles in CI, started on
+hardware, ships as a download.
 
 The release notes' table moves with `docs/BENCH-4GB.md`, and the tarball is rebuilt from the commit that changed a number.
 
@@ -119,14 +169,8 @@ the three the prompt asks for.
 
 ## The work, in order
 
-1. **Lendable prompt scratch.** The batch scratch is 429 MiB at `--prompt-batch 1024` and 88 MiB at 64; lending it to
-   the expert cache between requests is the measured prize: +13% decode at a short context. Engine change, no quality
-   loss, and the biggest single lever left.
-2. **Per-layer overhead.** 32.9 ms for 40 layers is about 0.8 ms a layer, far more than the maths costs. Profile before
-   optimizing; CUDA graphs were tried and were slower here.
-3. **Flint.** No 8-bit KV path and no flash-attention / tensor-core decode kernels (Clover has both), and its expert hit
-   rate is 19% against Clover's 29%. That is where its 46 ms per token goes.
-4. **Qwen3.8-Flash-Next Q2_0** only after these two are where they should be.
+The current priority queue, completed work, exclusions, and measurement plans live in
+[`.local/ROADMAP.md`](.local/ROADMAP.md). Update that append-only project plan before proposing engine work.
 
 ## Design harness (auxiliary, not the engine)
 
@@ -149,5 +193,7 @@ one line — mechanism, expected effect, how it would be measured — before any
 - Do not port Strata 0.2.x (multi-GPU, Mac) or add DFlash2 on 4 GB: 0.7 GB of drafter is about 660 expert slots.
 - Do not quote inherited pages (`docs/DETAILS.md`, `docs/BACKENDS.md`, `docs/AMD_HIP.md`, `docs/INTEL.md`, …) as
   evidence for this laptop; their numbers were measured on a 5090, an 8 GB laptop, AMD, Intel or Mac.
+- Fix core general tools cleanly (for example, `web_search`) instead of stacking narrow wrapper tools to work around
+  search or tool bugs.
 - Do not call a change an improvement without the gate and a saved-prompt measurement.
 - Do not edit a published number in place — mark it as not reproduced and put the new one beside it.

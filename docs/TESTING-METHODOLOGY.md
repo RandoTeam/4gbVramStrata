@@ -2,9 +2,9 @@
 
 This document defines the mandatory verification and archival contract for all changes in `4gbVramStrata` (both `strata` and `strata-fourgbvram` engines, plus `serve/`).
 
-## 1. Frozen Release Baselines (`bench/baselines/`)
+## 1. Current Release and Frozen Baselines (`bench/baselines/`)
 
-- **`bench/baselines/REGISTRY.json`** is the single source of truth for frozen release baselines (`v0.1.66`, `v0.1.67`, future releases) and pre-change reference baselines.
+- **`bench/baselines/REGISTRY.json`** is the single source of truth for frozen release baselines (`v0.1.66`, `v0.1.67`, future releases) and pre-change reference baselines. The current release is `v0.1.68`; until a new frozen entry is recorded, candidate comparisons continue to use the immutable `v0.1.67` baseline.
   - Every baseline entry pins: `version`, `git_commit`, `date`, `binary_path`, `binary_sha256`, `hardware`, exact `args`/`env`, and verified speed + quality metrics across all supported models (`Clover`, `Gemma 4`, `Inkling 2 Mini`, `Qwen3.8-Flash-Next Q2_0`).
   - **Immutable rule:** Past release records in `REGISTRY.json` are never overwritten or deleted. Comparisons always target the **latest frozen release baseline** (currently `v0.1.67`, `engine-fourgbvram/strata-fourgbvram` SHA-256 `c35a23c3aa37a7124123590ebdc9c1e2ac383aef267a0492dea162ec37162d53`).
 - **`bench/baselines/HISTORY.jsonl`** is an append-only ledger (one JSON object per verified campaign run across versions/models). Never truncate or edit historical rows.
@@ -20,11 +20,11 @@ Every release candidate or optimization pass creates a dedicated archive folder:
 
 ## 3. Mandatory Verification Gates
 
-A change is **not accepted** unless all 5 gates pass:
+A change is **not accepted** unless all 6 gates pass:
 
 1. **Quiet Hardware Pre-Check:**
    - Before every benchmark, `nvidia-smi` must show idle GPU (`<= 80 MiB` VRAM used, `0–5%` util), no running `strata`/`server.py` processes, and no active CMake/Ninja/browser load.
-2. **Full Model Matrix vs Latest Release (`v0.1.67`):**
+2. **Full Model Matrix vs Current Frozen Release Baseline (`v0.1.67`; current release `v0.1.68`):**
    - Changes in `strata` must be tested on `Qwen3.8-Flash-Next Q2_0`; changes to the `q4_lite` geometry or Qwen4's
      setup path must also be tested on `Qwen4-35B-A3B UD-Q3_K_XL` with its separate engine.
    - Changes in `strata-fourgbvram`, shared C++ kernels (`src/quant/`, `src/core/`, `src/kernels/`), or `serve/` must be tested across **all active models** (`Clover`, `Gemma 4`, `Inkling 2 Mini`, `Qwen3.8-Flash-Next Q2_0`), directly head-to-head against the frozen `v0.1.67` binary when evaluating speed.
@@ -42,6 +42,11 @@ A change is **not accepted** unless all 5 gates pass:
      - Non-blank center-viewport PNG render check (`center_non_black_pct` and pixel variance above threshold).
 5. **Config Parity Guarantee:**
    - The `strata-<model>.json` configs launched by the user must execute the **exact binary and flags** (`--kv-policy hybrid`, `reasoning_budget_tokens`, `reasoning_loop_recovery`, original GGUF `chat_template.jinja` unless explicitly documented) that passed the gates.
+
+6. **Power-Envelope Parity:**
+   - Every performance result must name its power envelope and CPU governor. Automated/background runs may use approximately
+     40 W GPU power with `powersave` CPU; owner runs may use full power. Keep these conditions in separate comparison
+     columns and never treat one as a before/after comparison for the other.
 
 ## 4. Quality Preservation Policy (Hard Rule)
 

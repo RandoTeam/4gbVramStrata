@@ -1,6 +1,6 @@
 # Platforms: what this project builds, what CI proves, and what it does not
 
-One table, checked on 2026-11-21 against the two workflows in `.github/workflows/` and the source itself. Every cell
+One table, checked against the three workflows in `.github/workflows/` and the source itself. Every cell
 says what stands behind it: a CI run, a measurement, or nothing yet.
 
 **The rule that makes this page worth reading:** *compiles in CI*, *runs on the hardware* and *ships as a download* are
@@ -15,7 +15,7 @@ has one machine: an RTX 3050 Laptop, 4 GB, x86-64 Linux. Everything else is a co
 | **Linux x86-64** | CUDA 12 (Pascal/Volta) | ✅ `cuda12` job, 14m — *first ever on 2026-11-21* | ❌ no such card here | ❌ |
 | **Linux x86-64** | HIP (gfx1100, gfx1201) | ✅ `hip` job, 7m — *first ever* | ❌ no AMD card here | ❌ |
 | **Windows x86-64** | CUDA 13 | ✅ built via `.github/workflows/release-windows.yml` on `windows-2022` (CUDA 13.0.2 + MSVC, green since `v0.1.66`); ✅ the **host build** runs in `backends.yml` | ⚠️ measured before poly.10 | ✅ (prebuilt `.exe` per release) |
-| **Windows x86-64** | none (MSVC, host) | ✅ `windows` job, 2m55s — 40 targets built, **36 tests run, 4 skipped for a missing ISA** | ✅ this is real Windows CI since 2026-11-21 | — |
+| **Windows x86-64** | none (MSVC, host) | ✅ `windows` job runs the current host CTest suite | ✅ Windows CI | — |
 | **Windows x86-64** | HIP | ❌ same reason | ❌ | ❌ |
 | **macOS arm64** | Metal | ✅ `metal` job on macos-26, 1m — *first ever* | ❌ no Mac here | ❌ |
 | **Linux aarch64** | CUDA 13 | ✅ `aarch64` job on `ubuntu-24.04-arm`, 5m50s — *first ever on 2026-11-21* | ❌ no ARM machine here | ❌ |
@@ -25,17 +25,18 @@ has one machine: an RTX 3050 Laptop, 4 GB, x86-64 Linux. Everything else is a co
 
 ### What the CI jobs actually run
 
-`.github/workflows/backends.yml`, seven jobs, verified green on `v0.2.19-poly.1`, configuring with the release's own lines from `setup.py`:
+`.github/workflows/backends.yml`, eight jobs / nine matrix runs, configuring with the release's own lines from `setup.py`:
 
 | Job | Runner | Configure | Proves |
 | --- | --- | --- | --- |
-| `cuda13` | `nvidia/cuda:13.0.2-devel-ubuntu24.04` | `sm_75;86;89;120` | the shipped CUDA path compiles for the cards the release names |
+| `cuda13` | `nvidia/cuda:13.0.2-devel-ubuntu24.04` | `sm_75;80;86;89;120` | the shipped CUDA path compiles for the cards the release names |
+| `geometry-compile` (matrix: `flash_next`, `q4_lite`) | `nvidia/cuda:13.0.2-devel-ubuntu24.04` | CUDA 13, `sm_86`, each geometry | both `strata` geometries compile and report the geometry they were built for |
 | `cuda12` | `nvidia/cuda:12.9.1-devel-ubuntu24.04` | `sm_60;61;70;86` + `STRATA_EXPERIMENTAL_SM60=ON` | `--cuda 12` compiles at all |
 | `hip` | `rocm/dev-ubuntu-24.04:7.2.4-complete` | `gfx1100;gfx1201`, `STRATA_ENABLE_CUDA=OFF` | the AMD engine compiles |
 | `aarch64` | `ubuntu-24.04-arm` (`nvidia/cuda:13.0.2-devel-ubuntu24.04`) | `sm_87-real` | the whole engine compiles on Linux arm64 CUDA 13 |
 | `metal` | `macos-26` | every target, `STRATA_METAL_POLY=ON`, `METAL_CPP_DIR` | the Metal kernels and the parity tests compile |
-| `linux-cpu` | `ubuntu-24.04` | GCC, `STRATA_PORTABLE=ON`, no GPU backend | all 183 CTest host & quant parity tests pass |
-| `windows` | `windows-2025` | MSVC, `STRATA_PORTABLE=ON`, no GPU backend | 40 host executables build cleanly and host CTest suite passes |
+| `linux-cpu` | `ubuntu-24.04` | GCC, `STRATA_PORTABLE=ON`, no GPU backend | the current host and quant parity CTest suite runs |
+| `windows` | `windows-2025` | MSVC, `STRATA_PORTABLE=ON`, no GPU backend | the current MSVC host CTest suite runs |
 
 They found three defects in their first hours, all real: a CUDA-only constant (`CU_MEM_LOCATION_TYPE_HOST`) in the
 4 GB host-KV fallback that HIP does not define, an `MTLGPUFamilyMetal4` name only the macOS 26 SDK has, and the Metal
@@ -46,21 +47,19 @@ compiling.
 
 GitHub's default `windows-2025` image has Visual Studio 2022 and no preinstalled CUDA toolkit, so `backends.yml`'s
 `windows` job configures with MSVC and `STRATA_ENABLE_CUDA=OFF` (`STRATA_BUILD_TESTS=ON
-STRATA_BUILD_CONVERSATION_TESTS=ON`), builds all 40 host test executables, and runs them (36 pass, 4 skip for a
-missing AVX-512 ISA, 0 fail). For releases, `.github/workflows/release-windows.yml` installs CUDA Toolkit 13.0.2 on
+STRATA_BUILD_CONVERSATION_TESTS=ON`), then builds and runs the current host CTest suite. For releases,
+`.github/workflows/release-windows.yml` installs CUDA Toolkit 13.0.2 on
 `windows-2022` via `Jimver/cuda-toolkit` + `ilammy/msvc-dev-cmd` + `ccache` and builds `strata-fourgbvram-windows-x64-*.zip`
 and `4gbVramStrata-v*-windows-x64.zip` (verified green since `v0.1.66`). A compile in CI still proves compiling, not a
 hardware run — **Windows decode speed remains unmeasured since `v0.1.45-poly.10`**.
 
-**Everything else about Windows IS in CI**, and it is not a compromise but the same shape Strata's own `check.yml` uses
-for its Windows matrix: the `windows` job configures with MSVC and `STRATA_ENABLE_CUDA=OFF`
-`STRATA_BUILD_TESTS=ON STRATA_BUILD_CONVERSATION_TESTS=ON`, builds all 40 test executables, and runs them. Measured on
-run 44906001051: **36 pass, 4 skip, 0 fail**. The four need an ISA the runner lacks - they link `strata_kernels_cpu`,
-whose `expert.cpp` is compiled with `/arch:AVX512` unconditionally, so they die before `main` on a CPU without it -
-which is reported as a skip and capped at four, so a real regression cannot hide there.
+**Everything else about Windows is in CI**: the `windows` job configures with MSVC and `STRATA_ENABLE_CUDA=OFF`,
+`STRATA_BUILD_TESTS=ON`, and `STRATA_BUILD_CONVERSATION_TESTS=ON`, then runs the current host CTest suite. Read the
+workflow output for the run-specific pass/skip/fail counts; do not treat an older run's counts as a permanent suite
+size or a guarantee about a later tree.
 
 A CUDA-less configure builds `strata_kernels_cpu` and `strata_spec` but **not `strata-fourgbvram`** (registered only
-under `STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP`, CMakeLists.txt:2054) - so this job proves the Windows *source paths*
+under `STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP`, `cmake/strata_fourgbvram.cmake:97,216`) - so this job proves the Windows *source paths*
 (the `_WIN32` branches, the conversation cache, the expert tier, the CPU pool, the platform layer) and not a kernel.
 
 ## Linux aarch64: three lines away, and honest about it

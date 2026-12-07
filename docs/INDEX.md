@@ -14,7 +14,7 @@ of BENCH-4GB.md is this repository's current result. Only these pages carry numb
 | [QUALITY-4GB.md](QUALITY-4GB.md) | The 22-prompt gate, how it runs, and what it caught |
 | [MEMORY-4GB.md](MEMORY-4GB.md) | Where the bytes live: VRAM, RAM and SSD per model and per token |
 | [MODEL-BREAKDOWN.md](MODEL-BREAKDOWN.md) | Installed models broken down by head, experts, dense trunk, PLE/MTP and their VRAM/RAM/SSD tiers (2026-12-04) |
-| [MODELS-4GB.md](MODELS-4GB.md) | Which of the twelve models fits this card, and what each one scores |
+| [MODELS-4GB.md](MODELS-4GB.md) | Which of the fourteen models fits this card, and what each one scores |
 | [MODELS-PLAN.md](MODELS-PLAN.md) | What is measured and what only estimated, the order to work through the other families, and what adding a new architecture (GPT-OSS) actually costs |
 | [models/clover.md](models/clover.md), [models/flint.md](models/flint.md) | The two models this fork is about |
 
@@ -38,6 +38,7 @@ marked as such beside the number that replaced it.
 
 | Page | What it answers |
 | --- | --- |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Repo layout, remotes, verification matrix, artifact hygiene, and Linux/Windows build workflow |
 | [RELEASE.md](RELEASE.md) | **The release contract**: which platforms this fork builds and which it refuses to ship, what an asset must contain, the order of work, and what is deliberately absent (CI that builds engines, signed feeds, cross-compilation) |
 | [PLATFORMS.md](PLATFORMS.md) | **Every platform, one table**: what compiles in CI, what has run on hardware, what ships — and why Windows-CUDA, aarch64 and Android are where they are, with the evidence |
 | [QWEN4-4GB.md](QWEN4-4GB.md) | Qwen4-35B-A3B on 4 GB: the separate `q4_lite` shape build, phase plan, donor PR map, and the Qwen3.8 regression firewall |
@@ -45,9 +46,10 @@ marked as such beside the number that replaced it.
 
 ## 3. Inherited from the donors — **not evidence for this laptop**
 
-The rest of `docs/` comes from the PolyStrata project and Strata. It describes how the engine works, which flags exist and which
-model families it can run, and its numbers were measured on an RTX 5090 (32 GB), an 8 GB laptop, AMD cards, Intel Arc
-or a Mac. Useful for mechanisms and flags; **never quote its speeds as ours**.
+The rest of `docs/` comes from [PolyStrata](https://github.com/VecSzn/PolyStrata) and
+[Strata](https://github.com/Niko1221/Strata). It describes how the engine works, which flags exist and which model
+families it can run, and its numbers were measured on an RTX 5090 (32 GB), an 8 GB laptop, AMD cards, Intel Arc or a
+Mac. Useful for mechanisms and flags; **never quote its speeds as ours**.
 
 The big ones: [DETAILS.md](DETAILS.md) (all settings, the API, the engine's design), [BACKENDS.md](BACKENDS.md) (every
 model the engine runs), [AMD_HIP.md](AMD_HIP.md), [INTEL.md](INTEL.md), [MAC.md](MAC.md),

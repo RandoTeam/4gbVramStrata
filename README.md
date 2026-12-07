@@ -251,7 +251,7 @@ A second engine, `strata` (`src/`, `include/`), runs Qwen3.8-Flash-Next and come
 
 ## Support the solo developer
 
-Everything here — the engine tuning, the installer, the server, twelve models' compatibility work and every number
+Everything here — the engine tuning, the installer, the server, fourteen models' compatibility work and every number
 with its log — is done by **one person on one laptop**. There is no company, no cloud bill and no paid tier: the whole
 point is that the hardware you already own is enough.
 
@@ -273,7 +273,8 @@ because of them — if you can fund one project, fund the upstream first:
 - **Strata** by [Niko1221](https://github.com/Niko1221) — [GitHub Sponsors](https://github.com/sponsors/Niko1221) ·
   [Buy Me a Coffee](https://buymeacoffee.com/strataengine)
 - **[PolyStrata](https://github.com/VecSzn/PolyStrata)** by [VecSzn](https://github.com/VecSzn) — the engine line this
-  fork follows (`v0.2.20-poly.2`)
+  fork follows (`v0.2.20-poly.6`) and the upstream version-series lineage, alongside adapted
+  [Basalt](https://github.com/jesdga95/basalt) mechanisms.
 - **[Basalt](https://github.com/jesdga95/basalt)** by [jesdga95](https://github.com/jesdga95) — mapped expert doorbell
   and low-latency sync mechanisms adopted here
 
@@ -306,7 +307,8 @@ because of them — if you can fund one project, fund the upstream first:
 **This fork stands on three projects, and none of them is a dependency to be hidden:**
 
 - **[PolyStrata](https://github.com/VecSzn/PolyStrata)** by **[VecSzn](https://github.com/VecSzn)** — the engine line
-  this fork tracks (`v0.2.20-poly.2`). Its MoE execution model, prompt FlashAttention without `llama.cpp`, Inkling 2
+  this fork tracks (`v0.2.20-poly.6`) and the upstream version-series lineage; adapted mechanisms from
+  [Basalt](https://github.com/jesdga95/basalt) complement it. Its MoE execution model, prompt FlashAttention without `llama.cpp`, Inkling 2
   thinking-budget support, the expert cache, the server and the installer design are theirs. This fork merges engine
   ideas commit by commit, and whenever an upstream change does not help on 4 GB, that is written down instead of spun.
 - **[Basalt](https://github.com/jesdga95/basalt)** by **[jesdga95](https://github.com/jesdga95)** — architectural and
