@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import posixpath
 import time
 import types
 import unittest
@@ -623,7 +624,8 @@ class HardwareAndPartTests(unittest.TestCase):
 
         shared = {f"cpu{i}": ("0-5" if i < 6 else "6-11") for i in range(12)}
         listdir, fake_open = self._fake_sysfs(shared)
-        with mock.patch("serve.telemetry.os.listdir", side_effect=listdir), \
+        with mock.patch("serve.telemetry.os.path.join", new=posixpath.join), \
+                mock.patch("serve.telemetry.os.listdir", side_effect=listdir), \
                 mock.patch("serve.telemetry.open", side_effect=fake_open, create=True):
             self.assertEqual(l3_groups(), [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11]])
 
@@ -634,7 +636,8 @@ class HardwareAndPartTests(unittest.TestCase):
 
         shared = {f"cpu{i}": "0-7" for i in range(8)}
         listdir, fake_open = self._fake_sysfs(shared)
-        with mock.patch("serve.telemetry.os.listdir", side_effect=listdir), \
+        with mock.patch("serve.telemetry.os.path.join", new=posixpath.join), \
+                mock.patch("serve.telemetry.os.listdir", side_effect=listdir), \
                 mock.patch("serve.telemetry.open", side_effect=fake_open, create=True):
             self.assertEqual(l3_groups(), [[0, 1, 2, 3, 4, 5, 6, 7]])
 

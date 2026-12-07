@@ -459,7 +459,8 @@ class TelemetryUnits(unittest.TestCase):
         self.assertIsNone(self.nvml(raises=True)._throttle())
 
     def test_ram_cached_reads_the_page_cache(self):
-        with mock.patch("serve.telemetry.open", mock.mock_open(read_data=MEMINFO), create=True):
+        with mock.patch("serve.telemetry.os.name", "posix"), \
+                mock.patch("serve.telemetry.open", mock.mock_open(read_data=MEMINFO), create=True):
             self.assertEqual(_CpuRamFallback.ram_cached(), (500000 + 8000000 + 400000) * 1024)
 
     def test_ram_cached_is_safe_without_the_file(self):

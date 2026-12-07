@@ -16474,10 +16474,14 @@ int main(int argc, char** argv) {
             std::string cards;
             auto append_card = [&](int dev, int64_t slots, int64_t expert_mib, const char* kv_mib) {
                 char bus[32] = {};
+#if defined(STRATA_GPU_METAL)
+                std::snprintf(bus, sizeof bus, "metal:%d", dev);
+#else
                 if (cudaDeviceGetPCIBusId(bus, (int) sizeof bus, dev) != cudaSuccess) {
                     (void) cudaGetLastError();
                     return;
                 }
+#endif
                 char entry[128];
                 if (g_last_h2d_gbps > 0.0)
                     std::snprintf(entry, sizeof entry, "%s/%lld/%.1f/%lld/%s",
