@@ -161,11 +161,12 @@ function drawHero(live, hist, reqs, best, slots, total) {
   // few tokens past its cache has no meaningful rate)
   const rp = reqs.find(realRead) || reqs.find(x => x.prompt_ms > 0 && readOf(x) > 0), lastPre = rp ? readRate(rp) : null;
   const livePre = reading && num(live.prefill_tok_s_mean) && live.prefill_tok_s_mean > 0;
-  const pre = livePre ? live.prefill_tok_s_mean : lastPre;
-  html($("#pre-k"), `Prefill${reading && !livePre ? "<span>reading</span>" : !livePre && lastPre != null ? `<span>${rp === reqs[0] ? "last request" : "last read"}</span>` : ""}`);
+  const curPre = generating && num(live.prefill_tok_s_mean) && live.prefill_tok_s_mean > 0;
+  const pre = (livePre || curPre) ? live.prefill_tok_s_mean : lastPre;
+  html($("#pre-k"), `Prefill${reading && !livePre ? "<span>reading</span>" : livePre ? "" : curPre ? "<span>this request</span>" : lastPre != null ? `<span>${rp === reqs[0] ? "last request" : "last read"}</span>` : ""}`);
   html($("#pre-v"), reading && !livePre ? "&hellip;" : num(pre) ? `${fmt(pre)}<small>tok/s</small>` : "-");
   $("#pre-v").classList.toggle("idle", !reading && !livePre);
-  $("#pre-v").style.color = livePre ? heatAt(Math.max(.56, clamp(pre / heatTop(bp && bp.tok_s, pre), 0, 1))) : "";
+  $("#pre-v").style.color = livePre ? heatAt(Math.max(.56, clamp(pre / heatTop(bp && bp.tok_s, pre), 0, 1))) : curPre ? "var(--fg-2)" : "";
   const pa = tail(hist.prefill_tok_s_mean).map(v => v > 0 ? v : v === 0 ? 0 : null);
   html($("#pre-chart"), miniChart(pa, livePre ? "var(--accent)" : "var(--fg-2)", "var(--fill-dim)", pre));
   const lp = r && num(r.prompt_tokens) ? `${fmt(r.prompt_tokens)} tok${num(r.prompt_ms) ? ` in ${(r.prompt_ms / 1000).toFixed(2)} s` : ""}` : "";

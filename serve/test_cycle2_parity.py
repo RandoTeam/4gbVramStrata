@@ -362,6 +362,31 @@ class LivePrefillParity(unittest.TestCase):
         self.assertRegex(draw_hero, r'classList\.toggle\("idle", !reading && !livePre\)')
         self.assertIn("reqs.find(realRead) || reqs.find(x => x.prompt_ms > 0 && readOf(x) > 0)", draw_hero)
 
+    def test_first_request_prefill_survives_decode_and_resets_before_dispatch(self):
+        app = (Path(__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+        match = re.search(r"function drawHero\(.*?\n\}", app, re.DOTALL)
+        self.assertIsNotNone(match)
+        draw_hero = match.group(0)
+        self.assertIn("const curPre = generating && num(live.prefill_tok_s_mean)", draw_hero)
+        self.assertIn("const pre = (livePre || curPre) ? live.prefill_tok_s_mean : lastPre;", draw_hero)
+
+        source = Path(server.__file__).read_text(encoding="utf-8")
+        source = source[source.index("class StrataEngine"):]
+        for method, dispatch in (("generate_batched", 'self._send(f"{head}'),
+                                  ("generate", 'self.proc.stdin.write(f"{head}')):
+            body = re.search(rf"    def {method}\(.*?(?=\n    def |\Z)", source, re.DOTALL)
+            self.assertIsNotNone(body, method)
+            reset = body.group(0).find("self.prefill_tok_s_mean = None")
+            self.assertGreaterEqual(reset, 0, method)
+            self.assertLess(reset, body.group(0).find(dispatch), method)
+
+        svc = Service.__new__(Service)
+        svc.status_lock = threading.Lock()
+        svc.engine = SimpleNamespace(prefill_tok_s_mean=321.5)
+        for first_token in (None, time.time()):
+            svc.status = {"busy": True, "first_token": first_token}
+            self.assertEqual(Service._prefill_tok_s_mean(svc), 321.5)
+
 
 if __name__ == "__main__":
     unittest.main()

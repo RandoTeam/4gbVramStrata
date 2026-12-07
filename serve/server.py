@@ -1884,7 +1884,9 @@ class StrataEngine:
         admission to its BADM, a slot is BSTOPped and freed at its BDONE."""
         if not self.alive():
             raise EngineDied("the engine is unavailable; this request was not sent")
-        self.progress, self.progress_ms, self.reused = None, 0, 0
+        self.progress = None
+        self.progress_ms = 0
+        self.reused = 0
         self.prefill_tok_s_mean = None
         born = self.gen                                 # the engine process this request is sent to
         keys = self.sampling_keys(sampling or {})
@@ -2282,7 +2284,9 @@ class StrataEngine:
         if getattr(self, "batch", 0):
             yield from self.generate_batched(ids, max_new, sampling, cancel, embeddings)
             return
-        self.progress, self.progress_ms, self.reused = None, 0, 0
+        self.progress = None
+        self.progress_ms = 0
+        self.reused = 0
         self.prefill_tok_s_mean = None
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
         keys = self.sampling_keys(sampling or {}) + self.turn_key(ids)
@@ -5319,8 +5323,8 @@ class Service:
     def _prefill_tok_s_mean(self):
         """Engine-reported mean over newly read tokens, excluding the cached prefix."""
         with self.status_lock:
-            reading = self.status.get("busy") and self.status.get("first_token") is None
-        return getattr(self.engine, "prefill_tok_s_mean", None) if reading else 0.0
+            busy = self.status.get("busy")
+        return getattr(self.engine, "prefill_tok_s_mean", None) if busy else 0.0
 
     def _poke_ui(self):
         """Let a polling UI state know the numbers moved (serve/ui_state.py), when one is attached."""
