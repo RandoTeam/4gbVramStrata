@@ -39,6 +39,7 @@ td.log
 /strata-*.log
 /strata-*.warm-start
 /strata-*.warm-start-*.bin
+/4gbvramstrata.totals*.json
 /build-strata.bat
 /build-strata-cuda12.bat
 /build-strata-hip-win.bat
@@ -77,7 +78,7 @@ build-vision-cuda12.bat
 dist-hip/
 
 # Local working files kept out of the release: quarantined old configs and builds, the desktop app's node_modules,
-# setup's own state, and the ad-hoc probe scripts and run configs of bench sessions.  See docs/CLEANUP.md.
+# setup's own state, and the ad-hoc probe scripts and run configs of bench sessions.  See docs/DEVELOPMENT.md.
 /_attic/
 /.strata/
 /configs/
@@ -91,6 +92,12 @@ dist-hip/
 /bench/validate_*.json
 /bench/bench_4gb-*.json
 /bench/bench_4gb-*.md
+# Raw routing / activation / profiling dumps and local server pids
+/bench/profile-traces*/
+*.trace
+*.tok
+*.feat
+*.pid
 /.local/
 .opencode/
 bench/results/archive/2026-12-05-qwen4-moe-roadmap/
