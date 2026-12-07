@@ -26,6 +26,7 @@ marked as such beside the number that replaced it.
 
 | Page | What it answers |
 | --- | --- |
+| [QUICKSTART.md](QUICKSTART.md) | Beginner quick start (Windows ZIP & Linux one-command setup) |
 | [INSTALL.md](INSTALL.md) | Every install question, offline installs, other drives |
 | [COMPATIBILITY-LINUX.md](COMPATIBILITY-LINUX.md) | Every official model and quant against this 4 GB Linux PC: starts, starts with a small cache, or does not fit |
 | [HARNESS-SKILLS.md](HARNESS-SKILLS.md) | How harness, tools and focused skills multiply a local model's results, and the concrete setup for Clover |
@@ -61,3 +62,12 @@ per-family pages ([GLM.md](GLM.md), [ORNITH.md](ORNITH.md), [DEEPSEEK.md](DEEPSE
 
 `_attic/` holds quarantined working files that the release zip leaves out. It is not documentation; nothing there is
 current.
+
+## Translations (i18n)
+
+- [Русский](i18n/README.ru.md)
+- [Español](i18n/README.es.md)
+- [Deutsch](i18n/README.de.md)
+- [Français](i18n/README.fr.md)
+- [简体中文](i18n/README.zh-CN.md)
+- [日本語](i18n/README.ja.md)

@@ -98,7 +98,9 @@ jobs:
           import pathlib, re, sys
           bad = []
           for page in ["README.md", "AGENTS.md", "CLAUDE.md", "docs/DEVELOPMENT.md", "docs/RELEASE.md",
-                       "docs/PLATFORMS.md", "docs/TESTING-METHODOLOGY.md", "docs/INDEX.md"]:
+                       "docs/PLATFORMS.md", "docs/TESTING-METHODOLOGY.md", "docs/INDEX.md", "docs/QUICKSTART.md",
+                       "docs/i18n/README.ru.md", "docs/i18n/README.es.md", "docs/i18n/README.de.md",
+                       "docs/i18n/README.fr.md", "docs/i18n/README.zh-CN.md", "docs/i18n/README.ja.md"]:
               text = pathlib.Path(page).read_text(encoding="utf-8")
               for raw_target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
                   if re.match(r"^(?:https?|mailto|file):", raw_target) or raw_target.startswith("#"):
