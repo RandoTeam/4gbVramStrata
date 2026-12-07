@@ -95,13 +95,19 @@ class Parsing(unittest.TestCase):
         for items, param in (([{"type": "item_reference", "id": "msg_1"}], "input[0]"),
                              ([{"type": "web_search_call"}], "input[0].type"),
                              ([{"role": "user", "content": [{"type": "input_file", "file_id": "f"}]}],
-                              "input[0].content[0].type"),
+                              "input[0].content[0].file_id"),
                              ([{"role": "robot", "content": "x"}], "input[0].role")):
             with self.assertRaises(ResponsesError) as e:
                 input_messages({"input": items})
             self.assertEqual(e.exception.param, param)
         with self.assertRaises(ResponsesError):
             input_messages({})
+
+    def test_input_file_is_expanded_as_document_text(self):
+        msgs = input_messages({"input": [{"role": "user", "content": [
+            {"type": "input_file", "filename": "a.txt",
+             "file_data": "data:text/plain;base64," + base64.b64encode(b"the answer is 42").decode()}]}]})
+        self.assertIn('<document name="a.txt">\nthe answer is 42\n</document>', msgs[0]["content"])
 
 
     def test_tools_namespaces_custom_and_hosted(self):
@@ -704,9 +710,9 @@ class CodexCompactionOverHttp(Server):
         self.parser_tools = []
         run = self.svc.run
 
-        def recorded(ids, thinking, tools, *rest):
+        def recorded(ids, thinking, tools, *rest, **kw):
             self.parser_tools.append(tools)
-            return run(ids, thinking, tools, *rest)
+            return run(ids, thinking, tools, *rest, **kw)
         self.svc.run = recorded
 
     def compaction(self, meta, output="before", between=None, **extra):

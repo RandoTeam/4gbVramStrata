@@ -600,7 +600,7 @@ class Start(unittest.TestCase):
             cfg = install(Path(d), "alpha", "qwen35moe", "a.gguf")
             cfg.write_text(json.dumps({**json.loads(cfg.read_text()), **(keys or {})}))
             tok = ByteTokenizer()
-            out = io.StringIO()
+            out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(sys, "argv", ["server.py", "--engine", "strata", "--config", str(cfg), "--port", "0",
                                                  *argv]), \
                     mock.patch.object(S, "load_tokenizer", lambda p: tok), \
@@ -608,7 +608,7 @@ class Start(unittest.TestCase):
                                       (Stopped(tok), None, S.sampling_defaults_from_config(cfg), None, None)), \
                     mock.patch.object(S, "serve", serve_it), \
                     mock.patch.object(S.time, "sleep", sleep), mock.patch.object(S.signal, "signal"), \
-                    contextlib.redirect_stdout(out):
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual(S.main(), 0)
         return out.getvalue(), served[0]
 

@@ -3,6 +3,7 @@ an unloaded engine and applied when it loads again."""
 import io
 import json
 import queue
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -115,10 +116,25 @@ class Route(unittest.TestCase):
             self.assertEqual(self.request("/v1/vram", bad)[0], 400, bad)
         self.assertEqual(self.request("/v1/vram", {"reserve_mib": 1}, {"Origin": "https://other.example"})[0], 403)
         self.assertEqual(self.request("/v1/vram", {"reserve_mib": 1}, {"Content-Type": "text/plain"})[0], 415)
-        self.svc.vram_wait_s = 0.2
         with self.svc.fifo:                                   # a request is running
-            self.assertEqual(self.request("/v1/vram", {"reserve_mib": 1})[0], 409)
-        self.assertEqual(self.engine.calls, [])
+            code1, body1 = self.request("/v1/vram", {"reserve_mib": 1})
+            self.assertEqual(code1, 202)
+            self.assertEqual(body1["status"], "pending")
+            self.assertEqual(body1["reserve_mib"], 1)
+            self.assertIs(body1["replaced"], False)
+            code2, body2 = self.request("/v1/vram", {"reserve_mib": 2})
+            self.assertEqual(code2, 202)
+            self.assertEqual(body2["status"], "pending")
+            self.assertEqual(body2["reserve_mib"], 2)
+            self.assertIs(body2["replaced"], True)
+        deadline = time.monotonic() + 2.0
+        while self.svc.vram_state()["pending"] is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        state = self.svc.vram_state()
+        self.assertIsNone(state["pending"])
+        self.assertEqual(self.engine.calls, [2])
+        self.assertEqual(state["applied"]["reserve_mib"], 2)
+        self.assertIsNone(state["error"])
 
     def test_an_engine_without_the_flag_says_so(self):
         self.engine.loaded, self.engine.elastic = True, False

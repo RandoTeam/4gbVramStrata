@@ -617,6 +617,7 @@ class HostCompilers(unittest.TestCase):
             env = {"CC": "gcc-14", "CXX": "g++-14", "CUDAHOSTCXX": ""}
             with mock.patch.dict(os.environ, env), mock.patch.object(setup, "ROOT", root), \
                     mock.patch.object(setup, "cmake_build", cmake_build), \
+                    mock.patch.object(setup, "get_llama_cpp", return_value=Path("llama")), \
                     mock.patch.object(setup, "source_hash", lambda p: "V" if p == setup.VISION_SOURCES else "new"), \
                     mock.patch.object(setup, "install_build_tools", lambda gpu, yes: (str(root / "nvcc"), None)), \
                     mock.patch.object(setup, "source_version", lambda: "test"):

@@ -190,10 +190,15 @@ class Http(unittest.TestCase):
 
     def test_the_page_has_the_view(self):
         web = ROOT / "serve" / "web"
-        html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
-        for el in ("cfg-card", "cfg-form", "cfg-save", "cfg-reload", "cfg-msg"):
-            self.assertIn(f'id="{el}"', html)
-        self.assertIn('fetch("config", {method: "POST", headers: headers(true)', js)
+        html = (web / "index.html").read_text(encoding="utf-8")
+        js = (web / "chat.js").read_text(encoding="utf-8")     # Basalt: the Settings pane lives in chat.js
+        self.assertIn('id="p-settings"', html)
+        self.assertIn('script defer src="web/chat.js"', html)
+        self.assertIn('apiJson("config")', js)                 # GET reads the run config
+        self.assertIn('apiJson("config", { method: "POST", body: JSON.stringify({ set }) })', js)
+        for token in ('"cfg-save"', '"cfg-reload"', "cfg-body", "cfg-state"):
+            with self.subTest(token=token):
+                self.assertIn(token, js)
 
 
 if __name__ == "__main__":

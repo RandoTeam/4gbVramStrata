@@ -1,8 +1,10 @@
 """Chat history normalization before rendering the model's prompt."""
 import copy
+import base64
 from pathlib import Path
 import unittest
 
+from serve.documents import DocumentError
 from serve.frontend import ChatTemplate, anthropic_to_messages, openai_to_messages
 from serve.server import ByteTokenizer, MockEngine, Service
 
@@ -86,24 +88,48 @@ class UnreadContentParts(unittest.TestCase):
         tok = ByteTokenizer()
         self.service = Service(MockEngine(tok, "ok"), tok, self.template)
 
-    def test_chat_file_and_audio_parts_are_left_out(self):
-        parts = ({"type": "file", "file": {"filename": "a.pdf", "file_data": "data:application/pdf;base64,AA"}},
-                 {"type": "input_audio", "input_audio": {"data": "AA", "format": "wav"}})
-        plain = [{"role": "user", "content": "summarize"}, {"role": "user", "content": "this one"}]
-        for part in parts:
-            with self.subTest(kind=part["type"]):
-                got = openai_to_messages({"messages": [
-                    {"role": "user", "content": "summarize"},
-                    {"role": "user", "content": [{"type": "text", "text": "this one"}, part]}]})
-                want = openai_to_messages({"messages": [
-                    {"role": "user", "content": "summarize"},
-                    {"role": "user", "content": [{"type": "text", "text": "this one"}]}]})
-                self.assertEqual(got, want)
+    def test_chat_audio_parts_are_left_out(self):
+        part = {"type": "input_audio", "input_audio": {"data": "AA", "format": "wav"}}
+        got = openai_to_messages({"messages": [
+            {"role": "user", "content": "summarize"},
+            {"role": "user", "content": [{"type": "text", "text": "this one"}, part]}]})
+        want = openai_to_messages({"messages": [
+            {"role": "user", "content": "summarize"},
+            {"role": "user", "content": [{"type": "text", "text": "this one"}]}]})
+        self.assertEqual(got, want)
+
+    def test_chat_file_parts_are_read_as_text_and_a_bad_pdf_is_refused(self):
+        # a file with readable text is read, as /v1/responses reads it; a "pdf" that is not one is refused, not dropped
+        data = "data:text/plain;base64," + base64.b64encode(b"the answer is 42").decode()
+        got = openai_to_messages({"messages": [{"role": "user", "content": [
+            {"type": "text", "text": "read this"},
+            {"type": "file", "file": {"filename": "a.txt", "file_data": data}}]}]})
+        self.assertEqual(got[0][0]["content"],
+                         'read this\n\n<document name="a.txt">\nthe answer is 42\n</document>')
+        with self.assertRaises(DocumentError):
+            openai_to_messages({"messages": [{"role": "user", "content": [
+                {"type": "file", "file": {"filename": "a.pdf",
+                                          "file_data": "data:application/pdf;base64,AA"}}]}]})
+
+    def test_messages_document_blocks_are_read_as_text(self):
+        # an Anthropic document, in a message and in a tool result, is read rather than dropped
+        doc = {"type": "document", "title": "notes",
+               "source": {"type": "text", "media_type": "text/plain", "data": "the answer is 42"}}
+        text = '<document name="notes">\nthe answer is 42\n</document>'
+        got = anthropic_to_messages({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "read"}, doc]}]})
+        self.assertEqual(got[0][0]["content"], "read\n\n" + text)
+        got = anthropic_to_messages({"messages": [
+            {"role": "user", "content": "read"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t1",
+                 "content": [{"type": "text", "text": "caption"}, doc]}]}]})
+        self.assertEqual(got[0][2]["content"], "caption\n\n" + text)
 
     def test_messages_blocks_real_clients_send_are_left_out(self):
-        # tool_reference (Claude Code's tool search), documents, search results, server tool blocks, signed thinking
-        extra = [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "AA"}},
-                 {"type": "search_result", "source": "s", "title": "t", "content": [{"type": "text", "text": "x"}]},
+        # tool_reference (Claude Code's tool search), search results, server tool blocks, signed thinking
+        extra = [{"type": "search_result", "source": "s", "title": "t", "content": [{"type": "text", "text": "x"}]},
                  {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}},
                  {"type": "web_search_tool_result", "tool_use_id": "s1", "content": []},
                  {"type": "container_upload", "file_id": "f"}]

@@ -66,6 +66,7 @@ class BuildEnginePortable(unittest.TestCase):
                    mock.patch.object(setup, "cpu_info", lambda: ("cpu", True)),
                    mock.patch.object(setup, "cmake_build", cmake),
                    mock.patch.object(setup, "warn", lambda message, *a, **k: self.warned.append(message)),
+                   mock.patch.object(setup, "get_llama_cpp", lambda vision=False: Path("llama")),
                    mock.patch.object(setup, "say", lambda *a, **k: None),
                    mock.patch.object(setup, "ok", lambda *a, **k: None)]
         for p in patches:

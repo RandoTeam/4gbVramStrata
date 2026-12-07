@@ -23,6 +23,9 @@ import threading
 import time
 
 HISTORY = 60
+# per-card readings copied into `gpus` (and kept as history for the three that move fastest)
+GPU_KEYS = ("util", "mem_used", "mem_total", "temp", "power", "power_limit", "pcie_rx_mb", "pcie_tx_mb",
+            "pcie_gen", "pcie_gen_max", "pcie_width", "sm_clock", "mem_clock", "throttle")
 
 
 # ------------------------------------------------------------------------------------------------ NVML
@@ -33,8 +36,13 @@ class _Nvml:
     class Mem(ctypes.Structure):
         _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
 
+    class MemV2(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint), ("total", ctypes.c_ulonglong), ("reserved", ctypes.c_ulonglong),
+                    ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+
     def __init__(self, index=0):
         self.lib = self.dev = None
+        self._driver = self._cuda = None
         names = ["nvml.dll", os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
                                           "NVIDIA Corporation", "NVSMI", "nvml.dll")] if os.name == "nt" \
             else ["libnvidia-ml.so.1", "libnvidia-ml.so"]
@@ -59,6 +67,29 @@ class _Nvml:
             self.dev = h
         except (AttributeError, OSError):
             self.lib = None
+        self._read_versions()
+
+    def _read_versions(self):
+        """The driver's version and the CUDA version it exposes; either is None when NVML cannot say."""
+        try:
+            buf = ctypes.create_string_buffer(80)
+            if getattr(self.lib, "nvmlSystemGetDriverVersion", None) is not None and \
+                    self.lib.nvmlSystemGetDriverVersion(buf, ctypes.c_uint(80)) == 0:
+                self._driver = buf.value.decode(errors="replace") or None
+        except (AttributeError, OSError):
+            pass
+        try:
+            get = getattr(self.lib, "nvmlSystemGetCudaDriverVersion_v2", None) or \
+                getattr(self.lib, "nvmlSystemGetCudaDriverVersion", None)
+            v = ctypes.c_int()
+            if get is not None and get(ctypes.byref(v)) == 0:
+                self._cuda = f"{v.value // 1000}.{(v.value % 1000) // 10}"
+        except (AttributeError, OSError):
+            pass
+
+    def driver_info(self):
+        """(driver version, CUDA version): either may be None."""
+        return self._driver, self._cuda
 
     def ok(self):
         return self.lib is not None and self.dev is not None
@@ -79,6 +110,23 @@ class _Nvml:
             pass
         return None
 
+    class Pci(ctypes.Structure):
+        _fields_ = [("bus_id_legacy", ctypes.c_char * 16), ("domain", ctypes.c_uint), ("bus", ctypes.c_uint),
+                    ("device", ctypes.c_uint), ("pci_device_id", ctypes.c_uint),
+                    ("pci_sub_system_id", ctypes.c_uint), ("bus_id", ctypes.c_char * 32)]
+
+    def bus_id(self):
+        """The card's PCI address as "domain:bus:device.0" in hex, or "" when NVML cannot say (readers other than
+        this one have no bus_id method at all, and their callers check for it)."""
+        p = self.Pci()
+        try:
+            fn = getattr(self.lib, "nvmlDeviceGetPciInfo_v3", None) or self.lib.nvmlDeviceGetPciInfo
+            if fn(self.dev, ctypes.byref(p)) == 0:
+                return f"{p.domain:04x}:{p.bus:02x}:{p.device:02x}.0"
+        except (AttributeError, OSError):
+            pass
+        return ""
+
     def read(self):
         out = {}
         u = self.Util()
@@ -87,10 +135,15 @@ class _Nvml:
                 out["util"] = u.gpu
         except (AttributeError, OSError):
             pass
-        m = self.Mem()
+        m2 = self.MemV2(version=ctypes.sizeof(self.MemV2) | (2 << 24))
         try:
-            if self.lib.nvmlDeviceGetMemoryInfo(self.dev, ctypes.byref(m)) == 0:
-                out["mem_used"], out["mem_total"] = m.used, m.total
+            get_v2 = getattr(self.lib, "nvmlDeviceGetMemoryInfo_v2", None)
+            if get_v2 is not None and get_v2(self.dev, ctypes.byref(m2)) == 0:
+                out["mem_used"], out["mem_total"] = m2.used, m2.total
+            else:
+                m = self.Mem()
+                if self.lib.nvmlDeviceGetMemoryInfo(self.dev, ctypes.byref(m)) == 0:
+                    out["mem_used"], out["mem_total"] = m.used, m.total
         except (AttributeError, OSError):
             pass
         out["temp"] = self._uint("nvmlDeviceGetTemperature", ctypes.c_uint(0))          # NVML_TEMPERATURE_GPU
@@ -105,7 +158,25 @@ class _Nvml:
         tx = self._uint("nvmlDeviceGetPcieThroughput", ctypes.c_uint(0))
         out["pcie_rx_mb"] = rx / 1024.0 if rx is not None else None
         out["pcie_tx_mb"] = tx / 1024.0 if tx is not None else None
+        out["sm_clock"] = self._uint("nvmlDeviceGetClockInfo", ctypes.c_uint(1))       # NVML_CLOCK_SM
+        out["mem_clock"] = self._uint("nvmlDeviceGetClockInfo", ctypes.c_uint(2))      # NVML_CLOCK_MEM
+        out["throttle"] = self._throttle()
         return out
+
+    THROTTLE = ((0x4, "power_cap"), (0x8, "hw_slowdown"), (0x10, "sync_boost"),
+                (0x20, "sw_thermal"), (0x40, "hw_thermal"), (0x80, "power_brake"))
+
+    def _throttle(self):
+        """The active throttle reasons as names, or None when NVML does not say."""
+        mask = ctypes.c_ulonglong()
+        for fn in ("nvmlDeviceGetCurrentClocksEventReasons", "nvmlDeviceGetCurrentClocksThrottleReasons"):
+            try:
+                get = getattr(self.lib, fn, None)
+                if get is not None and get(self.dev, ctypes.byref(mask)) == 0:
+                    return [name for bit, name in self.THROTTLE if mask.value & bit]
+            except (AttributeError, OSError):
+                continue
+        return None
 
 
 # ------------------------------------------------------------------------------------------------ AMD (Linux sysfs)
@@ -432,10 +503,59 @@ def _cpu_name():
         except OSError:
             pass
     elif os.path.exists("/proc/cpuinfo"):
-        for line in open("/proc/cpuinfo", encoding="utf-8", errors="replace"):
-            if line.startswith("model name"):
-                return line.split(":", 1)[1].strip()
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
     return platform.processor() or None
+
+
+def _cpu_list(text) -> list:
+    """'0-5,8' -> [0, 1, 2, 3, 4, 5, 8]; a part that is not a number is skipped."""
+    cores = []
+    for part in text.strip().split(","):
+        a, sep, b = part.strip().partition("-")
+        try:
+            cores.extend(range(int(a), int(b) + 1) if sep else [int(a)])
+        except ValueError:
+            continue
+    return cores
+
+
+def l3_groups():
+    """The L3 cache groups the CPU reports, as sorted sets of logical core indices read from Linux sysfs
+    (/sys/devices/system/cpu/cpu*/cache/index*/{level,shared_cpu_list}); [] where /sys does not say (Windows,
+    macOS) - the real topology, never invented CCDs."""
+    base = "/sys/devices/system/cpu"
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return []
+    seen, groups = set(), []
+    for name in names:
+        if not re.fullmatch(r"cpu\d+", name):
+            continue
+        cdir = os.path.join(base, name, "cache")
+        try:
+            entries = os.listdir(cdir)
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.startswith("index"):
+                continue
+            try:
+                with open(os.path.join(cdir, entry, "level"), encoding="ascii", errors="replace") as fh:
+                    if fh.read().strip() != "3":
+                        continue
+                with open(os.path.join(cdir, entry, "shared_cpu_list"), encoding="ascii", errors="replace") as fh:
+                    cores = tuple(sorted(set(_cpu_list(fh.read()))))
+            except OSError:
+                continue
+            if cores and cores not in seen:
+                seen.add(cores)
+                groups.append(list(cores))
+    groups.sort()
+    return groups
 
 
 class _CpuRamFallback:
@@ -451,7 +571,8 @@ class _CpuRamFallback:
                 return idle.value, kern.value + user.value           # kernel time includes idle
             return None
         try:
-            f = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+            with open("/proc/stat") as fh:
+                f = [int(x) for x in fh.readline().split()[1:]]
             return f[3] + f[4], sum(f)
         except (OSError, ValueError):
             return None
@@ -478,12 +599,26 @@ class _CpuRamFallback:
                 return m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys
             return None, None
         try:
-            info = dict(line.split(":", 1) for line in open("/proc/meminfo"))
+            with open("/proc/meminfo") as fh:
+                info = dict(line.split(":", 1) for line in fh)
             total = int(info["MemTotal"].split()[0]) * 1024
             avail = int(info["MemAvailable"].split()[0]) * 1024
             return total - avail, total
         except (OSError, KeyError, ValueError):
             return None, None
+
+    @staticmethod
+    def ram_cached():
+        """The page cache (and reclaimable slabs) in bytes, POSIX only; None where /proc does not say."""
+        if os.name == "nt":
+            return None
+        try:
+            with open("/proc/meminfo") as fh:
+                info = dict(line.split(":", 1) for line in fh)
+            return sum(int(info[k].split()[0]) * 1024
+                       for k in ("Buffers", "Cached", "SReclaimable"))
+        except (OSError, KeyError, ValueError):
+            return None
 
 
 class Cgroup:
@@ -546,10 +681,16 @@ class Telemetry:
         self.lock = threading.Lock()
         self.now: dict = {}
         self.hist = collections.defaultdict(lambda: collections.deque(maxlen=HISTORY))
+        self.t_hist = collections.deque(maxlen=HISTORY)          # Unix seconds, one per sample
+        self.slot_hist: dict = {}                                 # slot index -> deque of tok/s (None when idle)
+        self._pending_slots: dict = {}                            # rates handed in since the last sample
+        self._core_prev = None                                   # /proc/stat cpuN baseline for the per-core fallback
         idx = list(gpu_indices) if gpu_indices and len(gpu_indices) > 1 else [gpu_index]
         self.gpus = [(i, gpu_reader(i, amd)) for i in idx]
         self.gpus = [(i, g) for i, g in self.gpus if g.ok()] or self.gpus[:1]
         self.gpu = self.gpus[0][1]
+        self.gpu_hist = {i: {k: collections.deque(maxlen=HISTORY) for k in ("util", "power", "temp")}
+                         for i, _ in self.gpus}
         try:
             import psutil  # noqa: F401
             self.ps = sys.modules["psutil"]
@@ -572,6 +713,11 @@ class Telemetry:
         if win_amd is None and isinstance(self.gpu, _Metal) and self.gpu.ok():
             ws = metal_working_set()
             vram_total = ws >> 20 if ws else None
+        cpu_name = _cpu_name()
+        try:
+            total_b = self.ps.virtual_memory().total if self.ps else _CpuRamFallback.ram()[1]
+        except (OSError, RuntimeError, AttributeError):
+            total_b = None
         self.static = {
             "gpu_name": gpu_name,
             "gpu_vram_total_mib": (sum(c["vram_bytes"] for c in win_amd) >> 20
@@ -582,36 +728,89 @@ class Telemetry:
             "gpu_note": ("no GPU load or VRAM readings for AMD cards on Windows yet (Linux reads them from the amdgpu "
                          "driver); the engine's own VRAM figures are in its log" if amd and not self.gpu.ok()
                          else getattr(self.gpu, "note", None)),
-            "cpu_name": _cpu_name(),
+            "cpu_name": cpu_name,
+            "cpu": cpu_name,
             "cores": None if self.quota else (self.ps.cpu_count(logical=False) if self.ps else None) or None,
             "threads": max(1, round(self.cgroup.cpus)) if self.quota else n,
             "psutil": self.ps is not None,
+            "gpus": [{"index": i, "name": g.name(), "bus": g.bus_id() if hasattr(g, "bus_id") else None}
+                     for i, g in self.gpus],
+            "l3_groups": l3_groups(),
+            "ram_mib": total_b >> 20 if total_b else None,
+            "unified": False,
         }
+        driver = cuda = None
+        if isinstance(self.gpu, _Nvml) and self.gpu.ok():
+            driver, cuda = self.gpu.driver_info()
+        self.static["driver"], self.static["cuda"] = driver, cuda
         self._disk_prev = None
         self._stop = threading.Event()
-        threading.Thread(target=self._loop, daemon=True).start()
+        self._wake = threading.Event()
+        self._sample_lock = threading.Lock()
+        self._demand = 0
+        self._lease_until = 0.0
+        self._last_sample_mono = 0.0
+        self.sample_count = 0
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
 
     def _disk(self):
-        if not self.ps:
-            return None, None
+        """Disk read and write MB/s since the last call; (None, None) when there is no disk reading."""
+        if self.ps is None:
+            return self._disk_proc()          # no psutil: /proc/diskstats is the only reading there is (Linux)
         try:
             c = self.ps.disk_io_counters()
         except (OSError, RuntimeError):
             return None, None
-        if c is None:   # psutil found no disk (a gVisor container, Windows with its disk counters off)
-            return None, None
+        read, write = getattr(c, "read_bytes", None), getattr(c, "write_bytes", None)
+        if read is None or write is None:      # psutil found no disk (a gVisor container, Windows with its
+            return None, None                  # counters off): no reading, rather than ending the sampler
         t = time.time()
-        prev, self._disk_prev = self._disk_prev, (t, c.read_bytes, c.write_bytes)
+        prev, self._disk_prev = self._disk_prev, (t, read, write)
         if prev is None or t <= prev[0]:
             return None, None
         dt = t - prev[0]
-        return (c.read_bytes - prev[1]) / dt / 2**20, (c.write_bytes - prev[2]) / dt / 2**20
+        return (read - prev[1]) / dt / 2**20, (write - prev[2]) / dt / 2**20
 
-    def sample(self):
-        s = {}
+    def _disk_proc(self):
+        """Disk read and write MB/s from /proc/diskstats (512-byte sectors), the fallback without psutil."""
+        if os.name == "nt":
+            return None, None
+        try:
+            with open("/proc/diskstats") as fh:
+                read = write = 0
+                for line in fh:
+                    f = line.split()
+                    if len(f) >= 10:
+                        read += int(f[5])
+                        write += int(f[9])
+        except (OSError, ValueError):
+            return None, None
+        t = time.time()
+        prev, self._disk_prev = self._disk_prev, (t, read, write)
+        if prev is None or t <= prev[0]:
+            return None, None
+        dt = t - prev[0]
+        return (read - prev[1]) * 512 / dt / 2**20, (write - prev[2]) * 512 / dt / 2**20
+
+    def sample(self, slot_rates=None):
+        """One reading.  `slot_rates` ({slot index: tok/s}) is recorded with it; the sample is also appended to the
+        history (t, the flat series, each card's series, each slot's rate), one point per call."""
+        reads = []
+        for i, g in self.gpus:
+            r = {}
+            if g.ok():
+                try:
+                    r = dict(g.read() or {})
+                except Exception:  # noqa: BLE001 - telemetry must never take the server down
+                    r = {}
+            r["bus"] = g.bus_id() if hasattr(g, "bus_id") else None
+            reads.append((i, r))
+        s = {"gpus": [{"index": i, **{k: r.get(k) for k in GPU_KEYS}, "bus": r.get("bus")}
+                      for i, r in reads]}
         if self.gpu.ok():
-            reads = [(i, g.read()) for i, g in self.gpus]
             g = dict(reads[0][1])
+            g.pop("bus", None)
             if len(reads) > 1:
                 def vals(k):
                     return [r[k] for _, r in reads if r.get(k) is not None]
@@ -622,20 +821,34 @@ class Telemetry:
                 g["util"] = sum(u) / len(u) if u else None
                 t = vals("temp")
                 g["temp"] = max(t) if t else None
-                s["gpus"] = [{"index": i, "util": r.get("util"), "mem_used": r.get("mem_used"),
-                              "mem_total": r.get("mem_total"), "temp": r.get("temp"), "power": r.get("power")}
-                             for i, r in reads]
             s.update({f"gpu_{k}": v for k, v in g.items()})
         if self.ps:
             try:
                 s["cpu"] = self.ps.cpu_percent(interval=None)
+            except (OSError, RuntimeError):
+                s["cpu"] = None
+            try:
+                s["cpu_cores"] = self.ps.cpu_percent(interval=None, percpu=True)    # by logical processor
+            except TypeError:      # a reader without `percpu` (the tests' fake): read /proc/stat instead
+                s["cpu_cores"] = self._cpu_cores()
+            except (OSError, RuntimeError):
+                s["cpu_cores"] = None
+            try:
                 vm = self.ps.virtual_memory()
                 s["ram_used"], s["ram_total"] = vm.total - vm.available, vm.total
+                if os.name == "nt":
+                    s["ram_cached"] = getattr(vm, "standby", None)
+                elif hasattr(vm, "cached") or hasattr(vm, "buffers"):
+                    s["ram_cached"] = int(getattr(vm, "cached", 0) or 0) + int(getattr(vm, "buffers", 0) or 0)
+                else:
+                    s["ram_cached"] = self.fallback.ram_cached()
             except (OSError, RuntimeError):
-                pass
+                s.setdefault("ram_cached", None)
         else:
             s["cpu"] = self.fallback.cpu()
             s["ram_used"], s["ram_total"] = self.fallback.ram()
+            s["ram_cached"] = self.fallback.ram_cached()
+            s["cpu_cores"] = self._cpu_cores()
         if self.quota:
             s["cpu"] = self.cgroup.cpu()
         if self.cgroup.mem and s.get("ram_total") and self.cgroup.mem < s["ram_total"]:
@@ -648,24 +861,157 @@ class Telemetry:
                 s.update(self.extra())
             except Exception:  # noqa: BLE001 - telemetry must never take the server down
                 pass
+        self._record(s, slot_rates)
         return s
+
+    def _cpu_cores(self):
+        """Per-logical-processor load from /proc/stat's cpuN lines, where psutil cannot give it; None elsewhere."""
+        if os.name == "nt":
+            return None
+        try:
+            with open("/proc/stat") as fh:
+                rows = {}
+                for line in fh:
+                    f = line.split()
+                    if len(f) >= 5 and re.fullmatch(r"cpu\d+", f[0]):
+                        v = [int(x) for x in f[1:]]
+                        rows[f[0]] = (v[3] + v[4], sum(v))
+        except (OSError, ValueError):
+            return None
+        prev, self._core_prev = self._core_prev, rows
+        if not prev:
+            return None
+        out = []
+        for k in sorted(rows, key=lambda x: int(x[3:])):
+            cur, old = rows[k], prev.get(k)
+            if not old or cur[1] == old[1]:
+                out.append(None)
+            else:
+                out.append(max(0.0, min(100.0, 100.0 * (1 - (cur[0] - old[0]) / (cur[1] - old[1])))))
+        return out or None
+
+    def push_slot_rates(self, slot_rates):
+        """The active slots' tok/s ({slot index: rate}) for the next sample; a known slot missing here reads None."""
+        with self.lock:
+            for k, v in (slot_rates or {}).items():
+                self._pending_slots[int(k)] = v
+
+    def _record(self, s, slot_rates=None):
+        """Append sample `s` to the history: t, the flat series, each card's series, each slot's rate."""
+        with self.lock:
+            slot_list = s.get("slot_tok_s")
+            if isinstance(slot_list, (list, tuple)):
+                for idx, v in enumerate(slot_list):
+                    if idx not in self._pending_slots:
+                        self._pending_slots[idx] = v
+            if slot_rates:
+                for k, v in slot_rates.items():
+                    self._pending_slots[int(k)] = v
+            self.t_hist.append(time.time())
+            for k in ("gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "gpu_pcie_rx_mb", "cpu", "ram_used",
+                      "disk_read_mb", "tok_s", "prefill_tok_s_mean"):
+                v = s.get(k)
+                self.hist[k].append(round(v, 2) if isinstance(v, float) else v)
+            for g in s.get("gpus") or []:
+                h = self.gpu_hist.get(g.get("index"))
+                if h:
+                    for k in h:
+                        v = g.get(k)
+                        h[k].append(round(v, 2) if isinstance(v, float) else v)
+            for slot in set(self.slot_hist) | set(self._pending_slots):
+                d = self.slot_hist.setdefault(slot, collections.deque(maxlen=HISTORY))
+                while len(d) < len(self.t_hist) - 1:
+                    d.appendleft(None)
+                v = self._pending_slots.get(slot)
+                d.append(round(v, 2) if isinstance(v, float) else v)
+            self._pending_slots = {}
+
+    def acquire(self) -> None:
+        with self.lock:
+            self._demand += 1
+            self._wake.set()
+
+    def release(self) -> None:
+        with self.lock:
+            self._demand = max(0, self._demand - 1)
+            self._wake.set()
+
+    def is_active(self) -> bool:
+        with self.lock:
+            return self._demand > 0 or time.monotonic() < self._lease_until
+
+    def _do_sample(self, slot_rates=None) -> dict:
+        with self._sample_lock:
+            s = self.sample(slot_rates=slot_rates)
+            if not self._stop.is_set():
+                with self.lock:
+                    self.now = s
+                    self._last_sample_mono = time.monotonic()
+                    self.sample_count += 1
+            return s
+
+    def ensure_fresh(self, max_age: float = 1.5, lease_s: float = 0.0) -> dict:
+        with self.lock:
+            now = time.monotonic()
+            if lease_s > 0:
+                self._lease_until = max(self._lease_until, now + lease_s)
+                self._wake.set()
+            need = (self._last_sample_mono == 0.0) or ((now - self._last_sample_mono) > max_age)
+        if need:
+            return self._do_sample()
+        with self.lock:
+            return dict(self.now)
+
+    def gpu_util_now(self):
+        with self.lock:
+            if (self._last_sample_mono > 0.0
+                    and (time.monotonic() - self._last_sample_mono) < 2.0
+                    and "gpu_util" in self.now):
+                return self.now.get("gpu_util")
+        values = []
+        for _, g in self.gpus:
+            try:
+                if g.ok():
+                    util = (g.read() or {}).get("util")
+                    if util is not None:
+                        values.append(util)
+            except Exception:  # noqa: BLE001 - telemetry must never take the server down
+                pass
+        if not values:
+            return None
+        return values[0] if len(values) == 1 else sum(values) / len(values)
 
     def close(self):
         """Ends the sampler thread (a server that stops, a test's service): it used to run for the life of the process."""
         self._stop.set()
+        self._wake.set()
+        thread = getattr(self, "_thread", None)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
 
     def _loop(self):
         while not self._stop.is_set():
-            s = self.sample()
-            with self.lock:
-                self.now = s
-                for k in ("gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "gpu_pcie_rx_mb", "cpu", "ram_used",
-                          "disk_read_mb", "tok_s", "prefill_tok_s_mean"):
-                    v = s.get(k)
-                    self.hist[k].append(round(v, 2) if isinstance(v, float) else v)
+            if not self.is_active():
+                self._wake.clear()
+                if not self.is_active() and not self._stop.is_set():
+                    self._wake.wait(timeout=5.0)
+                continue
+            self._do_sample()
+            if self._stop.is_set():
+                break
             self._stop.wait(1.0)
 
     def snapshot(self):
         with self.lock:
-            return {"now": dict(self.now), "history": {k: list(v) for k, v in self.hist.items()},
-                    "static": dict(self.static)}
+            n = len(self.t_hist)
+            hist = {k: list(v) for k, v in self.hist.items()}
+            hist["t"] = list(self.t_hist)
+            hist["gpus"] = [{"index": i, **{k: list(v) for k, v in h.items()}}
+                            for i, h in sorted(self.gpu_hist.items())]
+
+            def _pad(d):
+                vals = list(d)
+                return [None] * (n - len(vals)) + vals if len(vals) < n else vals[len(vals) - n:]
+            hist["slot_tok_s"] = [_pad(self.slot_hist[i]) for i in sorted(self.slot_hist)]
+            return {"now": {k: v for k, v in self.now.items() if k != "slot_tok_s"},
+                    "history": hist, "static": dict(self.static)}

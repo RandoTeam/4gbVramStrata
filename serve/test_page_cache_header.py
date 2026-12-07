@@ -3,7 +3,7 @@
 The chat page was the one file that was not, and a browser may keep such a page and show it again without asking the
 server. That is not theoretical here: the tab that opened 127.0.0.1:8080 on 2026-11-20 kept llama.cpp's WebUI from an
 earlier program on the same port, so the page looked like the wrong application while the chat underneath was this
-server's. The static files beside it (`/web/app.js`, `/web/tokens.css`) already said no-cache.
+server's. The static files beside it (`/web/app.js`, `/web/app.css`, `/web/chat.js`) already said no-cache.
 
     python -m unittest serve.test_page_cache_header
 """
@@ -44,7 +44,7 @@ class PageCacheHeaders(unittest.TestCase):
         self.assertEqual(self.header("/"), "no-cache")
 
     def test_the_static_files_say_no_cache(self):
-        for path in ("/web/app.js", "/web/tokens.css"):
+        for path in ("/web/app.js", "/web/chat.js", "/web/app.css", "/web/logs.js", "/web/monitor.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.header(path), "no-cache")
 

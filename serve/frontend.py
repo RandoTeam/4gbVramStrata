@@ -30,6 +30,8 @@ from pathlib import Path
 import jinja2
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
+from serve.documents import expand_documents, has_document
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -164,6 +166,9 @@ def _text_of(content) -> str:
 
 
 IMAGE_PARTS = ("image_url", "input_image", "image")
+VIDEO_PARTS = ("video_url", "input_video", "video")
+MEDIA_PARTS = IMAGE_PARTS + VIDEO_PARTS
+VIDEO_OPTIONS = ("fps", "max_frames", "max_tokens")
 
 # Thinking levels.  The model's template knows low, medium and xhigh (its default; "high" means xhigh), and
 # enable_thinking=false for none.  Clients spell these many ways; everything maps onto those four.
@@ -228,8 +233,18 @@ def budget_effort(tokens) -> dict:
     return {"reasoning_effort": "low" if n < 2048 else "medium" if n < 8192 else "xhigh"}
 
 
+def _expanded(content):
+    """`content` with each document part (`file`, `document`, `input_file`) replaced by the text and image items read
+    from it; content without one is returned unchanged, so a text-only request reads nothing."""
+    return expand_documents(content) if has_document(content) else content
+
+
 def _has_image(content) -> bool:
     return isinstance(content, list) and any(isinstance(p, dict) and p.get("type") in IMAGE_PARTS for p in content)
+
+
+def has_media(content) -> bool:
+    return isinstance(content, list) and any(isinstance(p, dict) and p.get("type") in MEDIA_PARTS for p in content)
 
 
 def _image_source(part: dict) -> str:
@@ -248,10 +263,51 @@ def _image_source(part: dict) -> str:
     return url or ""
 
 
+def video_source(part: dict) -> str:
+    """A video's source as a data: URL, http(s) URL or local path."""
+    holders = [part]
+    holders.extend(part[k] for k in ("video_url", "input_video", "source") if isinstance(part.get(k), dict))
+    for holder in holders:
+        data = holder.get("data")
+        if data:
+            fmt = holder.get("format") or holder.get("media_type") or "video/mp4"
+            media_type = fmt if "/" in fmt else f"video/{fmt}"
+            return f"data:{media_type};base64,{data}"
+    if part.get("type") == "video":
+        src = part.get("source")
+        if isinstance(src, str):
+            return src
+        if isinstance(src, dict):
+            if src.get("type") == "base64":
+                return f"data:{src.get('media_type', 'video/mp4')};base64,{src.get('data', '')}"
+            return src.get("url") or src.get("path") or ""
+    for key in ("video_url", "input_video"):
+        value = part.get(key)
+        if isinstance(value, dict):
+            value = value.get("url") or value.get("path")
+        if isinstance(value, str) and value:
+            return value
+    return part.get("url") or part.get("path") or ""
+
+
+def video_item(part: dict) -> dict:
+    """The template's video item: its source and requested sampling options."""
+    item = {"type": "video", "source": video_source(part)}
+    holders = [part] + [part[k] for k in ("video_url", "input_video") if isinstance(part.get(k), dict)]
+    for key in VIDEO_OPTIONS:
+        for holder in holders:
+            if holder.get(key) is not None:
+                item[key] = holder[key]
+                break
+    return item
+
+
 def _parts_of(content):
     """Message content for the template: a string when there is no image (unchanged behaviour), otherwise the
-    template's list form - text items and image items, in order - whose image items carry their source."""
-    if not _has_image(content):
+    template's list form - text items and image items, in order - whose image items carry their source.  Document
+    parts are read first, so a scanned page's image keeps its place among the message's other parts."""
+    content = _expanded(content)
+    if not has_media(content):
         return _text_of(content)
     items = []
     for part in content:
@@ -259,6 +315,8 @@ def _parts_of(content):
             continue
         if part.get("type") in IMAGE_PARTS:
             items.append({"type": "image", "source": _image_source(part)})
+        elif part.get("type") in VIDEO_PARTS:
+            items.append(video_item(part))
         elif part.get("type") in TEXT_PARTS and "text" in part:
             items.append({"type": "text", "text": part.get("text", "")})
     return items
@@ -273,12 +331,13 @@ ANTHROPIC_BLOCKS = ("text",) + IMAGE_PARTS + ("thinking", "tool_use", "tool_resu
 
 def _check_parts(content, path: str, kinds):
     """A request's content parts (on chat) or content blocks (on messages), looked at while the request is converted.
-    A part whose type this server does not read (a file, audio, a document, Anthropic's tool_reference,
-    search_result, server_tool_use / web_search_tool_result blocks, ...) is left out of the prompt exactly as it always
-    was, with a debug line: real clients (Claude Code, Codex, opencode, Cline, Continue, Open WebUI) send such parts
-    next to text the model can answer from, so refusing them would break requests that work.  A "refusal" part is read
-    as its text, as /v1/responses does.  Content that is not a list, and a part that is not an object, passes through
-    unchanged."""
+    A part whose type this server does not read (audio, Anthropic's tool_reference, search_result, server_tool_use /
+    web_search_tool_result blocks, container_upload, ...) is left out of the prompt exactly as it always was, with a
+    debug line: real clients (Claude Code, Codex, opencode, Cline, Continue, Open WebUI) send such parts next to text
+    the model can answer from, so refusing them would break requests that work.  Document parts (`file`, `document`,
+    `input_file`) are expanded into their text and images before this check (_expanded), so they do not reach it.  A
+    "refusal" part is read as its text, as /v1/responses does.  Content that is not a list, and a part that is not an
+    object, passes through unchanged."""
     if not isinstance(content, list):
         return content
     out = content
@@ -301,6 +360,13 @@ def images_of(messages: list[dict]) -> list[str]:
     <|vision_start|><|image_pad|><|vision_end|> per image item, message by message)."""
     return [item["source"] for m in messages if isinstance(m.get("content"), list)
             for item in m["content"] if item.get("type") == "image"]
+
+
+def videos_of(messages: list[dict]) -> list[tuple[str, dict]]:
+    """Video sources and their sampling options, in prompt order."""
+    return [(item["source"], {key: item[key] for key in VIDEO_OPTIONS if key in item})
+            for m in messages if isinstance(m.get("content"), list)
+            for item in m["content"] if isinstance(item, dict) and item.get("type") == "video"]
 
 
 # #537: a literal <think> / </think> inside a message's text is plain text, not the model's reasoning markers.  The
@@ -620,8 +686,10 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
             role = "system"
         # an image is read in a user, tool or assistant message; the system prompt takes text only, as _text_of reads
         images = role in ("user", "tool", "assistant")
-        content = _check_parts(m.get("content"), f"messages[{i}].content",
-                               TEXT_PARTS + IMAGE_PARTS if images else TEXT_PARTS)
+        # a document (`file` here) is read wherever the role allows media; the system prompt keeps its text only
+        content = _expanded(m.get("content")) if role != "system" else m.get("content")
+        content = _check_parts(content, f"messages[{i}].content",
+                               TEXT_PARTS + MEDIA_PARTS if images else TEXT_PARTS)
         out = {"role": role, "content": _parts_of(content) if images else _text_of(content)}
         if m.get("reasoning_content"):
             out["reasoning_content"] = m["reasoning_content"]
@@ -647,12 +715,23 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
     given = req.get("reasoning_effort")
     # `false` is a level (thinking off, effort_kwargs): an `or` between the two fields dropped it
     kwargs.update(effort_kwargs(given if given is not None and given != "" else reasoning.get("effort")))
+    et = req.get("enable_thinking")
+    if et is False:
+        kwargs = {**{k: v for k, v in kwargs.items() if k != "reasoning_effort"}, "enable_thinking": False}
+    elif et is True:
+        if kwargs.get("enable_thinking") is False:
+            kwargs.pop("enable_thinking")
+        kwargs["enable_thinking"] = True
     # the vLLM / llama.cpp convention: {"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": "low"}}
     ctk = req.get("chat_template_kwargs") or {}
     for k, v in ctk.items():
-        if k == "enable_thinking" and not v:
-            kwargs = {"enable_thinking": False}
-        elif k == "reasoning_effort" and "enable_thinking" not in kwargs:
+        if k == "enable_thinking":
+            if v is True:
+                kwargs["enable_thinking"] = True
+            elif not v:
+                kwargs = {**kwargs, "enable_thinking": False}
+                kwargs.pop("reasoning_effort", None)
+        elif k == "reasoning_effort" and kwargs.get("enable_thinking") is not False:
             kwargs.update(effort_kwargs(v))
     # #25: earlier turns keep their thinking (Qwen3.6's template), as llama.cpp's --chat-template-kwargs passes it
     if isinstance(ctk.get("preserve_thinking"), bool):
@@ -700,7 +779,7 @@ def anthropic_to_messages(req: dict, think_unasked: bool = True) -> tuple[list[d
         messages.append({"role": "system",
                          "content": pin_billing_stamp(_text_of(_check_parts(system, "system", TEXT_PARTS)))})
     for i, m in enumerate(_object_list(req.get("messages"), "messages")):
-        content = _check_parts(m.get("content"), f"messages[{i}].content", ANTHROPIC_BLOCKS)
+        content = _check_parts(_expanded(m.get("content")), f"messages[{i}].content", ANTHROPIC_BLOCKS)
         if isinstance(content, str):
             messages.append({"role": m["role"], "content": content})
             continue
@@ -725,7 +804,8 @@ def anthropic_to_messages(req: dict, think_unasked: bool = True) -> tuple[list[d
                 # A tool's image (Claude Code's Read of a picture) reaches the encoder like a user's, as the OpenAI
                 # path's tool messages already do; a text-only result is one string, as before.
                 messages.append({"role": "tool", "content": _parts_of(_check_parts(
-                    block.get("content"), f"messages[{i}].content[{j}].content", TEXT_PARTS + IMAGE_PARTS)),
+                    _expanded(block.get("content")), f"messages[{i}].content[{j}].content",
+                    TEXT_PARTS + IMAGE_PARTS)),
                                  **({"tool_call_id": block["tool_use_id"]} if block.get("tool_use_id") else {})})
         if text or calls or reasoning or parts:
             # an image sent beside tool results stays in this turn instead of being dropped

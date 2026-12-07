@@ -216,11 +216,11 @@ class Monitor(unittest.TestCase):
         self.assertIs(self.request("/health")[1]["api_monitor"], True)   # #142: the Requests tab embeds the page
         code, html = self.request("/api-monitor")
         self.assertEqual(code, 200)
-        self.assertIn('src="/web/monitor.js"', html)
+        self.assertIn('src="web/monitor.js"', html)        # relative, like web/app.js: works behind a path prefix
         code, script = self.request("/web/monitor.js")
         self.assertEqual(code, 200)
-        self.assertIn("textContent", script)
-        self.assertNotIn("innerHTML", script)
+        self.assertIn("esc(", script)                      # Basalt's monitor renders structured DOM through esc()
+        self.assertNotIn("localStorage", script)
         self.assertEqual(self.request("/web/../server.py")[0], 404)
 
 
@@ -282,9 +282,11 @@ class ConversationCacheCard(unittest.TestCase):
     def test_the_card_is_on_the_page(self):
         web = Path(__file__).parent / "web"
         html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
-        for el in ("cc-card", "cc-slots-text", "cc-mem-text", "cc-facts", "cc-note"):
-            self.assertIn(f'id="{el}"', html)
-            self.assertIn(f'"{el}"', js)
+        self.assertIn('id="p-req"', html)              # Basalt's Requests pane: no #cc-card of its own
+        self.assertIn("cacheList", js)
+        self.assertIn("Conversation cache", js)
+        # Basalt shows the cache only once the engine emits CONV, so it never fakes a state (#596 is server-side)
+        self.assertIn("cacheList(M.conversation, live)", js)
 
 
 if __name__ == "__main__":

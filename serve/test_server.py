@@ -3559,8 +3559,11 @@ class WebApp(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("text/html", ctype)
         self.assertIn(b"\"web/app.js\"", body)   # relative since #82 (works behind a path-prefixed proxy)
-        for path, want in (("/web/app.js", "javascript"), ("/web/app.css", "text/css"), ("/web/tokens.css", "text/css"),
-                           ("/web/components.css", "text/css"), ("/web/sprite.svg", "image/svg+xml")):
+        for path, want in (("/web/app.js", "javascript"), ("/web/chat.js", "javascript"),
+                           ("/web/logs.js", "javascript"), ("/web/monitor.js", "javascript"),
+                           ("/web/app.css", "text/css"), ("/web/mark.svg", "image/svg+xml"),
+                           ("/web/favicon.svg", "image/svg+xml"), ("/web/favicon-32.png", "image/png"),
+                           ("/fonts/geist-latin-wght.woff2", "font/woff2")):
             with self.subTest(path=path):
                 code, ctype, _ = self.get(path)
                 self.assertEqual(code, 200)
@@ -5243,6 +5246,7 @@ class TelemetryNoDisks(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"psutil": fake}):
             t = telemetry.Telemetry(extra=lambda: {"tok_s": 1.5})
             try:
+                t.acquire()
                 deadline = time.monotonic() + 5.0
                 while not t.snapshot()["now"] and time.monotonic() < deadline:
                     time.sleep(0.05)
