@@ -1,7 +1,7 @@
 # AGENTS.md — how to work in this repository
 
 **`RandoTeam/4gbVramStrata`**, public, a fork of [Strata](https://github.com/Niko1221/Strata). It runs large
-mixture-of-experts models on a 4 GB laptop. The current release is **`4gbVramStrata v0.1.68`** (tracking
+mixture-of-experts models on a 4 GB laptop. The current release is **`4gbVramStrata v0.1.69`** (tracking
 [PolyStrata](https://github.com/VecSzn/PolyStrata) `v0.2.20-poly.7` subset + [Basalt](https://github.com/jesdga95/basalt)
 `#593` doorbell + Issue `#27` topology-aware CPU pool + 5 Basalt optimizations including AVX2 multi-token kernels,
 adaptive PCIe miss split, CPU activation prequant, `sm_86` occupancy tuning, opt-in `--kv-policy hybrid`, and opt-in
@@ -193,7 +193,7 @@ the three the prompt asks for.
 ## The work, in order
 
 The current priority queue, completed work, exclusions, and measurement plans live in
-[`.local/ROADMAP.md`](.local/ROADMAP.md). Update that append-only project plan before proposing engine work.
+`.local/ROADMAP.md`. Update that append-only project plan before proposing engine work.
 
 ## Design harness (auxiliary, not the engine)
 
@@ -205,7 +205,7 @@ None of this changes the engine, the configs or the numbers above.
 
 ## Donors
 
-`VecSzn/PolyStrata` (upstream donor) is the line the engine comes from; `Niko1221/Strata` is the lab where ideas appear first; `jesdga95/basalt` is method only (Blackwell NVFP4, cannot build for `sm_86`). Our repo has `origin` (`RandoTeam/4gbVramStrata-Linux`) and `windows` (`RandoTeam/4gbVramStrata`).
+[PolyStrata](https://github.com/VecSzn/PolyStrata) (upstream donor) is the line the engine comes from; `Niko1221/Strata` is the lab where ideas appear first; `jesdga95/basalt` is method only (Blackwell NVFP4, cannot build for `sm_86`). Our repo has `origin` (`RandoTeam/4gbVramStrata-Linux`) and `windows` (`RandoTeam/4gbVramStrata`).
 At the start of a session run `gh release list` for each, take **mechanisms rather than numbers**, and never present a
 donor's platform win (Linux, several cards, Blackwell, 128 GB) as ours. A candidate goes into `.local/ROADMAP.md` as
 one line — mechanism, expected effect, how it would be measured — before any code is written.

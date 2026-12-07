@@ -30,6 +30,6 @@
   <g transform="translate(460, 22)">
     <rect width="86" height="26" rx="13" fill="#F3F5F7" stroke="#D1D5DB" stroke-width="1"/>
     <circle cx="14" cy="13" r="3.5" fill="#E55820"/>
-    <text x="24" y="17" font-family="'Geist Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#11161C">v0.1.68</text>
+    <text x="24" y="17" font-family="'Geist Mono', ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#11161C">v0.1.69</text>
   </g>
 </svg>

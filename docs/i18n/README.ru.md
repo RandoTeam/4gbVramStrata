@@ -9,7 +9,7 @@
 
   <p><a href="../../README.md">English</a> · <strong>Русский</strong> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
-  <p><strong>v0.1.68</strong> · CUDA 13 (<code>sm_75</code>–<code>sm_120</code>) · Windows и Linux · <a href="../../LICENSE">Лицензия MIT</a></p>
+  <p><strong>v0.1.69</strong> · CUDA 13 (<code>sm_75</code>–<code>sm_120</code>) · Windows и Linux · <a href="../../LICENSE">Лицензия MIT</a></p>
   <p><a href="#быстрый-старт">Быстрый старт</a> · <a href="#модели-и-скорость">Модели и скорость</a> · <a href="#документация">Документация</a> · <a href="#поддержка">Поддержка</a></p>
 </div>
 
