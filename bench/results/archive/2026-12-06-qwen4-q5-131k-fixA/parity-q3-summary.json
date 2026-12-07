@@ -1,0 +1,343 @@
+{
+ "gate": "Step 2A-3 bit-exact parity, Qwen4 UD-Q3_K_XL @ 131K, STRATA_PREFILL_KV_MAP off vs on",
+ "timestamp": "2026-12-06T19:47:55",
+ "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "configs": {
+  "off": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+  "on": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
+ },
+ "prompts": {
+  "short_chars": 8671,
+  "long_chars": 26088
+ },
+ "requests": {
+  "payload": {
+   "model": "local",
+   "temperature": 0,
+   "top_p": 1,
+   "max_tokens": 128,
+   "seed": 42
+  }
+ },
+ "quiet_check": {
+  "processes_before": []
+ },
+ "results": {
+  "off": [
+   {
+    "label": "short",
+    "status": 200,
+    "latency_s": 25.661,
+    "usage": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n",
+    "error": null
+   },
+   {
+    "label": "long",
+    "status": 200,
+    "latency_s": 63.194,
+    "usage": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sentence question and then give\n\nI have thought about this long enough; time to give my answer.\n",
+    "error": null
+   }
+  ],
+  "on": [
+   {
+    "label": "short",
+    "status": 200,
+    "latency_s": 26.465,
+    "usage": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses several tokens ahead and the main model verifies all of them in a single pass, keeping the ones it agrees with and",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n",
+    "error": null
+   },
+   {
+    "label": "long",
+    "status": 200,
+    "latency_s": 71.384,
+    "usage": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I'll give three sentences plus a short paragraph conclusion.\n\nI have thought about this long enough; time to give my answer.\n",
+    "error": null
+   }
+  ]
+ },
+ "run_meta": {
+  "off": {
+   "leftover": []
+  },
+  "on": {
+   "leftover": []
+  }
+ },
+ "parity": {
+  "short": {
+   "pass": false,
+   "fields": {
+    "content": {
+     "equal": false,
+     "off": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones",
+     "on": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses several tokens ahead and the main model verifies all of them in a single pass, keeping the ones it agrees with and"
+    },
+    "reasoning_content": {
+     "equal": true,
+     "off": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n",
+     "on": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n"
+    },
+    "finish_reason": {
+     "equal": true,
+     "off": "length",
+     "on": "length"
+    }
+   },
+   "status": {
+    "off": 200,
+    "on": 200
+   },
+   "latency_s": {
+    "off": 25.661,
+    "on": 26.465
+   },
+   "usage": {
+    "off": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "on": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    }
+   }
+  },
+  "long": {
+   "pass": false,
+   "fields": {
+    "content": {
+     "equal": true,
+     "off": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+     "on": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the"
+    },
+    "reasoning_content": {
+     "equal": false,
+     "off": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sentence question and then give\n\nI have thought about this long enough; time to give my answer.\n",
+     "on": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I'll give three sentences plus a short paragraph conclusion.\n\nI have thought about this long enough; time to give my answer.\n"
+    },
+    "finish_reason": {
+     "equal": true,
+     "off": "length",
+     "on": "length"
+    }
+   },
+   "status": {
+    "off": 200,
+    "on": 200
+   },
+   "latency_s": {
+    "off": 63.194,
+    "on": 71.384
+   },
+   "usage": {
+    "off": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "on": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    }
+   }
+  }
+ },
+ "borrowed_numbers": {
+  "off": [],
+  "on": []
+ },
+ "borrowed_delta": {
+  "off": [],
+  "on": [],
+  "equal": true
+ },
+ "logs": {
+  "off": {
+   "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.log": {
+    "lines": 107,
+    "kv_map": [],
+    "borrowed": [],
+    "staging": [],
+    "vram": [
+     "[strata] 2026-12-06 19:43:48 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata --serve --pack /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl --native /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
+     "strata generate: native pack: /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.4 s)",
+     "strata generate: 132 MiB of weights loaded from /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl in 0.2 s (412 canonical tensors skipped: served natively)",
+     "strata generate: profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
+     "strata generate: KV streaming: 4096 of 131072 cells per QSA layer in VRAM, the K/V in 2.50 GiB of pinned RAM",
+     "strata generate: PLE on, table 160003584 rows of /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+     "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
+     "strata serve: conversation cache: SSD tier in /home/ilia/Документы/OpenCode/4gbVramStrata-data/conversation-spill/273867-3c2509a45e8d4452, up to 23219 MiB"
+    ],
+    "expert_cache": [
+     "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
+     "strata serve: tiny expert cache: pinned top 100 of 400 profile experts against eviction (STRATA_CACHE_PIN_FRAC=0 turns it off)",
+     "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+     "strata serve: decode expert cache hit rate: 7.6% (1268 hits / 16747 lookups); 4053 more read by the GPU over PCIe or from another GPU (19.5% of all 20800 routed)",
+     "strata serve: decode expert cache hit rate: 6.0% (670 hits / 11143 lookups); 3577 more read by the GPU over PCIe or from another GPU (24.3% of all 14720 routed)",
+     "strata serve: decode expert cache hit rate: 12.0% (1928 hits / 16099 lookups); 4701 more read by the GPU over PCIe or from another GPU (22.6% of all 20800 routed)",
+     "strata serve: decode expert cache hit rate: 8.6% (964 hits / 11263 lookups); 3457 more read by the GPU over PCIe or from another GPU (23.5% of all 14720 routed)"
+    ],
+    "speed": [
+     "strata serve: 68 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If dec",
+     "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 18825 ms (101.8 tok/s), 65 generated in 3942 ms (16.5 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 1998 tokens = 1980 reused + 18 read in 592 ms (30.4 tok/s), 46 generated in 2294 ms (20.1 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 56928 ms (100.5 tok/s), 65 generated in 3374 ms (19.3 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 5805 tokens = 5787 reused + 18 read in 558 ms (32.3 tok/s), 46 generated in 2322 ms (19.8 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "errors": [
+     "strata verify: captured the 1-token window (upload no error, sync no error) in 31.1 ms",
+     "strata verify: captured the 2-token window (upload no error, sync no error) in 16.2 ms"
+    ]
+   },
+   "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.server.log": {
+    "lines": 64,
+    "kv_map": [],
+    "borrowed": [],
+    "staging": [],
+    "vram": [
+     "[strata] filling the GPU's expert cache (400 experts, 0.59 GiB of VRAM) ..."
+    ],
+    "expert_cache": [
+     "[strata] filling the GPU's expert cache (400 experts, 0.59 GiB of VRAM) ...",
+     "[strata] done: 128 tokens in 26 s (18.9 tok/s) (length, cancel=False), expert cache 6.9% hit (+21.5% of the routed experts over PCIe)",
+     "[strata] done: 128 tokens in 63 s (20.6 tok/s) (length, cancel=False), expert cache 10.6% hit (+23.0% of the routed experts over PCIe)"
+    ],
+    "speed": [
+     "[strata] thinking: 13 of budget 64 (max 128) tokens, 13.6 tok/s, 20 s",
+     "[strata] thinking: 30 of budget 64 (max 128) tokens, 15.2 tok/s, 21 s",
+     "[strata] thinking: 48 of budget 64 (max 128) tokens, 16.0 tok/s, 22 s",
+     "[strata] thinking: 82 of max 128 tokens, 18.4 tok/s, 23 s",
+     "[strata] answering: 102 of max 128 tokens, 18.7 tok/s, 24 s",
+     "[strata] answering: 122 of max 128 tokens, 18.8 tok/s, 25 s",
+     "[strata] done: 128 tokens in 26 s (18.9 tok/s) (length, cancel=False), expert cache 6.9% hit (+21.5% of the routed experts over PCIe)",
+     "[strata] thinking: 10 of budget 64 (max 128) tokens, 21.7 tok/s, 57 s"
+    ],
+    "errors": []
+   }
+  },
+  "on": {
+   "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.log": {
+    "lines": 109,
+    "kv_map": [
+     "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)"
+    ],
+    "borrowed": [],
+    "staging": [
+     "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)"
+    ],
+    "vram": [
+     "[strata] 2026-12-06 19:45:47 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata --serve --pack /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl --native /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
+     "strata generate: native pack: /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.3 s)",
+     "strata generate: 132 MiB of weights loaded from /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl in 0.1 s (412 canonical tensors skipped: served natively)",
+     "strata generate: profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
+     "strata generate: KV streaming: 4096 of 131072 cells per QSA layer in VRAM, the K/V in 2.50 GiB of pinned RAM",
+     "strata generate: PLE on, table 160003584 rows of /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+     "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
+     "strata serve: conversation cache: SSD tier in /home/ilia/Документы/OpenCode/4gbVramStrata-data/conversation-spill/276102-1f7730c429820799, up to 23219 MiB, 1 folder of ended engines removed"
+    ],
+    "expert_cache": [
+     "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
+     "strata serve: tiny expert cache: pinned top 100 of 400 profile experts against eviction (STRATA_CACHE_PIN_FRAC=0 turns it off)",
+     "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+     "strata serve: decode expert cache hit rate: 7.9% (1285 hits / 16311 lookups); 4489 more read by the GPU over PCIe or from another GPU (21.6% of all 20800 routed)",
+     "strata serve: decode expert cache hit rate: 5.9% (662 hits / 11149 lookups); 3571 more read by the GPU over PCIe or from another GPU (24.3% of all 14720 routed)",
+     "strata serve: decode expert cache hit rate: 12.3% (1977 hits / 16106 lookups); 4694 more read by the GPU over PCIe or from another GPU (22.6% of all 20800 routed)",
+     "strata serve: decode expert cache hit rate: 8.6% (963 hits / 11262 lookups); 3458 more read by the GPU over PCIe or from another GPU (23.5% of all 14720 routed)"
+    ],
+    "speed": [
+     "strata serve: 70 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If dec",
+     "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 18768 ms (102.1 tok/s), 65 generated in 4496 ms (14.5 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 1998 tokens = 1980 reused + 18 read in 623 ms (28.9 tok/s), 46 generated in 2566 ms (17.9 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 65102 ms (87.9 tok/s), 65 generated in 3275 ms (19.8 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+     "strata serve: prompt 5805 tokens = 5787 reused + 18 read in 620 ms (29.1 tok/s), 46 generated in 2376 ms (19.4 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "errors": [
+     "strata verify: captured the 1-token window (upload no error, sync no error) in 26.5 ms",
+     "strata verify: captured the 2-token window (upload no error, sync no error) in 17.1 ms"
+    ]
+   },
+   "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.server.log": {
+    "lines": 64,
+    "kv_map": [],
+    "borrowed": [],
+    "staging": [],
+    "vram": [
+     "[strata] filling the GPU's expert cache (400 experts, 0.59 GiB of VRAM) ..."
+    ],
+    "expert_cache": [
+     "[strata] filling the GPU's expert cache (400 experts, 0.59 GiB of VRAM) ...",
+     "[strata] done: 128 tokens in 26 s (16.8 tok/s) (length, cancel=False), expert cache 7.1% hit (+22.7% of the routed experts over PCIe)",
+     "[strata] done: 128 tokens in 71 s (20.6 tok/s) (length, cancel=False), expert cache 10.7% hit (+23.0% of the routed experts over PCIe)"
+    ],
+    "speed": [
+     "[strata] thinking: 8 of budget 64 (max 128) tokens, 10.4 tok/s, 20 s",
+     "[strata] thinking: 22 of budget 64 (max 128) tokens, 12.2 tok/s, 21 s",
+     "[strata] thinking: 39 of budget 64 (max 128) tokens, 13.7 tok/s, 22 s",
+     "[strata] thinking: 56 of budget 64 (max 128) tokens, 14.4 tok/s, 23 s",
+     "[strata] thinking: 82 of max 128 tokens, 16.3 tok/s, 24 s",
+     "[strata] answering: 100 of max 128 tokens, 16.5 tok/s, 25 s",
+     "[strata] answering: 118 of max 128 tokens, 16.6 tok/s, 26 s",
+     "[strata] done: 128 tokens in 26 s (16.8 tok/s) (length, cancel=False), expert cache 7.1% hit (+22.7% of the routed experts over PCIe)"
+    ],
+    "errors": []
+   }
+  }
+ },
+ "pass": false
+}

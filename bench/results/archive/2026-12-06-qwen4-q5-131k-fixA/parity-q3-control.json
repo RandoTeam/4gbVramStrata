@@ -1,0 +1,205 @@
+{
+ "gate": "control: bit-exactness of decode without the change (off vs off vs off)",
+ "runs": {
+  "2": [
+   {
+    "label": "short",
+    "status": 200,
+    "latency_s": 25.967,
+    "usage": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses several tokens ahead and the main model verifies all of them in a single pass, so every accepted guess moves the answer",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n"
+   },
+   {
+    "label": "long",
+    "status": 200,
+    "latency_s": 59.537,
+    "usage": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sentence question and then give\n\nI have thought about this long enough; time to give my answer.\n"
+   }
+  ],
+  "3": [
+   {
+    "label": "short",
+    "status": 200,
+    "latency_s": 26.153,
+    "usage": {
+     "prompt_tokens": 1916,
+     "completion_tokens": 128,
+     "total_tokens": 2044,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repetitive, formula\n\nI have thought about this long enough; time to give my answer.\n"
+   },
+   {
+    "label": "long",
+    "status": 200,
+    "latency_s": 66.787,
+    "usage": {
+     "prompt_tokens": 5723,
+     "completion_tokens": 128,
+     "total_tokens": 5851,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster is to produce several tokens per pass of the model, and that is exactly what the draft head enables: it",
+    "reasoning_content": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I'll give three sentences plus a short paragraph conclusion.\n\nI have thought about this long enough; time to give my answer.\n"
+   }
+  ]
+ },
+ "cmp": {
+  "short": {
+   "off1_vs_off2": {
+    "content": {
+     "equal": false,
+     "a": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones",
+     "b": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses several tokens ahead and the main model verifies all of them in a single pass, so every accepted guess moves the answer"
+    },
+    "reasoning_content": {
+     "equal": true,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe"
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off1_vs_off3": {
+    "content": {
+     "equal": true,
+     "a": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones",
+     "b": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones"
+    },
+    "reasoning_content": {
+     "equal": true,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe"
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off2_vs_off3": {
+    "content": {
+     "equal": false,
+     "a": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses several tokens ahead and the main model verifies all of them in a single pass, so every accepted guess moves the answer",
+     "b": "Writing an answer is normally one token per model pass, but the draft head — a small, cheap block — guesses the next few tokens ahead, and the main model verifies all of those guesses in a single pass, keeping the ones"
+    },
+    "reasoning_content": {
+     "equal": true,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.\n\nKey: speculative decoding — draft head guesses next few tokens cheaply; model verifies all in one pass; accepted tokens advance multiple tokens per pass. If text is predictable (repe"
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off1_vs_on": {
+    "content": {
+     "equal": false
+    },
+    "reasoning_content": {
+     "equal": true
+    },
+    "finish_reason": {
+     "equal": true
+    }
+   },
+   "repeatable": false
+  },
+  "long": {
+   "off1_vs_off2": {
+    "content": {
+     "equal": true,
+     "a": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+     "b": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the"
+    },
+    "reasoning_content": {
+     "equal": true,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sente",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sente"
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off1_vs_off3": {
+    "content": {
+     "equal": false,
+     "a": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+     "b": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster is to produce several tokens per pass of the model, and that is exactly what the draft head enables: it"
+    },
+    "reasoning_content": {
+     "equal": false,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sente",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I'll give three sentences plus "
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off2_vs_off3": {
+    "content": {
+     "equal": false,
+     "a": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster than the raw per-token cost is speculative decoding: the draft head guesses the next few tokens cheaply, the",
+     "b": "**Three-sentence answer**\n\nWriting an answer is one token at a time, so the only way to go faster is to produce several tokens per pass of the model, and that is exactly what the draft head enables: it"
+    },
+    "reasoning_content": {
+     "equal": false,
+     "a": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I should answer the three-sente",
+     "b": "The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences. Then also \"Answer in one short paragraph: what is the main conclusion?\" — the final instruction asks for a short paragraph stating the main conclusion. I'll give three sentences plus "
+    },
+    "finish_reason": {
+     "equal": true,
+     "a": "length",
+     "b": "length"
+    }
+   },
+   "off1_vs_on": {
+    "content": {
+     "equal": true
+    },
+    "reasoning_content": {
+     "equal": false
+    },
+    "finish_reason": {
+     "equal": true
+    }
+   },
+   "repeatable": false
+  }
+ }
+}

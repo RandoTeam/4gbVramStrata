@@ -1,0 +1,105 @@
+{
+  "kind": "code-ab",
+  "started": "2026-12-06T22:28:38",
+  "finished": "2026-12-06T22:29:54",
+  "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1b-sfx3-nokq.json",
+  "config_sha256": "d0b27c6057fba648d9cc56235fa7f9af4b90a1979f5e604fbc7f2d423891be2b",
+  "server_config": "/tmp/opencode/strata-code-ab/arm-1b-sfx3-nokq-det-528258.json",
+  "deterministic": true,
+  "engine": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+  "engine_sha256": "4164504385fc07fa8f6f9e75f1617fc623fb50cf9d70148a1cbf472f1e755273",
+  "model": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
+  "prompt": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code_edit_prompt.txt",
+  "prompt_sha256": "bc95f6136f5f325b760f00ea7d6f2f09fefcff85767cfbe2ac761c82c3117961",
+  "prompt_chars": 5061,
+  "max_tokens": 128,
+  "requested_runs": 1,
+  "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1b-sfx3-nokq.log",
+  "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/parity-cpu-kq0.json.server.log",
+  "startup": {
+    "expert_cache_slots": 200,
+    "expert_cache_gib": 0.44,
+    "resident_ram_gib": 15.8,
+    "vram_lines": [
+      "strata generate: expert cache 200 slots, 0.44 GiB of VRAM; policy is"
+    ],
+    "ram_lines": [
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 218 exchanged with the VRAM tier, 1785 blob reads from the file",
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 397 exchanged with the VRAM tier, 3501 blob reads from the file"
+    ],
+    "oom_lines": []
+  },
+  "runs": [
+    {
+      "run": 1,
+      "log_offset": 28905,
+      "wall_s": 41.39,
+      "content": "```cpp\n// Q5_K quantised block: 256 weights stored as 5-bit values split across\n// qs[128] (low nibbles) and qh[32] (high",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++. Keep signatures exactly, keep intrinsics and arithmetic order, behaviour bit-identical.\n\nLet me think about what \"clean\" means here:\n- Add comments on quant layout (Q5_K: 2\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// Q5_K quantised block: 256 weights stored as 5-bit values split across\n// qs[128] (low nibbles) and qh[32] (highThe user wants a refactor of the given AVX2 code into clean, readable, production-quality C++. Keep signatures exactly, keep intrinsics and arithmetic order, behaviour bit-identical.\n\nLet me think about what \"clean\" means here:\n- Add comments on quant layout (Q5_K: 2\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "9b8a2279c19b59ca6600e5b98346ea2343a79635bb511f300f5447a29b8e7696",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 128,
+        "total_tokens": 2273,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "prompt_tokens": 2145,
+      "prefill_tok_s": 71.8,
+      "cold_prefill_tok_s": 71.8,
+      "generated": 110,
+      "decode_ms": 10548,
+      "decode_tok_s": 10.43,
+      "drafts_accepted": 4,
+      "drafts_proposed": 15,
+      "checkpoints": [
+        {
+          "prompt_tokens": 2145,
+          "reused": 0,
+          "read": 2145,
+          "prefill_ms": 29889,
+          "prefill_tok_s": 71.8,
+          "generated": 64,
+          "decode_ms": 5764,
+          "decode_tok_s": 11.1,
+          "drafts_accepted": 4,
+          "drafts_proposed": 11
+        },
+        {
+          "prompt_tokens": 2227,
+          "reused": 2208,
+          "read": 19,
+          "prefill_ms": 934,
+          "prefill_tok_s": 20.4,
+          "generated": 46,
+          "decode_ms": 4784,
+          "decode_tok_s": 9.6,
+          "drafts_accepted": 0,
+          "drafts_proposed": 4
+        }
+      ]
+    }
+  ],
+  "prefill_tok_s": {
+    "median": 71.8,
+    "min": 71.8,
+    "max": 71.8,
+    "n": 1
+  },
+  "decode_tok_s": {
+    "median": 10.43,
+    "min": 10.43,
+    "max": 10.43,
+    "n": 1
+  },
+  "wall_s": {
+    "median": 41.39,
+    "min": 41.39,
+    "max": 41.39,
+    "n": 1
+  },
+  "prompt_tokens": 2123
+}

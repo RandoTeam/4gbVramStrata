@@ -1,0 +1,159 @@
+{
+  "kind": "code-ab",
+  "started": "2026-12-07T02:05:30",
+  "finished": "2026-12-07T02:08:36",
+  "config": "/tmp/opencode/wave3b-ab/arm0.json",
+  "config_sha256": "f417926af6a641e2403036959fc8bd11cf819ed536decc75ac59b1d25d28b03d",
+  "server_config": "/tmp/opencode/wave3b-ab/arm0.json",
+  "deterministic": false,
+  "engine": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+  "engine_sha256": "f70da7f4b4ec0e651a4b888790f29f8d3982d12c848172830481eef0df017d26",
+  "model": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
+  "prompt": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code_edit_prompt.txt",
+  "prompt_sha256": "bc95f6136f5f325b760f00ea7d6f2f09fefcff85767cfbe2ac761c82c3117961",
+  "prompt_chars": 5061,
+  "max_tokens": 512,
+  "requested_runs": 2,
+  "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-basalt-wave3b-direct-io/arm0.log",
+  "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-basalt-wave3b-direct-io/code-arm0.json.server.log",
+  "startup": {
+    "expert_cache_slots": 200,
+    "expert_cache_gib": 0.44,
+    "resident_ram_gib": 15.8,
+    "vram_lines": [
+      "strata generate: expert cache 200 slots, 0.44 GiB of VRAM; policy is"
+    ],
+    "ram_lines": [
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 696 exchanged with the VRAM tier, 8010 blob reads from the file",
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 1341 exchanged with the VRAM tier, 14730 blob reads from the file",
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 2035 exchanged with the VRAM tier, 22799 blob reads from the file",
+      "strata serve: resident RAM: 15.80 GiB of experts in RAM, 2568 exchanged with the VRAM tier, 30531 blob reads from the file"
+    ],
+    "oom_lines": []
+  },
+  "runs": [
+    {
+      "run": 1,
+      "log_offset": 10829,
+      "wall_s": 90.92,
+      "content": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// ---- Q5_K x Q8_K (ggml_vec_dot_q5_K_q8_K)\n\n// Process one 32-element sub-block of a Q5_K block against one Q8_K activation block.\n// B selects which of the 8 sub-blocks (0..7) to process.\n// q5bits: 32 bytes of low-5-bit quantised weights (packed 2-per-byte across sub-blocks).\n// hbits:  32 bytes of high-bit data (1 bit per weight, spread across all sub-blocks).\n// scales: 32 x int16 scale factors (one per weight, duplicated into both 128-bit lanes).\n// m4:     broadcast 0x0F mask for extracting low nibbles.\n// act[t]: pointer to the t-th activation row; block i is at offset i.\n// sumi[t]: running int32 accumulator for row t (accumulated across all",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping every intrinsic and arithmetic order, keeping signatures exactly, behaviour bit-identical.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nNote: in q5k_step, `act` is `const void* const*` and it casts `(const block_q8_K*) act[t] + i`. Keep.\n\nAlso note the `q8_off = B * 32` — constexpr int. Keep.\n\nNote the duplicated constant: `_mm256_set1_epi8(0xF)` m4 is passed in\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// ---- Q5_K x Q8_K (ggml_vec_dot_q5_K_q8_K)\n\n// Process one 32-element sub-block of a Q5_K block against one Q8_K activation block.\n// B selects which of the 8 sub-blocks (0..7) to process.\n// q5bits: 32 bytes of low-5-bit quantised weights (packed 2-per-byte across sub-blocks).\n// hbits:  32 bytes of high-bit data (1 bit per weight, spread across all sub-blocks).\n// scales: 32 x int16 scale factors (one per weight, duplicated into both 128-bit lanes).\n// m4:     broadcast 0x0F mask for extracting low nibbles.\n// act[t]: pointer to the t-th activation row; block i is at offset i.\n// sumi[t]: running int32 accumulator for row t (accumulated across allThe user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping every intrinsic and arithmetic order, keeping signatures exactly, behaviour bit-identical.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nNote: in q5k_step, `act` is `const void* const*` and it casts `(const block_q8_K*) act[t] + i`. Keep.\n\nAlso note the `q8_off = B * 32` — constexpr int. Keep.\n\nNote the duplicated constant: `_mm256_set1_epi8(0xF)` m4 is passed in\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "aa05b8c97a34256e737e5bc1a29c50c21ae1e71d1d8e46007282783a8f3b9cbb",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "prompt_tokens": 2145,
+      "prefill_tok_s": 64.0,
+      "cold_prefill_tok_s": 64.0,
+      "generated": 495,
+      "decode_ms": 56414,
+      "decode_tok_s": 8.77,
+      "drafts_accepted": 84,
+      "drafts_proposed": 106,
+      "checkpoints": [
+        {
+          "prompt_tokens": 2145,
+          "reused": 0,
+          "read": 2145,
+          "prefill_ms": 33525,
+          "prefill_tok_s": 64.0,
+          "generated": 257,
+          "decode_ms": 29642,
+          "decode_tok_s": 8.7,
+          "drafts_accepted": 55,
+          "drafts_proposed": 77
+        },
+        {
+          "prompt_tokens": 2419,
+          "reused": 2401,
+          "read": 18,
+          "prefill_ms": 968,
+          "prefill_tok_s": 18.6,
+          "generated": 238,
+          "decode_ms": 26772,
+          "decode_tok_s": 8.9,
+          "drafts_accepted": 29,
+          "drafts_proposed": 29
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "log_offset": 15139,
+      "wall_s": 60.55,
+      "content": "```cpp\n// Q5_K x Q8_K partial dot product for one 32-element sub-block.\n//\n// q5bits holds the low 4 bits of the 5-bit weights (two sub-blocks packed per\n// 32-byte load); hbits holds the high bits, one bit per weight, selected by B.\n// scales carries the 8 unpacked 6-bit scales (duplicated in both 128-bit\n// lanes); m4 is the 0x0F mask. Accumulates into sumi[t] for each of NT rows.\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4,\n                     const void* const* act, int i, __m256i* sumi) {\n    const __m256i scale = _mm256_shuffle_epi8(scales, get_scale_shuffle_k4(B));\n\n    // Low nibble:",
+      "reasoning_content": "The user wants a refactor of the code into clean, readable production-quality C++, keeping every intrinsic and arithmetic order, same signatures, bit-identical behavior. They allow wrapping long expressions, renaming locals, adding short comments on quant layout, and dropping a constant that is literally duplicated in one function.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>`: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nNote: in q5k_dot, `act` is `const void* const*` and they cast `(const block_q8_K*) act[t] + i`. Keep that.\n\nAlso note the duplicated constant: `kmask2\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// Q5_K x Q8_K partial dot product for one 32-element sub-block.\n//\n// q5bits holds the low 4 bits of the 5-bit weights (two sub-blocks packed per\n// 32-byte load); hbits holds the high bits, one bit per weight, selected by B.\n// scales carries the 8 unpacked 6-bit scales (duplicated in both 128-bit\n// lanes); m4 is the 0x0F mask. Accumulates into sumi[t] for each of NT rows.\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4,\n                     const void* const* act, int i, __m256i* sumi) {\n    const __m256i scale = _mm256_shuffle_epi8(scales, get_scale_shuffle_k4(B));\n\n    // Low nibble:The user wants a refactor of the code into clean, readable production-quality C++, keeping every intrinsic and arithmetic order, same signatures, bit-identical behavior. They allow wrapping long expressions, renaming locals, adding short comments on quant layout, and dropping a constant that is literally duplicated in one function.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>`: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nNote: in q5k_dot, `act` is `const void* const*` and they cast `(const block_q8_K*) act[t] + i`. Keep that.\n\nAlso note the duplicated constant: `kmask2\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "0f5e1d5c22fec41542d8d75ed10810c96dc6e1b7abdafb259ba0aae6beb4c98f",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 2141
+        }
+      },
+      "prompt_tokens": 2145,
+      "prefill_tok_s": 15.2,
+      "cold_prefill_tok_s": null,
+      "generated": 495,
+      "decode_ms": 59386,
+      "decode_tok_s": 8.34,
+      "drafts_accepted": 124,
+      "drafts_proposed": 137,
+      "checkpoints": [
+        {
+          "prompt_tokens": 2145,
+          "reused": 2141,
+          "read": 4,
+          "prefill_ms": 262,
+          "prefill_tok_s": 15.2,
+          "generated": 257,
+          "decode_ms": 33038,
+          "decode_tok_s": 7.8,
+          "drafts_accepted": 52,
+          "drafts_proposed": 65
+        },
+        {
+          "prompt_tokens": 2419,
+          "reused": 2401,
+          "read": 18,
+          "prefill_ms": 892,
+          "prefill_tok_s": 20.2,
+          "generated": 238,
+          "decode_ms": 26348,
+          "decode_tok_s": 9.0,
+          "drafts_accepted": 72,
+          "drafts_proposed": 72
+        }
+      ]
+    }
+  ],
+  "prefill_tok_s": {
+    "median": 39.6,
+    "min": 15.2,
+    "max": 64.0,
+    "n": 2
+  },
+  "decode_tok_s": {
+    "median": 8.555,
+    "min": 8.34,
+    "max": 8.77,
+    "n": 2
+  },
+  "wall_s": {
+    "median": 75.735,
+    "min": 60.55,
+    "max": 90.92,
+    "n": 2
+  },
+  "prompt_tokens": 2123
+}

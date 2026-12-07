@@ -1,0 +1,165 @@
+diff --git a/docs/QUALITY-4GB.md b/docs/QUALITY-4GB.md
+index 9d254e985..fff922aba 100644
+--- a/docs/QUALITY-4GB.md
++++ b/docs/QUALITY-4GB.md
+@@ -93,6 +93,12 @@ The `tool_loop` plan is a near-tie in the model: `STRATA_TOOL_GUIDANCE=1` raises
+ deterministic across a long gate. `summary_moe` is a real instruction-following miss on this quant, not a grader bug.
+ Evidence: `bench/results/archive/2026-12-05-qwen4-lend-keep16/`.
+ 
++Re-gate 2026-12-06 on the staged-copy build `886c115346d17cc1…` with its new switch unset (the old code path),
++shipped config, `bench/quality/run.py --model local --repeat 2`: **20 / 22 every attempt, 22 / 22 at least once**;
++the same two prompts — `summary_moe` `1/2`, `tool_loop` `1/2`. The run differs from the row above in one respect:
++no `STRATA_TOOL_GUIDANCE=1`, which is what raises `tool_loop`; `summary_moe` is unstable on this quant either way.
++`bench/quality/results/qwen4-staged-2026-12-06.json`.
++
+ ### Opt-in `--kv-policy hybrid`, 2026-11-30: Clover and Inkling 2 Mini
+ 
+ Measured on the locally compiled binary (`e1f1a1572e2290b0…`, commit `3d8f54df2`) with `STRATA_KV_POLICY=hybrid`, `bench/quality/run.py --model local --repeat 2`:
+diff --git a/include/strata/core/verify.hpp b/include/strata/core/verify.hpp
+index b142101ec..3a25a82da 100644
+--- a/include/strata/core/verify.hpp
++++ b/include/strata/core/verify.hpp
+@@ -673,7 +673,9 @@ private:
+     int64_t n_vocab_ = 0;
+     cudaStream_t cs_ = nullptr;
+     cudaStream_t sh_cs_ = nullptr;
++    cudaStream_t stage_cs_ = nullptr;   ///< the PCIe staging copy, overlapped with the resident-expert group
+     cudaEvent_t ev_fork_ = nullptr, ev_join_ = nullptr;
++    cudaEvent_t ev_stage_plan_ = nullptr, ev_stage_ready_ = nullptr;
+     // STRATA_DF_BRANCH: a layer's mixer work that reads only the layer's input, captured as parallel graph branches
+     // on these side streams (record_window); the same kernels on the same inputs, only their order is freer
+     bool df_branch_ = false;
+diff --git a/include/strata/kernels/verify_kernels.hpp b/include/strata/kernels/verify_kernels.hpp
+index 319c1322e..9eb14fab7 100644
+--- a/include/strata/kernels/verify_kernels.hpp
++++ b/include/strata/kernels/verify_kernels.hpp
+@@ -181,7 +181,7 @@ void fetch_blobs(const unsigned long long* src, const int32_t* n, uint8_t* dst,
+ /// The same with `dst2` (device memory, may be null): blob k goes to dst2[k] instead where that is not 0
+ /// (STRATA_ADAPT_FETCH: a VRAM cache slot).  A separate overload, so the SYCL copy keeps the one above.
+ void fetch_blobs(const unsigned long long* src, const int32_t* n, uint8_t* dst, int64_t blob_bytes, int cap, void* stream,
+-                 const unsigned long long* dst2);
++                 const unsigned long long* dst2, int blocks = 48 * 8);
+ /// table[pairs[2k]] = pairs[2k + 1] for k < n, `pairs` in mapped host memory: a residency table's changed entries,
+ /// stream-ordered before the window that reads it, without the copy engine (where the tier's swaps may queue).
+ void res_patch(int32_t* table, const int32_t* pairs, int n, void* stream);
+diff --git a/src/core/verify.cpp b/src/core/verify.cpp
+index 9cbc98b32..c88917fb8 100644
+--- a/src/core/verify.cpp
++++ b/src/core/verify.cpp
+@@ -811,6 +811,7 @@ Verifier::~Verifier() {
+     if (slot_hist_d_) cudaFree(slot_hist_d_);
+     if (cs_ && cs_ != ext_stream_) cudaStreamDestroy(cs_);   // set_stream: the stage's stream, shared, not ours
+     if (sh_cs_) cudaStreamDestroy(sh_cs_);
++    if (stage_cs_) { cudaStreamSynchronize(stage_cs_); cudaStreamDestroy(stage_cs_); }
+     if (copy_) { cudaStreamSynchronize(copy_); cudaStreamDestroy(copy_); }
+     if (side_) cudaStreamDestroy(side_);
+     if (side2_) cudaStreamDestroy(side2_);
+@@ -822,6 +823,8 @@ Verifier::~Verifier() {
+     if (prof_pin_) cudaFreeHost(prof_pin_);
+     if (ev_fork_) cudaEventDestroy(ev_fork_);
+     if (ev_join_) cudaEventDestroy(ev_join_);
++    if (ev_stage_plan_) cudaEventDestroy(ev_stage_plan_);
++    if (ev_stage_ready_) cudaEventDestroy(ev_stage_ready_);
+     for (cudaStream_t s : df_side_)
+         if (s) cudaStreamDestroy(s);
+     if (df_fork_) cudaEventDestroy(df_fork_);
+@@ -1351,13 +1354,16 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
+     }
+     if (ext_stream_ != nullptr) cs_ = ext_stream_;   // set_stream (pipelined windows): the stage's shared stream
+     else if (make_stream(&cs_, gp_mid) != cudaSuccess) cs_ = nullptr;
+-    if (cs_ == nullptr || make_stream(&sh_cs_, gp_lo) != cudaSuccess) {
++    if (cs_ == nullptr || make_stream(&sh_cs_, gp_lo) != cudaSuccess ||
++        make_stream(&stage_cs_, gp_lo) != cudaSuccess) {   // the staging copy yields to the resident-expert group
+         err = "verify: stream create failed";
+         return false;
+     }
+     if (cudaEventCreateWithFlags(&commit_done_, cudaEventDisableTiming) != cudaSuccess ||
+         cudaEventCreateWithFlags(&ev_fork_, cudaEventDisableTiming) != cudaSuccess ||
+-        cudaEventCreateWithFlags(&ev_join_, cudaEventDisableTiming) != cudaSuccess) {
++        cudaEventCreateWithFlags(&ev_join_, cudaEventDisableTiming) != cudaSuccess ||
++        cudaEventCreateWithFlags(&ev_stage_plan_, cudaEventDisableTiming) != cudaSuccess ||
++        cudaEventCreateWithFlags(&ev_stage_ready_, cudaEventDisableTiming) != cudaSuccess) {
+         err = "verify: event create failed";
+         return false;
+     }
+@@ -2893,18 +2899,50 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
+                 }
+             }
+             stamp(l, 19, grp);
+-            grouped(p_ptr, p_start, p_counts, 0, hit_out, true);
+-            stamp(l, 20, grp);
+-            if (device_plan_) wait_flag_ge_or(m_flagB_, ring, skip_ + grp, cs);
+-            else if (m_bal_ != nullptr)   // set_pcie_balance: the PCIe part starts
+-                wait_flag_ge_stamped(m_flagB_, ring, m_bal_ + ((l - lb_) * 2 + grp) * 4 + 1, nullptr, cs);
+-            else wait_flag_ge(m_flagB_, ring, cs);                 // the PCIe share is in staging (DMA) or mapped
+-            if (sink_.pcie_mode == 2) {                            // stage it with a copy kernel, then point at staging
++            // Issue the PCIe share's staging copy as soon as this group's plan is visible, on its own stream, so it
++            // overlaps `grouped`'s resident-expert work below.  The compute stream waits for `ev_stage_ready_` before
++            // the PCIe group reads staging: the same bytes, fetched into the same place, only earlier.
++            // STRATA_STAGE_PCIE=1 (opt-in): measured neutral at pcie_frac 0.15 (waitB's 4.2 ms reappears in the
++            // resident group: the copy is link-bound) and 1.45 ms better at 0.25, so the shipped path keeps the
++            // copy where it was and this one is a switch.
++            static const bool stage_pcie_env = [] {
++                const char* v = std::getenv("STRATA_STAGE_PCIE");
++                return v != nullptr && std::atoi(v) != 0;
++            }();
++            const bool stage_pcie = stage_pcie_env && sink_.pcie_mode == 2 && stage_cs_ != nullptr &&
++                                    ev_stage_plan_ != nullptr && ev_stage_ready_ != nullptr;
++            if (stage_pcie) {
++                // cs is in-order, so the plan event below is already behind the previous layer's PCIe group: staging
++                // cannot be overwritten while that group still reads it.
++                cudaEventRecord(ev_stage_plan_, cs);
++                cudaStreamWaitEvent(stage_cs_, ev_stage_plan_, 0);
++                if (device_plan_) wait_flag_ge_or(m_flagB_, ring, skip_ + grp, stage_cs_);
++                else if (m_bal_ != nullptr)   // set_pcie_balance: the PCIe part starts
++                    wait_flag_ge_stamped(m_flagB_, ring, m_bal_ + ((l - lb_) * 2 + grp) * 4 + 1, nullptr, stage_cs_);
++                else wait_flag_ge(m_flagB_, ring, stage_cs_);
+                 const int64_t per = G == 2 ? kStagingBlobs / 2 : kStagingBlobs;
+                 uint8_t* stage = staging_ + (size_t) (grp * per) * lay.max_blob;
+                 const unsigned long long* p_dst2 = (const unsigned long long*) (pl + dst2_off_);   // STRATA_ADAPT_FETCH
+-                fetch_blobs(p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), (int) per, cs, p_dst2);
+-                rebase_ptrs((unsigned long long*) p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), cs, p_dst2);
++                fetch_blobs(p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), (int) per, stage_cs_, p_dst2, 64);
++                rebase_ptrs((unsigned long long*) p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), stage_cs_, p_dst2);
++                cudaEventRecord(ev_stage_ready_, stage_cs_);
++            }
++            grouped(p_ptr, p_start, p_counts, 0, hit_out, true);
++            stamp(l, 20, grp);
++            if (stage_pcie) {
++                cudaStreamWaitEvent(cs, ev_stage_ready_, 0);
++            } else {
++                if (device_plan_) wait_flag_ge_or(m_flagB_, ring, skip_ + grp, cs);
++                else if (m_bal_ != nullptr)   // set_pcie_balance: the PCIe part starts
++                    wait_flag_ge_stamped(m_flagB_, ring, m_bal_ + ((l - lb_) * 2 + grp) * 4 + 1, nullptr, cs);
++                else wait_flag_ge(m_flagB_, ring, cs);                 // the PCIe share is in staging (DMA) or mapped
++                if (sink_.pcie_mode == 2) {                            // stage it with a copy kernel, then point at staging
++                    const int64_t per = G == 2 ? kStagingBlobs / 2 : kStagingBlobs;
++                    uint8_t* stage = staging_ + (size_t) (grp * per) * lay.max_blob;
++                    const unsigned long long* p_dst2 = (const unsigned long long*) (pl + dst2_off_);   // STRATA_ADAPT_FETCH
++                    fetch_blobs(p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), (int) per, cs, p_dst2);
++                    rebase_ptrs((unsigned long long*) p_ptr2, p_counts + 2, stage, (int64_t) lay.blob_bytes(l), cs, p_dst2);
++                }
+             }
+             stamp(l, 21, grp);
+             // the PCIe share is pcie_frac of the misses: a few groups when the cache is cold, usually none (always none at
+diff --git a/src/kernels/cuda/verify_kernels.cu b/src/kernels/cuda/verify_kernels.cu
+index 07c7a1caf..41b55bbac 100644
+--- a/src/kernels/cuda/verify_kernels.cu
++++ b/src/kernels/cuda/verify_kernels.cu
+@@ -758,10 +758,14 @@ __global__ void force_token_kernel(int32_t* tok, const int32_t* force, int j) {
+ }  // namespace
+ 
+ void fetch_blobs(const unsigned long long* src, const int32_t* n, uint8_t* dst, int64_t blob_bytes, int cap, void* stream,
+-                 const unsigned long long* dst2) {
++                 const unsigned long long* dst2, int blocks) {
+     if (cap <= 0) return;
+     if (blob_bytes % 16 != 0) { std::fprintf(stderr, "fetch_blobs: blob size must be a multiple of 16\n"); std::exit(1); }
+-    fetch_blobs_kernel<<<48 * 8, 256, 0, (cudaStream_t) stream>>>(src, n, (uint4*) dst, (long long) (blob_bytes / 16), dst2);
++    if (blocks <= 0) blocks = 48 * 8;
++    // blocks = 48 * 8 by default: the copy is issued alone on the compute stream and wants every SM.  A caller that
++    // runs it *beside* a compute group (STRATA_STAGE_PCIE) passes fewer, so the group keeps its SMs and only the
++    // link is shared: the same bytes, the same destination.
++    fetch_blobs_kernel<<<blocks, 256, 0, (cudaStream_t) stream>>>(src, n, (uint4*) dst, (long long) (blob_bytes / 16), dst2);
+     check("fetch_blobs");
+ }
+ void fetch_blobs(const unsigned long long* src, const int32_t* n, uint8_t* dst, int64_t blob_bytes, int cap, void* stream) {

@@ -1,0 +1,376 @@
+{
+ "gate": "Step 2 Revised Part 2 - deterministic logit + text parity, Qwen4 UD-Q3_K_XL @ 131K (STRATA_PREFILL_KV_MAP off vs on)",
+ "timestamp": "2026-12-06T20:03:55",
+ "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "configs": {
+  "off": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+  "on": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
+ },
+ "payload": {
+  "model": "local",
+  "temperature": 0,
+  "top_p": 1,
+  "max_tokens": 32,
+  "seed": 42
+ },
+ "prompts": {
+  "short_chars": 8671,
+  "long_chars": 26088
+ },
+ "quiet_check": {
+  "processes_before": []
+ },
+ "runs": {
+  "off": {
+   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+   "ready": true,
+   "startup_s": 27.0,
+   "requests": [
+    {
+     "label": "short-1",
+     "status": 200,
+     "latency_s": 23.092,
+     "usage": {
+      "prompt_tokens": 1916,
+      "completion_tokens": 16,
+      "total_tokens": 1932,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null
+    },
+    {
+     "label": "short-2",
+     "status": 200,
+     "latency_s": 19.578,
+     "usage": {
+      "prompt_tokens": 1916,
+      "completion_tokens": 16,
+      "total_tokens": 1932,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null
+    },
+    {
+     "label": "long",
+     "status": 200,
+     "latency_s": 61.973,
+     "usage": {
+      "prompt_tokens": 5723,
+      "completion_tokens": 16,
+      "total_tokens": 5739,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null
+    }
+   ],
+   "stop": {
+    "config": "off",
+    "returncode": 0,
+    "needed_sigkill": false,
+    "leftover_processes": [],
+    "clean": true
+   }
+  },
+  "on": {
+   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
+   "ready": true,
+   "startup_s": 24.0,
+   "requests": [
+    {
+     "label": "short",
+     "status": 200,
+     "latency_s": 21.682,
+     "usage": {
+      "prompt_tokens": 1916,
+      "completion_tokens": 16,
+      "total_tokens": 1932,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null
+    },
+    {
+     "label": "long",
+     "status": 200,
+     "latency_s": 68.961,
+     "usage": {
+      "prompt_tokens": 5723,
+      "completion_tokens": 16,
+      "total_tokens": 5739,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null
+    }
+   ],
+   "stop": {
+    "config": "on",
+    "returncode": 0,
+    "needed_sigkill": false,
+    "leftover_processes": [],
+    "clean": true
+   }
+  }
+ },
+ "logit_files": {
+  "logits-off.0": {
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-off.1": {
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-off.2": {
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-on.0": {
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-on.1": {
+   "exists": true,
+   "bytes": 993280
+  }
+ },
+ "logit_files_equal_bytes": true,
+ "parity": {
+  "self_control": {
+   "a": "logits-off.0",
+   "b": "logits-off.1",
+   "vocab_a": 248320,
+   "vocab_b": 248320,
+   "max_abs_diff": 0.0,
+   "mean_abs_diff": 0.0,
+   "bit_exact": true,
+   "kl_ab": 0.0,
+   "top1_a": 760,
+   "top1_b": 760,
+   "top1_match": true,
+   "top5_match": true,
+   "top5_a": [
+    760,
+    15666,
+    1596,
+    7734,
+    7081
+   ],
+   "top5_b": [
+    760,
+    15666,
+    1596,
+    7734,
+    7081
+   ],
+   "text_exact_match": true,
+   "finish_a": "length",
+   "finish_b": "length",
+   "completion_tokens_a": 16,
+   "completion_tokens_b": 16,
+   "content_a": null,
+   "content_b": null
+  },
+  "short_off_on": {
+   "a": "logits-off.0",
+   "b": "logits-on.0",
+   "vocab_a": 248320,
+   "vocab_b": 248320,
+   "max_abs_diff": 1.4756498336791992,
+   "mean_abs_diff": 0.14108013630403293,
+   "bit_exact": false,
+   "kl_ab": 0.00047162491074538733,
+   "top1_a": 760,
+   "top1_b": 760,
+   "top1_match": true,
+   "top5_match": false,
+   "top5_a": [
+    760,
+    15666,
+    1596,
+    7734,
+    7081
+   ],
+   "top5_b": [
+    760,
+    15666,
+    1596,
+    19041,
+    7734
+   ],
+   "text_exact_match": true,
+   "finish_a": "length",
+   "finish_b": "length",
+   "completion_tokens_a": 16,
+   "completion_tokens_b": 16,
+   "content_a": null,
+   "content_b": null
+  },
+  "long_off_on": {
+   "a": "logits-off.2",
+   "b": "logits-on.1",
+   "vocab_a": 248320,
+   "vocab_b": 248320,
+   "max_abs_diff": 2.0928072929382324,
+   "mean_abs_diff": 0.3012054448308226,
+   "bit_exact": false,
+   "kl_ab": 8.992578285767703e-05,
+   "top1_a": 760,
+   "top1_b": 760,
+   "top1_match": true,
+   "top5_match": true,
+   "top5_a": [
+    760,
+    11280,
+    15666,
+    22916,
+    54
+   ],
+   "top5_b": [
+    760,
+    11280,
+    22916,
+    15666,
+    54
+   ],
+   "text_exact_match": true,
+   "finish_a": "length",
+   "finish_b": "length",
+   "completion_tokens_a": 16,
+   "completion_tokens_b": 16,
+   "content_a": null,
+   "content_b": null
+  }
+ },
+ "logs": {
+  "off": {
+   "kv_map": [],
+   "borrows": [
+    "strata serve: the 256-token chunk borrows 382 of 400 cache slots: the loan keeps 18, not 128",
+    "strata serve: the prompt path borrows 382 CUDA0 cache slots (0.56 GiB)",
+    "strata serve: the 256-token chunk borrows 382 of 400 cache slots: the loan keeps 18, not 128",
+    "strata serve: the prompt path borrows 382 CUDA0 cache slots (0.56 GiB)"
+   ],
+   "vram_free": [
+    "strata serve: 92 MiB of VRAM free with everything loaded - LOW: requests may stall; add --vram-reserve-mib 660 to the config's args (or lower --max-context)",
+    "strata verify: capturing the 1-token window (92 MiB of VRAM free)",
+    "strata verify: capturing the 2-token window (80 MiB of VRAM free)",
+    "strata serve: 68 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 704 to the config's args, or lower --max-context.",
+    "strata serve: 92 MiB of VRAM free with everything loaded - LOW: requests may stall; add --vram-reserve-mib 660 to the config's args (or lower --max-context)",
+    "strata verify: capturing the 1-token window (92 MiB of VRAM free)",
+    "strata verify: capturing the 2-token window (80 MiB of VRAM free)",
+    "strata serve: 68 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 704 to the config's args, or lower --max-context."
+   ],
+   "speeds": [
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 19453 ms (98.5 tok/s), 17 generated in 2068 ms (8.2 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 19946 ms (96.1 tok/s), 17 generated in 1508 ms (11.3 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 60537 ms (94.5 tok/s), 17 generated in 1612 ms (10.5 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 21194 ms (90.4 tok/s), 17 generated in 1890 ms (9.0 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 18061 ms (106.1 tok/s), 17 generated in 1513 ms (11.2 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 60369 ms (94.8 tok/s), 17 generated in 1596 ms (10.7 tok/s), drafts accepted 0 of 0, 0 checkpoints"
+   ],
+   "warnings": [
+    "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+    "strata verify: captured the 1-token window (upload no error, sync no error) in 16.0 ms",
+    "strata verify: captured the 2-token window (upload no error, sync no error) in 16.1 ms",
+    "strata serve: file tier I/O this request: the OS read 34221.5 MB from storage (1563 major faults) for 20158.4 MB of expert reads; page cache held 119.3 MB at the read, not 1074.5 MB; io prefetch: 111 read ahead (795.3 MB by pread), 32 used, 79 unused, 26 skipped (cached), 0 dropped; decode waited 2383.9 ms in 1036 fetches; decode gate: cache room 0.53 of the experts, read-ahead used 27%, page cache held 0% of the decode's reads (EWMA), closed, closed in 18 windows so far, 1 flips; read ahead 170.4 MB, 49.2 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 18455.4 MB from storage (0 major faults) for 19625.1 MB of expert reads; page cache held 1292.4 MB at the read, not 0.0 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 240.5 ms in 382 fetches; decode gate: cache room 0.53 of the experts, read-ahead used 27%, page cache held 0% of the decode's reads (EWMA), closed, closed in 35 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 57402.4 MB from storage (192 major faults) for 58241.0 MB of expert reads; page cache held 1256.1 MB at the read, not 46.8 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 305.3 ms in 454 fetches; decode gate: cache room 0.53 of the experts, read-ahead used 27%, page cache held 0% of the decode's reads (EWMA), closed, closed in 52 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+    "strata verify: captured the 1-token window (upload no error, sync no error) in 16.9 ms",
+    "strata verify: captured the 2-token window (upload no error, sync no error) in 18.9 ms",
+    "strata serve: file tier I/O this request: the OS read 34619.5 MB from storage (89 major faults) for 20759.5 MB of expert reads; page cache held 126.9 MB at the read, not 1667.9 MB; io prefetch: 586 read ahead (1660.7 MB by pread), 146 used, 299 unused, 1311 skipped (cached), 0 dropped; decode waited 1981.9 ms in 907 fetches; decode gate: cache room 0.54 of the experts, read-ahead used 24%, page cache held 0% of the decode's reads (EWMA), closed, closed in 2 windows so far, 1 flips; read ahead 919.3 MB, 226.8 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 18455.3 MB from storage (0 major faults) for 19625.1 MB of expert reads; page cache held 1292.4 MB at the read, not 0.0 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 141 unused, 0 skipped (cached), 0 dropped; decode waited 204.2 ms in 382 fetches; decode gate: cache room 0.54 of the experts, read-ahead used 24%, page cache held 0% of the decode's reads (EWMA), closed, closed in 19 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 57377.2 MB from storage (117 major faults) for 58242.4 MB of expert reads; page cache held 1274.4 MB at the read, not 30.0 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 252.6 ms in 426 fetches; decode gate: cache room 0.53 of the experts, read-ahead used 24%, page cache held 0% of the decode's reads (EWMA), closed, closed in 36 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)"
+   ]
+  },
+  "on": {
+   "kv_map": [
+    "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)",
+    "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)"
+   ],
+   "borrows": [
+    "strata serve: the prompt path borrows 202 CUDA0 cache slots (0.31 GiB)",
+    "strata serve: the prompt path borrows 202 CUDA0 cache slots (0.31 GiB)"
+   ],
+   "vram_free": [
+    "strata serve: 94 MiB of VRAM free with everything loaded - LOW: requests may stall; add --vram-reserve-mib 658 to the config's args (or lower --max-context)",
+    "strata verify: capturing the 1-token window (94 MiB of VRAM free)",
+    "strata verify: capturing the 2-token window (82 MiB of VRAM free)",
+    "strata serve: 70 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 704 to the config's args, or lower --max-context.",
+    "strata serve: 94 MiB of VRAM free with everything loaded - LOW: requests may stall; add --vram-reserve-mib 658 to the config's args (or lower --max-context)",
+    "strata verify: capturing the 1-token window (94 MiB of VRAM free)",
+    "strata verify: capturing the 2-token window (82 MiB of VRAM free)",
+    "strata serve: 70 MiB of the card's memory are free at the start of this request. The model and its cache use most of the card on purpose, and the display and other programs use some. Below 512 MiB the driver can move GPU memory to system RAM, and decode can then fall to a few tokens a second. If decode speed is normal, nothing needs to be done. If it drops: add --vram-reserve-mib 704 to the config's args, or lower --max-context."
+   ],
+   "speeds": [
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 19195 ms (99.8 tok/s), 17 generated in 2187 ms (7.8 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 66220 ms (86.4 tok/s), 17 generated in 1605 ms (10.6 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 1916 tokens = 0 reused + 1916 read in 19480 ms (98.4 tok/s), 17 generated in 2195 ms (7.7 tok/s), drafts accepted 0 of 0, 0 checkpoints",
+    "strata serve: prompt 5723 tokens = 0 reused + 5723 read in 67328 ms (85.0 tok/s), 17 generated in 1625 ms (10.5 tok/s), drafts accepted 0 of 0, 0 checkpoints"
+   ],
+   "warnings": [
+    "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+    "strata verify: captured the 1-token window (upload no error, sync no error) in 17.6 ms",
+    "strata verify: captured the 2-token window (upload no error, sync no error) in 22.6 ms",
+    "strata serve: file tier I/O this request: the OS read 32221.4 MB from storage (1566 major faults) for 18454.1 MB of expert reads; page cache held 432.0 MB at the read, not 532.0 MB; io prefetch: 124 read ahead (212.1 MB by pread), 35 used, 89 unused, 27 skipped (cached), 0 dropped; decode waited 1126.2 ms in 543 fetches; decode gate: cache room 0.53 of the experts, read-ahead used 28%, page cache held 49% of the decode's reads (EWMA), closed, closed in 18 windows so far, 1 flips; read ahead 190.8 MB, 53.7 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 53094.9 MB from storage (201 major faults) for 53402.8 MB of expert reads; page cache held 702.1 MB at the read, not 45.7 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 143.2 ms in 76 fetches; decode gate: cache room 0.54 of the experts, read-ahead used 28%, page cache held 49% of the decode's reads (EWMA), closed, closed in 35 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: the expert cache was set with --expert-cache (400 slots): a smaller one - or --expert-cache auto, which checks the free VRAM once the slots are written - leaves room; decode can be several times slower with the card this full",
+    "strata verify: captured the 1-token window (upload no error, sync no error) in 10.7 ms",
+    "strata verify: captured the 2-token window (upload no error, sync no error) in 10.9 ms",
+    "strata serve: file tier I/O this request: the OS read 32216.2 MB from storage (1847 major faults) for 18454.1 MB of expert reads; page cache held 431.8 MB at the read, not 532.2 MB; io prefetch: 123 read ahead (212.1 MB by pread), 34 used, 89 unused, 28 skipped (cached), 0 dropped; decode waited 1076.1 ms in 545 fetches; decode gate: cache room 0.54 of the experts, read-ahead used 27%, page cache held 49% of the decode's reads (EWMA), closed, closed in 18 windows so far, 1 flips; read ahead 189.3 MB, 52.2 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)",
+    "strata serve: file tier I/O this request: the OS read 53095.1 MB from storage (259 major faults) for 53402.8 MB of expert reads; page cache held 702.0 MB at the read, not 45.8 MB; io prefetch: 0 read ahead (0.0 MB by pread), 0 used, 0 unused, 0 skipped (cached), 0 dropped; decode waited 157.2 ms in 76 fetches; decode gate: cache room 0.54 of the experts, read-ahead used 27%, page cache held 49% of the decode's reads (EWMA), closed, closed in 35 windows so far, 1 flips; read ahead 0.0 MB, 0.0 MB of it used; 0 late, 0 not admitted (confidence), 0 (budget 0 MB/window)"
+   ]
+  }
+ },
+ "acceptance": {
+  "self_control": {
+   "max_abs_diff_le_1e-6": true,
+   "text_exact_match": true,
+   "pass": true
+  },
+  "short": {
+   "kl_lt_1e-6": false,
+   "max_abs_diff_lt_1e-3": false,
+   "top1_match": true,
+   "top5_match": false,
+   "text_exact_match": true,
+   "bit_exact_max_abs_diff_zero": false,
+   "pass": false
+  },
+  "long": {
+   "kl_lt_1e-6": false,
+   "max_abs_diff_lt_1e-3": false,
+   "top1_match": true,
+   "top5_match": true,
+   "text_exact_match": true,
+   "bit_exact_max_abs_diff_zero": false,
+   "pass": false
+  },
+  "PASS": false
+ },
+ "pass": false
+}

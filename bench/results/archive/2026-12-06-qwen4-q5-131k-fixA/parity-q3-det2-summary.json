@@ -1,0 +1,474 @@
+{
+ "gate": "Step 2 Final Parity Isolation Part 2 - 100%-pinned-RAM Q3 @131K, STRATA_PREFILL_KV_MAP off vs on (deterministic logit + text parity)",
+ "timestamp": "2026-12-06T20:15:14",
+ "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "host_pid": 307655,
+ "numpy": true,
+ "configs": {
+  "off": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+  "on": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
+ },
+ "server_logs": {
+  "off": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.server.log",
+  "on": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.server.log"
+ },
+ "payload": {
+  "model": "local",
+  "temperature": 0,
+  "top_p": 1,
+  "max_tokens": 32,
+  "seed": 42
+ },
+ "prompts": {
+  "short_chars": 8671,
+  "long_chars": 26088
+ },
+ "quiet_check": {
+  "ok": true,
+  "processes": []
+ },
+ "removed_prior_logits": [
+  {
+   "file": "logits-off.0",
+   "bytes": 993280,
+   "sha256": "3f241359e9aaef2c4eece03763d9161f37f4b25c9ac0c9e1e321d527de1ac009"
+  },
+  {
+   "file": "logits-off.1",
+   "bytes": 993280,
+   "sha256": "3f241359e9aaef2c4eece03763d9161f37f4b25c9ac0c9e1e321d527de1ac009"
+  },
+  {
+   "file": "logits-off.2",
+   "bytes": 993280,
+   "sha256": "7d70bfa6019e44c583784b08e16cee3263b1467775f8e3a584bb7da76f5afb95"
+  },
+  {
+   "file": "logits-on.0",
+   "bytes": 993280,
+   "sha256": "11f795e2371ac7f2fe4585736166a48e84108557521d17d283c2696f6590f752"
+  },
+  {
+   "file": "logits-on.1",
+   "bytes": 993280,
+   "sha256": "583179d99607ffce61958296723c5c0aab3002ccb56c60cb9f2f86b8326f451c"
+  }
+ ],
+ "runs": {
+  "off": {
+   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+   "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.log",
+   "ready": true,
+   "startup_s": 25.0,
+   "requests": [
+    {
+     "label": "short",
+     "status": 200,
+     "latency_s": 17.52,
+     "usage": {
+      "prompt_tokens": 1952,
+      "completion_tokens": 16,
+      "total_tokens": 1968,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The answer: three sentences explaining speculative decoding: draft head guesses next few tokens cheap",
+     "error": null,
+     "dump": "logits-off.0"
+    },
+    {
+     "label": "long",
+     "status": 200,
+     "latency_s": 46.22,
+     "usage": {
+      "prompt_tokens": 5759,
+      "completion_tokens": 16,
+      "total_tokens": 5775,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null,
+     "dump": "logits-off.1"
+    }
+   ],
+   "dumps": {
+    "short": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
+    "long": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1"
+   },
+   "stop": {
+    "returncode": 0,
+    "needed_sigkill": false,
+    "leftover_processes": [],
+    "clean": true,
+    "seconds": 5.0
+   }
+  },
+  "on": {
+   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
+   "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.log",
+   "ready": true,
+   "startup_s": 25.0,
+   "requests": [
+    {
+     "label": "short",
+     "status": 200,
+     "latency_s": 14.85,
+     "usage": {
+      "prompt_tokens": 1952,
+      "completion_tokens": 16,
+      "total_tokens": 1968,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The answer: three sentences explaining speculative decoding: draft head guesses next few tokens cheap",
+     "error": null,
+     "dump": "logits-on.0"
+    },
+    {
+     "label": "long",
+     "status": 200,
+     "latency_s": 50.35,
+     "usage": {
+      "prompt_tokens": 5759,
+      "completion_tokens": 16,
+      "total_tokens": 5775,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      }
+     },
+     "finish_reason": "length",
+     "content": null,
+     "reasoning_content": "The question: why does answer speed depend on text predictability, and what does",
+     "error": null,
+     "dump": "logits-on.1"
+    }
+   ],
+   "dumps": {
+    "short": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
+    "long": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1"
+   },
+   "stop": {
+    "returncode": 0,
+    "needed_sigkill": false,
+    "leftover_processes": [],
+    "clean": true,
+    "seconds": 5.5
+   }
+  }
+ },
+ "logit_files": {
+  "logits-off.0": {
+   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-off.1": {
+   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1",
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-on.0": {
+   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
+   "exists": true,
+   "bytes": 993280
+  },
+  "logits-on.1": {
+   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1",
+   "exists": true,
+   "bytes": 993280
+  }
+ },
+ "logit_files_equal_bytes": true,
+ "logit_file_sizes": {
+  "short": [
+   993280,
+   993280
+  ],
+  "long": [
+   993280,
+   993280
+  ]
+ },
+ "parity": {
+  "short_off_on": {
+   "a": "logits-off.0",
+   "b": "logits-on.0",
+   "vocab_a": 248320,
+   "vocab_b": 248320,
+   "max_abs_diff": 0.0,
+   "mean_abs_diff": 0.0,
+   "bit_exact": true,
+   "kl_ab": 0.0,
+   "top1_a": 760,
+   "top1_b": 760,
+   "top1_match": true,
+   "top5_match": true,
+   "top5_a": [
+    760,
+    15666,
+    1596,
+    19041,
+    22916
+   ],
+   "top5_b": [
+    760,
+    15666,
+    1596,
+    19041,
+    22916
+   ],
+   "text_exact_match": true,
+   "finish_a": "length",
+   "finish_b": "length",
+   "completion_tokens_a": 16,
+   "completion_tokens_b": 16,
+   "content_a": null,
+   "content_b": null,
+   "reasoning_a": "The answer: three sentences explaining speculative decoding: draft head guesses next few tokens cheap",
+   "reasoning_b": "The answer: three sentences explaining speculative decoding: draft head guesses next few tokens cheap"
+  },
+  "long_off_on": {
+   "a": "logits-off.1",
+   "b": "logits-on.1",
+   "vocab_a": 248320,
+   "vocab_b": 248320,
+   "max_abs_diff": 0.0,
+   "mean_abs_diff": 0.0,
+   "bit_exact": true,
+   "kl_ab": 0.0,
+   "top1_a": 760,
+   "top1_b": 760,
+   "top1_match": true,
+   "top5_match": true,
+   "top5_a": [
+    760,
+    11280,
+    15666,
+    54,
+    19041
+   ],
+   "top5_b": [
+    760,
+    11280,
+    15666,
+    54,
+    19041
+   ],
+   "text_exact_match": true,
+   "finish_a": "length",
+   "finish_b": "length",
+   "completion_tokens_a": 16,
+   "completion_tokens_b": 16,
+   "content_a": null,
+   "content_b": null,
+   "reasoning_a": "The question: why does answer speed depend on text predictability, and what does",
+   "reasoning_b": "The question: why does answer speed depend on text predictability, and what does"
+  }
+ },
+ "logs": {
+  "off": {
+   "exists": true,
+   "bytes": 12742,
+   "file_tier_reads_per_request": [
+    382,
+    764
+   ],
+   "exchanged_with_vram": [
+    0,
+    0
+   ],
+   "resident_gib": [
+    14.44,
+    14.44
+   ],
+   "cumulative_files_blobs": [
+    382,
+    764
+   ],
+   "cache_hits_pcie_routed": [
+    {
+     "hits": 481,
+     "lookups": 481,
+     "pcie": 4959,
+     "pct": 91.2,
+     "routed": 5440
+    },
+    {
+     "hits": 467,
+     "lookups": 467,
+     "pcie": 4973,
+     "pct": 91.4,
+     "routed": 5440
+    }
+   ],
+   "borrows_pairs": [
+    [
+     382,
+     400
+    ]
+   ],
+   "prompt_path_borrows": [
+    382
+   ],
+   "kv_map_active": false,
+   "kv_map_off_marker": false,
+   "speeds": [
+    {
+     "prompt_tokens": 1952,
+     "reused": 0,
+     "read": 1952,
+     "prefill_ms": 15941,
+     "prefill_tps": 122.4,
+     "generated": 17,
+     "decode_ms": 1572,
+     "decode_tps": 10.8
+    },
+    {
+     "prompt_tokens": 5759,
+     "reused": 0,
+     "read": 5759,
+     "prefill_ms": 44625,
+     "prefill_tps": 129.1,
+     "generated": 17,
+     "decode_ms": 1588,
+     "decode_tps": 10.7
+    }
+   ],
+   "error_lines": [],
+   "cuda_error_count": 0,
+   "server_error_lines": [],
+   "hits_plus_pcie_equals_routed": [
+    [
+     true,
+     5440,
+     5440
+    ],
+    [
+     true,
+     5440,
+     5440
+    ]
+   ]
+  },
+  "on": {
+   "exists": true,
+   "bytes": 12953,
+   "file_tier_reads_per_request": [
+    0,
+    0
+   ],
+   "exchanged_with_vram": [
+    0,
+    0
+   ],
+   "resident_gib": [
+    14.76,
+    14.76
+   ],
+   "cumulative_files_blobs": [
+    0,
+    0
+   ],
+   "cache_hits_pcie_routed": [
+    {
+     "hits": 481,
+     "lookups": 481,
+     "pcie": 4959,
+     "pct": 91.2,
+     "routed": 5440
+    },
+    {
+     "hits": 467,
+     "lookups": 467,
+     "pcie": 4973,
+     "pct": 91.4,
+     "routed": 5440
+    }
+   ],
+   "borrows_pairs": [],
+   "prompt_path_borrows": [
+    202
+   ],
+   "kv_map_active": true,
+   "kv_map_off_marker": false,
+   "speeds": [
+    {
+     "prompt_tokens": 1952,
+     "reused": 0,
+     "read": 1952,
+     "prefill_ms": 13252,
+     "prefill_tps": 147.3,
+     "generated": 17,
+     "decode_ms": 1588,
+     "decode_tps": 10.7
+    },
+    {
+     "prompt_tokens": 5759,
+     "reused": 0,
+     "read": 5759,
+     "prefill_ms": 48735,
+     "prefill_tps": 118.2,
+     "generated": 17,
+     "decode_ms": 1602,
+     "decode_tps": 10.6
+    }
+   ],
+   "error_lines": [],
+   "cuda_error_count": 0,
+   "server_error_lines": [],
+   "hits_plus_pcie_equals_routed": [
+    [
+     true,
+     5440,
+     5440
+    ],
+    [
+     true,
+     5440,
+     5440
+    ]
+   ]
+  }
+ },
+ "acceptance": {
+  "file_tier_zero_off": false,
+  "file_tier_zero_on": true,
+  "no_errors_off": true,
+  "no_errors_on": true,
+  "kv_map_off_inactive": true,
+  "kv_map_on_active": true,
+  "borrows_off_382": true,
+  "borrows_on_202": true,
+  "clean_stops": true,
+  "short": {
+   "kl_lt_1e-6": true,
+   "max_abs_diff_lt_1e-3": true,
+   "top1_match": true,
+   "top5_match": true,
+   "text_exact_match": true,
+   "bit_exact": true,
+   "pass": true
+  },
+  "long": {
+   "kl_lt_1e-6": true,
+   "max_abs_diff_lt_1e-3": true,
+   "top1_match": true,
+   "top5_match": true,
+   "text_exact_match": true,
+   "bit_exact": true,
+   "pass": true
+  },
+  "PASS": false
+ },
+ "pass": false
+}

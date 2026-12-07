@@ -1,0 +1,56 @@
+{
+ "model": "qwen4-q5-131k-armC",
+ "task": "chat",
+ "when": "2026-12-06 20:40",
+ "runs": 3,
+ "prompt": "bench/speed/prompt.txt",
+ "prompt_tokens": 1998,
+ "max_new": 128,
+ "engine_sha256": "3aa839b10eca47d9a179a2f3442c4721c0e02f5dc5ee6c3b7732fc608dc6db7c",
+ "config": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/arm-c-ramadapt2.json",
+ "settings": {
+  "--pack": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl",
+  "--native": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q5_K_XL/qwen4-trunk40-ud-q5_k_xl.gguf",
+  "--ple-gguf": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+  "--expert-profile": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl/expert-profile-45.bin",
+  "--expert-cache": "200",
+  "--expert-cache-per-layer": true,
+  "--prefill": "256",
+  "--spec": "2",
+  "--resident-budget-gib": "15.8",
+  "--max-context": "131072",
+  "--kv-resident": "4096",
+  "--vram-reserve-mib": "200",
+  "--lookup-max-t": "0",
+  "--suffix-draft": "0",
+  "--ple-io": "direct",
+  "--adapt-swaps": "16"
+ },
+ "median_decode": 13.4,
+ "min_decode": 13.3,
+ "max_decode": 15.1,
+ "median_prefill": 17.9,
+ "rows": [
+  {
+   "prompt_tokens": 1998,
+   "prefill": 17.2,
+   "generated": 46,
+   "decode": 13.4,
+   "drafts": "0/0"
+  },
+  {
+   "prompt_tokens": 1998,
+   "prefill": 20.5,
+   "generated": 46,
+   "decode": 15.1,
+   "drafts": "0/0"
+  },
+  {
+   "prompt_tokens": 1998,
+   "prefill": 17.9,
+   "generated": 46,
+   "decode": 13.3,
+   "drafts": "0/0"
+  }
+ ]
+}

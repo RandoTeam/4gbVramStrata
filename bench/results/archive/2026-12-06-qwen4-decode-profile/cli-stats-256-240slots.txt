@@ -1,0 +1,91 @@
+strata: sm_86 (Ampere): 17 speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept; ADAPT_FETCH is on because this card has 16 GiB of memory or less, it does not give bit-for-bit the same text, STRATA_ADAPT_FETCH=0 turns it off): ADAPT_LAG CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 GU_SWIGLU QSA_ROWS B6_MMVQ_ROWS DEQUANT_SIDE LFUSE PLE_COMPACT PLE_COPY_STREAM HC_UPMIX Q80_ROWS1 EXP_MODE PREFILL_CPU_SHARE_NT ADAPT_FETCH
+strata: a model with K-quant experts (Unsloth UD-Q4/Q5/Q6_K_XL) reads its prompt on Strata's own kernels (Q4_K and Q5_K gate/up with a Q5_1 or Q8_0 down); the 'prompt kernels' line below gives the counts
+strata generate: PCIe probe: 6.6 GB/s host->device (best of 6.6 6.6 6.6 6.6) -> pcie_frac 0.18 (default 0.55)
+strata generate: CPU expert kernels: AVX-2
+strata generate: native pack: /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.4 s)
+strata generate: 132 MiB of weights loaded from /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl in 0.1 s (412 canonical tensors skipped: served natively)
+native dense: single slab 1770.66 MiB (492 matrices, saved ~578.7 MiB of 2 MiB granule slack; STRATA_NATIVE_DENSE_SLAB=0 disables)
+strata: STRATA_HC_Q8=1: 0.34 GiB of Q8_0 hyper-connection projections for the verify read
+strata generate: 492 native projection matrices, 1770.66 MiB of weights, in 1.4 s
+strata generate: PLE direct read probe: 60448 rows/s (fine)
+strata generate: the SSD is kept awake while rows are read: one page of the table after 100 ms without a read, until 60 s after the last request (STRATA_SSD_KEEPALIVE=0 turns it off)
+strata generate: profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl/expert-profile.bin: 10240 ranked pairs, built for 10240 slots
+strata generate: KV streaming: 4096 of 32768 cells per QSA layer in VRAM, the K/V in 0.63 GiB of pinned RAM
+strata generate: PLE on, table 160003584 rows of /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf
+strata generate: experimental native Q6_K head, 417177600 bytes, in 0.3 s
+strata generate: GPU 0: NVIDIA GeForce RTX 3050 Laptop GPU, compute capability 8.6
+strata generate: experts via mmap (--mmap-experts; the GGUF shards in place, no experts.bin)
+strata generate: the file tier reads through the file cache (15.2 GiB available, 15.0 GiB of it still to be taken by the RAM copy, 0.0 GiB of experts read from the files: the file cache can keep the ones that come back)
+strata generate: the GPU cache's fill and the RAM copy read unbuffered (O_DIRECT handles open for startup fill (page cache bypassed); 6 ms)
+strata generate: GPU host-callback thread started before host-core pinning
+strata generate: CPU pool tasks/phase: 18 (automatic), participating threads: 6
+strata generate: CPU pool: 5 workers by default (6 physical cores, 12 logical processors; bounded by every physical core but the host's)
+strata generate: 5 pool workers on logical processors 2,4,6,8,10, the host thread on 0 (draining too) (--host-core first)
+strata generate: CPU workers on logical processors 2,4,...,10 (5 workers, one per physical core; host on 0)
+strata aux cpus: threads that are neither pool workers nor the host go to CPUs 1 (off at start; a request's aux_cpus=1 turns it on)
+strata generate: per-layer slots use each layer's blob: 240 uniform slots (0.38 GiB) -> 240 slots, 6 per layer (0.35 GiB)
+strata generate: expert cache 240 slots, 0.35 GiB of VRAM; policy is
+strata generate: the GPU computes the experts in the cache; it rounds differently from the CPU,
+                 so a reply can differ slightly from a run without the cache (same quality:
+                 bench/results/2026-09-27-cache-parity).
+                 R4.2g PER-LAYER: each layer owns 6 slots (0..5).
+strata generate: pre-filled 240 of 240 slots from the profile in 0.8 s (491 MB/s); slot 0 verified
+strata generate: routing-aware prefetch on (the next layer's router, file tier)
+strata generate: R4 hit path ON - resident experts are computed on the GPU
+strata generate: 5 expert-pool workers + the host thread
+strata generate: session is up (engine 0.1.68)
+strata generate: sampling greedy
+strata generate: token graph hit path: 240 resident experts, decided on the device
+FileExpertSource: --resident-budget-gib 20.00 exceeds available RAM (14.04 GiB minus 2 GiB headroom and a 0.25 GiB margin): 12.29 GiB
+FileExpertSource: RAM budget 12.29 GiB: 8376 of the 14.68 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files
+FileExpertSource: allocating 12.29 GiB page-locked cache complement
+strata prefill: warmed the BF16 and FP16 GEMM libraries on GPU 0 in 1242 ms (STRATA_PREFILL_WARM=0 skips)
+FileExpertSource: 10.95 GiB really free for a 12.29 GiB page-locked complement; the model files' cached pages were released: 13.18 GiB free
+FileExpertSource: the rest comes from reclaimed cache of other files: page-locking it in steps, as far as the RAM allows (#1250)
+FileExpertSource: WARNING: only 11.00 of 12.29 GiB could be page-locked (the RAM left would fall under the reserve); the rest is resident but pageable, so its copies to the GPU go through the CPU (#1250)
+FileExpertSource: copied cache complement through layer 8/40 (3.34 GiB, 2 s)
+FileExpertSource: copied cache complement through layer 16/40 (5.16 GiB, 3 s)
+FileExpertSource: copied cache complement through layer 24/40 (7.00 GiB, 3 s)
+FileExpertSource: copied cache complement through layer 32/40 (10.67 GiB, 5 s)
+FileExpertSource: copied cache complement through layer 40/40 (12.29 GiB, 6 s)
+FileExpertSource: mapped pinned cache complement ready: resident 12.29 GiB, pinned 11.00 GiB in 13 s; WARNING: only 11.00 of 12.29 GiB could be page-locked (the RAM left would fall under the reserve); the rest is resident but pageable, so its copies to the GPU go through the CPU (#1250); mlock failed (raise ulimit -l)
+strata generate: the startup reads are done: direct startup handles closed (0 ms)
+strata generate: resident RAM mode: 12.29 GiB of experts in RAM (page-locked), 240 in the GPU cache; adaptive swaps exchange them with the GPU cache (no file reads)
+strata generate: the file tier reads unbuffered (changed) (re-checked with the RAM copy built (12.29 GiB): 1.1 GiB available, 0.0 GiB of it still to be taken by the RAM copy, 2.7 GiB of experts read from the files: the file cache cannot keep the ones that come back)
+strata generate: the mapped view of the experts stays open (not Windows)
+strata: the CPU prefill share is not armed by default: only 1.1 GiB of RAM is free (the share needs 0.27 GiB and 3.0 GiB left over). STRATA_PREFILL_CPU_SHARE=auto turns it on anyway
+strata: prompt kernels: every chunk runs 40 of 40 layers on the FP16 path.
+strata generate: prompt path allocates its own buffers (no cache slots to borrow)
+strata prefill: chunk 256 tokens: STRATA_PF_HC_REGION on (the hyper-connection read's scratch is in the shared region);
+strata prefill: QSA layers: norm + rope in one pass on, attention gate in the attention epilogue off
+strata generate: prefill 255 tokens in 1 chunks, 1732.3 ms (147.2 tok/s); experts streamed 5675 (4437 by DMA, host 727.9 ms), resident 202, on the CPU 0 (share 0.00); PLE 36.1 ms
+strata hc: CUDA0: the hyper-connection read runs as staged (the norm per token and stream, the down projection's activations staged ahead by cp.async); checked bit for bit against the plain read on this card (STRATA_HC_SPLIT=1 or 0 for the earlier ones)
+strata verify: window up to 2 tokens, 34.4 MiB of device buffers
+strata generate: STRATA_ADAPT_FETCH=2 (the default for this card) is not used in this run (the resident RAM mode)
+strata verify: capturing the 1-token window (100 MiB of VRAM free)
+strata verify: captured the 1-token window (upload no error, sync no error) in 16.2 ms
+strata ab: GATE=STRATA_CPU_IQ_ALL_EXACT1 active=1
+strata verify: capturing the 2-token window (88 MiB of VRAM free)
+strata verify: captured the 2-token window (upload no error, sync no error) in 12.9 ms
+strata generate: position 319, 64 tokens, 64 rounds
+speculation              64 rounds of 2, drafts accepted 0 of 63 (0.000), 1.00 tokens per round
+accepted per round       0:64 1:0
+verify window            wait for rings 21.583  pool 69.148  host 0.102  commit 0.033 ms/round; CPU experts 9.34 distinct / 10.09 routed per layer
+pool multi               gate/up 30.541  quantize 0.000  down 0.000 ms/round; 19.3 GB/s over the rows phases; CPU pool call 68.995 ms/round
+dispatch                 plan 0.262  activation quantize 0.127  jobs 37.499  run 30.612 ms/round
+adaptive tier            590 experts swapped into the VRAM tier (every 4 rounds, 3.326 ms/round)
+resident RAM             12.29 GiB of experts in RAM, 534 exchanged with the VRAM tier, 1906 blob reads from the file
+expert tiers             decode: RAM 26574 blobs, files 1906 blobs, 2963.6 MB read from the files (46.31 MB/round, 37.6 ms/round of reading, 1.23 GB/s per reading thread) (the GGUF in place); prompt copies 1622.1 MB
+routing prefetch         3282 experts warmed, 1126 of the file tier's 1906 blob reads had been warmed (59.1%); predictor 13.6 ms/round on its thread, 3 layers skipped (still busy)
+pcie experts             1.61 distinct experts per layer read over PCIe (share 47/256 of the misses)
+prompt  : 2523 513 264 9695 351 992 22839 13 21134 279 3296 506 279 809 314 411 2128 11 321 958 279 2128 430 678 2450 13 271 4199 279 4560 13205 264 20340 8404 17830 15089 1558 383 264 2526 3575 271 32 20340 8404 17830 15089 1558 13205 1379 314 1141 4868 26750 364 866 799 3817 13 6983 6000 682 264 8997 421 21220 264 198 68336 11312 364 279 3817 11 321 1132 1782 11312 513 53070 539 279 3817 579 7920 1528 13 561 2645 314 279 6000 579 198 4431 15089 513 524 23191 506 660 13 2844 369 3069 264 34227 66735 86335 1558 628 1542 383 264 3575 421 9687 2943 198 70 339 68716 25 279 27044 13914 318 51319 11 68163 11 279 2468 1901 321 279 8997 8 513 2526 11 321 279 6009 13914 198 532 1301 1132 948 279 8997 16561 364 1070 13 271 760 999 383 12977 9687 1396 6009 314 1396 6000 13 561 4560 13640 279 999 11 14159 1204 3428 1754 6009 369 1429 11 198 429 13205 279 36056 5981 303 279 13775 3575 579 4779 13 561 2645 513 1301 494 1785 21360 1472 279 10042 198 8678 579 2081 6297 11 23424 539 279 13540 11 321 836 2961 513 3568 310 279 3817 579 1528 13 1848 264 2943 2294 339 64456 3575 198 1719 6297 9687 264 2342 7493 11312 680 314 5600 466 28279 15706 11 748 1379 10885 1423 1132 264 2526
+output  : 18830 314 198 48055 11312 18394 13 561 4220 2790 369 883 3154 421 3016 11533 13 271 760 2128 369 37062 430 264 6990 314 799 3817 579 11285 1472 279 4560 11 321 1754 3644 10926 264 3296 198 1719 3555 799 24096 13 1049 369 5158 364 4184 852 8523 351 992 321 6587 310 3418 264 1865 42903 4560 11
+decode                   64 tokens in 6698.9 ms  ->  9.55 tok/s
+prefill                  255 tokens in 1732.3 ms  ->  147.20 tok/s  (time to first token 15091.1 ms)
+  per token              104.670 ms/token (WALL CLOCK: embed, layers, head, sample)
+  ple io: 10208 rows, 1.8% row-cache hits, 9829 SSD reads (41.0 MB), read p50 750 us p99 14092 us, blocked 143.773 ms total (submit 9.118 ms), cache 9832/1048576 rows, SSD kept awake by 200 reads (slowest 21.6 ms)
+  the CPU expert pool    68.995 ms/token over 40 layers (64 positions, 2560 dispatches)
+  pool phases              wait-park 0.000  drain 30.574  re-park 0.000  ms/token
+  expert blobs           33752 blobs read
+  R4 overlap             0 of 0 layers the hit work was DONE when the pool returned
+  R4 expert-cache hits   10676 of 36504 = 0.2925      (0 admitted, 25828 refused, cache 100.0000% full)

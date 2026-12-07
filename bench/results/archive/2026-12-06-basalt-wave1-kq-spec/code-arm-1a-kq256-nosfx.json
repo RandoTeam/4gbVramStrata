@@ -1,0 +1,96 @@
+{
+  "kind": "code-ab",
+  "started": "2026-12-06T22:12:02",
+  "finished": "2026-12-06T22:14:58",
+  "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1a-kq256-nosfx.json",
+  "config_sha256": "e479127936a5b56125e82ed2aa5a7d5475020b396a85f8cdb14d9a6d8139c96b",
+  "server_config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1a-kq256-nosfx.json",
+  "deterministic": false,
+  "engine": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+  "engine_sha256": "4164504385fc07fa8f6f9e75f1617fc623fb50cf9d70148a1cbf472f1e755273",
+  "model": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
+  "prompt": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code_edit_prompt.txt",
+  "prompt_sha256": "bc95f6136f5f325b760f00ea7d6f2f09fefcff85767cfbe2ac761c82c3117961",
+  "prompt_chars": 5061,
+  "max_tokens": 512,
+  "requested_runs": 2,
+  "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1a-kq256-nosfx.log",
+  "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code-arm-1a-kq256-nosfx.json.server.log",
+  "startup": {
+    "expert_cache_slots": null,
+    "expert_cache_gib": null,
+    "resident_ram_gib": null,
+    "vram_lines": [],
+    "ram_lines": [],
+    "oom_lines": []
+  },
+  "runs": [
+    {
+      "run": 1,
+      "log_offset": 54468,
+      "wall_s": 93.11,
+      "content": "```cpp\n// Extract the 5-bit low nibbles for bit-plane B from the packed q5 bits.\n// Even B: low nibble is already in place. Odd B: shift right by 4 first.\ntemplate<int B>\ninline __m256i q5k_extract_low(const __m256i q5bits, const __m256i m4) {\n    if constexpr ((B & 1) == 0) {\n        return _mm256_and_si256(q5bits, m4);\n    } else {\n        return _mm256_and_si256(_mm256_srli_epi16(q5bits, 4), m4);\n    }\n}\n\n// Extract the 5th bit (bit B) from the high-bit mask and place it at bit 4.\ntemplate<int B>\ninline __m256i q5k_extract_high(const __m256i hbits) {\n    const __m256i bit_mask = _mm256_set1_epi",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable production-quality C++, keeping signatures, intrinsics, arithmetic order, bit-identical behavior.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>` signature: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nI should keep the arithmetic order identical. Let me restructure:\n\n- Extract the scale unpacking into a small helper? The rules say \"Keep the helpers half_at, hsum_float_8, get_scale_shuffle_k4 and QK_K, and the includes, as they are.\" It doesn't forbid adding new helpers, but \"You may wrap long\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// Extract the 5-bit low nibbles for bit-plane B from the packed q5 bits.\n// Even B: low nibble is already in place. Odd B: shift right by 4 first.\ntemplate<int B>\ninline __m256i q5k_extract_low(const __m256i q5bits, const __m256i m4) {\n    if constexpr ((B & 1) == 0) {\n        return _mm256_and_si256(q5bits, m4);\n    } else {\n        return _mm256_and_si256(_mm256_srli_epi16(q5bits, 4), m4);\n    }\n}\n\n// Extract the 5th bit (bit B) from the high-bit mask and place it at bit 4.\ntemplate<int B>\ninline __m256i q5k_extract_high(const __m256i hbits) {\n    const __m256i bit_mask = _mm256_set1_epiThe user wants a refactor of the given AVX2 code into clean, readable production-quality C++, keeping signatures, intrinsics, arithmetic order, bit-identical behavior.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>` signature: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nI should keep the arithmetic order identical. Let me restructure:\n\n- Extract the scale unpacking into a small helper? The rules say \"Keep the helpers half_at, hsum_float_8, get_scale_shuffle_k4 and QK_K, and the includes, as they are.\" It doesn't forbid adding new helpers, but \"You may wrap long\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "07361edbbbe9f69cb387702ed961bc2f3e162f09f66c4434a347a277dc881cbb",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "prompt_tokens": 2419,
+      "prefill_tok_s": 17.7,
+      "generated": 238,
+      "decode_tok_s": 7.3,
+      "drafts_accepted": 0,
+      "drafts_proposed": 0
+    },
+    {
+      "run": 2,
+      "log_offset": 58645,
+      "wall_s": 48.8,
+      "content": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// ---- Q5_K x Q8_K (ggml_vec_dot_q5_K_q8_K)\n\n// Process one 32-element sub-block of a Q5_K block against one Q8_K activation block.\n//\n// Q5_K layout: 256 weights stored as 4-bit low nibbles in qs[0..127] (two nibbles per byte)\n//              plus 1-bit high bits in qh[0..31] (one bit per weight, packed across 32 bytes).\n// B selects which 32-weight sub-block (0..7) and which bit of qh to extract.\n//\n// q5bits: 32 bytes of packed low nibbles for this sub-block (qs + (B/2)*32)\n// hbits:  32 bytes of packed high bits for the full 256-weight block\n// scales: 32 bytes of per-group scales,",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping every intrinsic and arithmetic order, keeping signatures exactly, behaviour bit-identical.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>` signature: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nThings I can do:\n- Rename locals meaningfully: `q5l` -> `low_nibble`, `q5h` -> `high_bit`, etc.\n- Add comments about quant layout: Q5_K block: 256 weights, 5-bit quantized; qs holds 32 bytes of low 4\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// ---- Q5_K x Q8_K (ggml_vec_dot_q5_K_q8_K)\n\n// Process one 32-element sub-block of a Q5_K block against one Q8_K activation block.\n//\n// Q5_K layout: 256 weights stored as 4-bit low nibbles in qs[0..127] (two nibbles per byte)\n//              plus 1-bit high bits in qh[0..31] (one bit per weight, packed across 32 bytes).\n// B selects which 32-weight sub-block (0..7) and which bit of qh to extract.\n//\n// q5bits: 32 bytes of packed low nibbles for this sub-block (qs + (B/2)*32)\n// hbits:  32 bytes of packed high bits for the full 256-weight block\n// scales: 32 bytes of per-group scales,The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping every intrinsic and arithmetic order, keeping signatures exactly, behaviour bit-identical.\n\nLet me carefully rewrite.\n\nKey points:\n- `q5k_step<NT, B>` signature: `template<int NT, int B> inline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4, const void* const* act, int i, __m256i* sumi)`. Keep exactly.\n- `q5k_dot<NT>` signature: `template<int NT> void q5k_dot(const block_q5_K* x, int nb, const void* const* act, float* res)`.\n\nThings I can do:\n- Rename locals meaningfully: `q5l` -> `low_nibble`, `q5h` -> `high_bit`, etc.\n- Add comments about quant layout: Q5_K block: 256 weights, 5-bit quantized; qs holds 32 bytes of low 4\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "a3893e23c1abb370bb455798bb555a9b62d46ee1ecd3c1de4bb4057d6fcc9e53",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 2141
+        }
+      },
+      "prompt_tokens": 2419,
+      "prefill_tok_s": 17.0,
+      "generated": 238,
+      "decode_tok_s": 11.2,
+      "drafts_accepted": 0,
+      "drafts_proposed": 0
+    }
+  ],
+  "prefill_tok_s": {
+    "median": 17.35,
+    "min": 17.0,
+    "max": 17.7,
+    "n": 2
+  },
+  "decode_tok_s": {
+    "median": 9.25,
+    "min": 7.3,
+    "max": 11.2,
+    "n": 2
+  },
+  "wall_s": {
+    "median": 70.955,
+    "min": 48.8,
+    "max": 93.11,
+    "n": 2
+  },
+  "prompt_tokens": 2123
+}

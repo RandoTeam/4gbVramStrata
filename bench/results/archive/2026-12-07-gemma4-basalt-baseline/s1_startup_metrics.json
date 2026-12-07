@@ -1,0 +1,315 @@
+{
+  "engine": {
+    "model": "gemma-4-26b-a4b-qat-ud-q4_k_xl",
+    "max_context": 32768,
+    "images": false,
+    "version": "0.1.68",
+    "context": 32768,
+    "expert_slots": 166,
+    "expert_cache_mib": 529,
+    "pool_workers": 6,
+    "conversation_cache_mib": 0,
+    "conversation_cache_slots": 4,
+    "conversation_cache_min_free_mib": 2560,
+    "vram_free_mib": 230,
+    "vram_elastic": 1,
+    "batch_slots": 0,
+    "co_read": 0,
+    "sessions": 1,
+    "pinned_tokens": 0,
+    "experts": 3840,
+    "kv_mib": 80,
+    "ram_experts_mib": 11722,
+    "grammar": 1,
+    "more_samplers": 1,
+    "engine": "0.1.68"
+  },
+  "live": {
+    "state": "idle",
+    "queued": 0,
+    "phase": null,
+    "prompt_tokens": null,
+    "prompt_read": null,
+    "prompt_total": null,
+    "generated": null,
+    "max_tokens": null,
+    "elapsed_s": null,
+    "tok_s": null,
+    "tok_s_mean": null,
+    "prefill_tok_s_mean": null,
+    "tok_s_window_s": null
+  },
+  "requests": [],
+  "conversation_cache": {
+    "enabled": false,
+    "budget_mib": 0,
+    "slots": 4,
+    "parked": 0,
+    "bytes": 0,
+    "evictions": 0,
+    "parks": 0,
+    "restores": 0,
+    "last_event": null,
+    "last_tokens": null,
+    "last_at": null,
+    "requests": 0,
+    "requests_reused": 0,
+    "reused_tokens": 0,
+    "prompt_tokens": 0,
+    "last_reused": null,
+    "last_prompt": null
+  },
+  "conversation": {},
+  "conversation_totals": null,
+  "experts_map": null,
+  "gaps": null,
+  "prom_console": {
+    "expert_lookups": null,
+    "accept_pos": null
+  },
+  "requests_kept": 0,
+  "totals": {
+    "since": 1796658491.8828633,
+    "requests": 0,
+    "prompt_tokens": 0,
+    "reused": 0,
+    "output_tokens": 0,
+    "prompt_ms": 0.0,
+    "decode_ms": 0.0,
+    "drafts_offered": 0,
+    "drafts_accepted": 0
+  },
+  "hardware": {
+    "gpus": [
+      {
+        "index": 0,
+        "util": 0,
+        "mem_used": 3766091776,
+        "mem_total": 4294967296,
+        "temp": 45,
+        "power": 16.369,
+        "power_limit": 60.0,
+        "pcie_rx_mb": 0.4287109375,
+        "pcie_tx_mb": 0.4765625,
+        "pcie_gen": 3,
+        "pcie_gen_max": 3,
+        "pcie_width": 8,
+        "sm_clock": 1260,
+        "mem_clock": 6001,
+        "throttle": [],
+        "bus": "0000:01:00.0",
+        "expert_slots": 166,
+        "h2d_gbps": 6.2,
+        "vram_parts": {
+          "experts": 554696704,
+          "kv": 83886080,
+          "other": 3127508992
+        }
+      }
+    ],
+    "gpu_util": 0,
+    "gpu_mem_used": 3766091776,
+    "gpu_mem_total": 4294967296,
+    "gpu_temp": 45,
+    "gpu_power": 16.369,
+    "gpu_power_limit": 60.0,
+    "gpu_pcie_gen": 3,
+    "gpu_pcie_gen_max": 3,
+    "gpu_pcie_width": 8,
+    "gpu_pcie_rx_mb": 0.4287109375,
+    "gpu_pcie_tx_mb": 0.4765625,
+    "gpu_sm_clock": 1260,
+    "gpu_mem_clock": 6001,
+    "gpu_throttle": [],
+    "cpu": 0.0,
+    "ram_used": 25697366016,
+    "ram_total": 32943910912,
+    "disk_read_mb": null,
+    "disk_write_mb": null,
+    "tok_s": 0.0,
+    "tok_s_mean": 0,
+    "prefill_tok_s_mean": 0.0,
+    "cpu_ccd": null,
+    "ram_parts": {
+      "experts": 12291407872,
+      "page_cache": 7246544896,
+      "other": 13405958144
+    }
+  },
+  "hardware_static": {
+    "gpu_name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "gpu_vram_total_mib": null,
+    "gpu_count": 1,
+    "gpu_note": null,
+    "cpu_name": "AMD Ryzen 5 5500U with Radeon Graphics",
+    "cpu": "AMD Ryzen 5 5500U with Radeon Graphics",
+    "cores": 6,
+    "threads": 12,
+    "psutil": true,
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+        "bus": "0000:01:00.0"
+      }
+    ],
+    "l3_groups": [
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    ],
+    "ram_mib": 31417,
+    "unified": false,
+    "driver": "615.71.09",
+    "cuda": "13.4"
+  },
+  "history": {
+    "gpu_util": [
+      0
+    ],
+    "gpu_mem_used": [
+      3766091776
+    ],
+    "gpu_temp": [
+      45
+    ],
+    "gpu_power": [
+      16.37
+    ],
+    "gpu_pcie_rx_mb": [
+      0.43
+    ],
+    "cpu": [
+      0.0
+    ],
+    "ram_used": [
+      25697366016
+    ],
+    "disk_read_mb": [
+      null
+    ],
+    "tok_s": [
+      0.0
+    ],
+    "prefill_tok_s_mean": [
+      0.0
+    ],
+    "t": [
+      1796658492.0013604
+    ],
+    "gpus": [
+      {
+        "index": 0,
+        "util": [
+          0
+        ],
+        "power": [
+          16.37
+        ],
+        "temp": [
+          45
+        ]
+      }
+    ],
+    "slot_tok_s": [
+      [
+        null
+      ]
+    ]
+  },
+  "time": 1796658492.0212388,
+  "tiers": {
+    "engine_family": "fourgbvram",
+    "experts": {
+      "vram_slots": 166,
+      "total": 3840,
+      "vram_mib": 512.0,
+      "ram_count": 3840,
+      "ram_mib": 12492.8,
+      "ram_pinned_mib": 12492.8,
+      "outside_mib": 12492.8,
+      "ssd_count": 0,
+      "ssd_mib": 0.0
+    },
+    "kv": {
+      "dtype": null,
+      "resident_cells": null,
+      "total_cells": null,
+      "vram_mib": 80.0,
+      "ram_mib": 0.0,
+      "kv_vram_estimated": false,
+      "vram_hit_pct": null,
+      "ram_read_mib": null
+    },
+    "vram_parts": {
+      "total": 4294967296,
+      "experts": 536870912,
+      "kv": 83886080,
+      "other": 3145334784,
+      "free": 528875520
+    },
+    "ram_parts": {
+      "total": 32943910912,
+      "experts": 13099650252,
+      "kv": 0,
+      "other": 12597715764,
+      "page_cache": 7246544896,
+      "free": 0
+    },
+    "routing": {
+      "vram_pct": null,
+      "pcie_pct": null,
+      "ram_pct": null,
+      "ssd_pct": null,
+      "routed": 0,
+      "hits": null,
+      "lookups": null,
+      "offloaded": 0,
+      "file_blobs": null,
+      "ram_blobs": null,
+      "ram_misses": null,
+      "ssd_misses": null,
+      "file_mb": null,
+      "hit_rate": null
+    },
+    "io": {
+      "vram_ram_swaps": null,
+      "file_blob_reads": null,
+      "os_read_mb": null,
+      "major_faults": null,
+      "expert_read_mb": null,
+      "page_cache_hit_mb": null,
+      "page_cache_miss_mb": null,
+      "prefetch_read_ahead": null,
+      "prefetch_mb": null,
+      "prefetch_used": null,
+      "decode_wait_ms": null,
+      "decode_wait_fetches": null,
+      "decode_gate": null,
+      "cpu_experts_ms_tok": null,
+      "router_wait_ms_tok": null
+    },
+    "engram": null,
+    "drafts": {
+      "accepted": null,
+      "offered": null,
+      "accept_pct": null,
+      "suffix_windows": null,
+      "suffix_accepted": null,
+      "suffix_offered": null
+    }
+  }
+}

@@ -1,0 +1,216 @@
+{
+  "arm": "gemma4",
+  "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+  "startup_s": 12.0,
+  "checks": {
+    "health_ok": true,
+    "html_200": true,
+    "missing_ids": [],
+    "app_js_200": true,
+    "tokens_css_200": true,
+    "api_requests_404_when_off": true,
+    "chat_200": true,
+    "metrics_200": true,
+    "logs_200": true,
+    "logs_non_empty": true,
+    "vram_parts_valid": true,
+    "ram_parts_valid": true,
+    "experts_present": true,
+    "kv_present": true,
+    "routing_vram_pct": 39.0
+  },
+  "engine": {
+    "model": "gemma-4-26b-a4b-qat-ud-q4_k_xl",
+    "max_context": 32768,
+    "images": false,
+    "version": "0.1.68",
+    "context": 32768,
+    "expert_slots": 166,
+    "expert_cache_mib": 529,
+    "pool_workers": 6,
+    "conversation_cache_mib": 0,
+    "conversation_cache_slots": 4,
+    "conversation_cache_min_free_mib": 2560,
+    "vram_free_mib": 230,
+    "vram_elastic": 1,
+    "batch_slots": 0,
+    "co_read": 0,
+    "sessions": 1,
+    "pinned_tokens": 0,
+    "engine": "0.1.68"
+  },
+  "tiers": {
+    "engine_family": "fourgbvram",
+    "experts": {
+      "vram_slots": 166,
+      "total": 3840,
+      "vram_mib": 512.0,
+      "ram_count": 3840,
+      "ram_mib": 12492.8,
+      "ram_pinned_mib": 12492.8,
+      "outside_mib": 12492.8,
+      "ssd_count": 0,
+      "ssd_mib": 0.0
+    },
+    "kv": {
+      "dtype": null,
+      "resident_cells": null,
+      "total_cells": null,
+      "vram_mib": 80.0,
+      "ram_mib": 0.0,
+      "kv_vram_estimated": false,
+      "vram_hit_pct": null,
+      "ram_read_mib": null
+    },
+    "vram_parts": {
+      "total": 4294967296,
+      "experts": 536870912,
+      "kv": 83886080,
+      "other": 3497721856,
+      "free": 176488448
+    },
+    "ram_parts": {
+      "total": 32943910912,
+      "experts": 13099650252,
+      "kv": 0,
+      "other": 10447545140,
+      "page_cache": 9396715520,
+      "free": 0
+    },
+    "routing": {
+      "vram_pct": 39.0,
+      "pcie_pct": 0.0,
+      "ram_pct": 61.0,
+      "ssd_pct": 0.0,
+      "routed": 11520,
+      "hits": 4497,
+      "lookups": 11520,
+      "offloaded": 0,
+      "file_blobs": 0,
+      "ram_blobs": 0,
+      "ram_misses": 7023,
+      "ssd_misses": 0,
+      "file_mb": 0.0,
+      "hit_rate": 0.39
+    },
+    "io": {
+      "vram_ram_swaps": 473,
+      "file_blob_reads": null,
+      "os_read_mb": null,
+      "major_faults": null,
+      "expert_read_mb": null,
+      "page_cache_hit_mb": null,
+      "page_cache_miss_mb": null,
+      "prefetch_read_ahead": null,
+      "prefetch_mb": null,
+      "prefetch_used": null,
+      "decode_wait_ms": null,
+      "decode_wait_fetches": null,
+      "decode_gate": null,
+      "cpu_experts_ms_tok": 51.9,
+      "router_wait_ms_tok": 13.3
+    },
+    "engram": null,
+    "drafts": {
+      "accepted": 11,
+      "offered": 18,
+      "accept_pct": 61.1,
+      "suffix_windows": null,
+      "suffix_accepted": null,
+      "suffix_offered": null
+    }
+  },
+  "hardware": {
+    "gpu_util": 0,
+    "gpu_mem_used": 4118478848,
+    "gpu_mem_total": 4294967296,
+    "gpu_temp": 47,
+    "gpu_power": 29.044,
+    "gpu_power_limit": 60.0,
+    "gpu_pcie_gen": 3,
+    "gpu_pcie_gen_max": 3,
+    "gpu_pcie_width": 8,
+    "gpu_pcie_rx_mb": 0.3330078125,
+    "gpu_pcie_tx_mb": 0.4287109375,
+    "gpu_sm_clock": 1965,
+    "gpu_mem_clock": 6001,
+    "gpu_throttle": [],
+    "cpu": 25.9,
+    "ram_used": 23547195392,
+    "ram_total": 32943910912,
+    "ram_cached": 10072227840,
+    "disk_read_mb": 0.6967093237921594,
+    "disk_write_mb": 0.0,
+    "tok_s": 0.0,
+    "tok_s_mean": 0,
+    "prefill_tok_s_mean": 0.0
+  },
+  "hardware_static": {
+    "gpu_name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "gpu_vram_total_mib": null,
+    "gpu_count": 1,
+    "gpu_note": null,
+    "cpu_name": "AMD Ryzen 5 5500U with Radeon Graphics",
+    "cores": 6,
+    "threads": 12,
+    "psutil": true,
+    "driver": "615.71.09",
+    "cuda": "13.4"
+  },
+  "last_request": {
+    "projection": null,
+    "time": 1796593628.5212238,
+    "duration_s": 1.7,
+    "finish": "length",
+    "prompt_tokens": 22,
+    "reused": 0,
+    "output_tokens": 18,
+    "prompt_total": 22,
+    "prompt_read": 22,
+    "reasoning_recoveries": 0,
+    "reasoning_repeat_coverage": 0.0,
+    "engine_generated": 19,
+    "prompt_ms": 903.3,
+    "decode_ms": 768.7,
+    "decode_tok_s": 24.7,
+    "hit_rate": 0.39,
+    "pcie_share": 0.0,
+    "ram_blobs": 0,
+    "file_blobs": 0,
+    "file_mb": 0,
+    "drafts_offered": 18,
+    "drafts_accepted": 11
+  },
+  "logs_meta": {
+    "count": 8,
+    "next": 9,
+    "warnings": 0,
+    "sample_tail": [
+      {
+        "id": 4,
+        "lvl": "info",
+        "text": "strata-fourgbvram: the 3840 experts outside VRAM in 12.2 GiB of pinned memory in 6.2 s"
+      },
+      {
+        "id": 5,
+        "lvl": "info",
+        "text": "strata-fourgbvram: a token's experts the card lacks: 617.7 MiB by the profile, 99.28 ms at 6.5 GB/s; routed on the host, 30 round trips of 13 us, 0.38 ms: routed on the host"
+      },
+      {
+        "id": 6,
+        "lvl": "info",
+        "text": "strata-fourgbvram: loaded in 9.6 s; 166 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
+      },
+      {
+        "id": 7,
+        "lvl": "info",
+        "text": "strata-fourgbvram: ready for requests (context 32768); an engine that waits for one uses no CPU"
+      },
+      {
+        "id": 8,
+        "lvl": "info",
+        "text": "strata serve: prompt 22 tokens = 0 reused + 22 read in 903 ms (24.4 tok/s), 19 generated in 769 ms (24.7 tok/s), drafts accepted 11 of 18; experts from VRAM 39.0% (4497/11520), CPU experts 51.9 ms/tok, router wait 13.3 ms/tok, 473 swapped; KV 80 MiB VRAM / 0 MiB RAM"
+      }
+    ]
+  }
+}

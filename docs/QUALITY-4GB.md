@@ -93,6 +93,12 @@ The `tool_loop` plan is a near-tie in the model: `STRATA_TOOL_GUIDANCE=1` raises
 deterministic across a long gate. `summary_moe` is a real instruction-following miss on this quant, not a grader bug.
 Evidence: `bench/results/archive/2026-12-05-qwen4-lend-keep16/`.
 
+Re-gate 2026-12-06 on the staged-copy build `886c115346d17cc1…` with its new switch unset (the old code path),
+shipped config, `bench/quality/run.py --model local --repeat 2`: **20 / 22 every attempt, 22 / 22 at least once**;
+the same two prompts — `summary_moe` `1/2`, `tool_loop` `1/2`. The run differs from the row above in one respect:
+no `STRATA_TOOL_GUIDANCE=1`, which is what raises `tool_loop`; `summary_moe` is unstable on this quant either way.
+`bench/quality/results/qwen4-staged-2026-12-06.json`.
+
 ### Opt-in `--kv-policy hybrid`, 2026-11-30: Clover and Inkling 2 Mini
 
 Measured on the locally compiled binary (`e1f1a1572e2290b0…`, commit `3d8f54df2`) with `STRATA_KV_POLICY=hybrid`, `bench/quality/run.py --model local --repeat 2`:

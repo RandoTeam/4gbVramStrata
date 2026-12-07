@@ -1,0 +1,72 @@
+{
+  "kind": "code-ab",
+  "started": "2026-12-06T22:20:31",
+  "finished": "2026-12-06T22:21:45",
+  "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1a-kq256-nosfx.json",
+  "config_sha256": "e479127936a5b56125e82ed2aa5a7d5475020b396a85f8cdb14d9a6d8139c96b",
+  "server_config": "/tmp/opencode/strata-code-ab/arm-1a-kq256-nosfx-det-517509.json",
+  "deterministic": true,
+  "engine": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+  "engine_sha256": "4164504385fc07fa8f6f9e75f1617fc623fb50cf9d70148a1cbf472f1e755273",
+  "model": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
+  "prompt": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code_edit_prompt.txt",
+  "prompt_sha256": "bc95f6136f5f325b760f00ea7d6f2f09fefcff85767cfbe2ac761c82c3117961",
+  "prompt_chars": 5061,
+  "max_tokens": 64,
+  "requested_runs": 1,
+  "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1a-kq256-nosfx.log",
+  "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/parity-det-1a.json.server.log",
+  "startup": {
+    "expert_cache_slots": null,
+    "expert_cache_gib": null,
+    "resident_ram_gib": null,
+    "vram_lines": [],
+    "ram_lines": [],
+    "oom_lines": []
+  },
+  "runs": [
+    {
+      "run": 1,
+      "log_offset": 71827,
+      "wall_s": 40.62,
+      "content": "```cpp\n// ===== real source: src/kernels/cpu/kq",
+      "reasoning_content": "The user wants a refactor of the code into clean, readable production-quality C++, keeping every intrinsic and arithmetic order, same signatures, bit-identical behavior.\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// ===== real source: src/kernels/cpu/kqThe user wants a refactor of the code into clean, readable production-quality C++, keeping every intrinsic and arithmetic order, same signatures, bit-identical behavior.\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "6777ee04a0f05ad6625788166ecd02ece08d67e72584429587e96c5eb42b4d04",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 64,
+        "total_tokens": 2209,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "prompt_tokens": 2195,
+      "prefill_tok_s": 11.0,
+      "generated": 14,
+      "decode_tok_s": 5.5,
+      "drafts_accepted": 0,
+      "drafts_proposed": 0
+    }
+  ],
+  "prefill_tok_s": {
+    "median": 11.0,
+    "min": 11.0,
+    "max": 11.0,
+    "n": 1
+  },
+  "decode_tok_s": {
+    "median": 5.5,
+    "min": 5.5,
+    "max": 5.5,
+    "n": 1
+  },
+  "wall_s": {
+    "median": 40.62,
+    "min": 40.62,
+    "max": 40.62,
+    "n": 1
+  },
+  "prompt_tokens": 2123
+}

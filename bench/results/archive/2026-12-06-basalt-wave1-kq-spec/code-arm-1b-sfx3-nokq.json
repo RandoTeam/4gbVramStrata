@@ -1,0 +1,96 @@
+{
+  "kind": "code-ab",
+  "started": "2026-12-06T22:15:02",
+  "finished": "2026-12-06T22:17:41",
+  "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1b-sfx3-nokq.json",
+  "config_sha256": "d0b27c6057fba648d9cc56235fa7f9af4b90a1979f5e604fbc7f2d423891be2b",
+  "server_config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1b-sfx3-nokq.json",
+  "deterministic": false,
+  "engine": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+  "engine_sha256": "4164504385fc07fa8f6f9e75f1617fc623fb50cf9d70148a1cbf472f1e755273",
+  "model": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
+  "prompt": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code_edit_prompt.txt",
+  "prompt_sha256": "bc95f6136f5f325b760f00ea7d6f2f09fefcff85767cfbe2ac761c82c3117961",
+  "prompt_chars": 5061,
+  "max_tokens": 512,
+  "requested_runs": 2,
+  "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/arm-1b-sfx3-nokq.log",
+  "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1-kq-spec/code-arm-1b-sfx3-nokq.json.server.log",
+  "startup": {
+    "expert_cache_slots": null,
+    "expert_cache_gib": null,
+    "resident_ram_gib": null,
+    "vram_lines": [],
+    "ram_lines": [],
+    "oom_lines": []
+  },
+  "runs": [
+    {
+      "run": 1,
+      "log_offset": 10829,
+      "wall_s": 76.3,
+      "content": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// Q5_K layout: 256 weights per block, stored as 5-bit values split across\n//   qs[128] (low nibbles, two nibbles per byte) and qh[32] (high bits).\n//   8 groups of 32 weights, each with its own 6-bit scale and min-val.\n//   q5k_step processes one 32-weight group (B = group index 0..7).\n//\n// q5k_step: accumulate the dot-product contribution of one 32-weight group\n//   into sumi[t] for each of the NT activation vectors.\n//\n//   q5bits  – 32 packed low-nibble bytes (qs slice for this group)\n//   hbits   – 32-byte high-bit vector (qh), bit B selects this group\n//   scales  – 32 bytes: [min0..min7 | scale0..scale",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping signatures, intrinsics, arithmetic order, and behavior bit-identical.\n\nLet me carefully analyze the original code.\n\n```cpp\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4,\n                     const void* const* act, int i, __m256i* sumi) {\n    const __m256i scale = _mm256_shuffle_epi8(scales, get_scale_shuffle_k4(B));\n    const __m256i q5l = (B & 1) == 0 ? _mm256_and_si256(q5bits, m4)\n                                     : _mm256_and_si256(_mm256_srli_epi16(q5bits, 4), m4);\n    const __m256i q5h = _mm256_slli_epi16(_mm25\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// ===== refactored: src/kernels/cpu/kq_avx2.cpp, q5k_dot / q5k_step =====\n\n// Q5_K layout: 256 weights per block, stored as 5-bit values split across\n//   qs[128] (low nibbles, two nibbles per byte) and qh[32] (high bits).\n//   8 groups of 32 weights, each with its own 6-bit scale and min-val.\n//   q5k_step processes one 32-weight group (B = group index 0..7).\n//\n// q5k_step: accumulate the dot-product contribution of one 32-weight group\n//   into sumi[t] for each of the NT activation vectors.\n//\n//   q5bits  – 32 packed low-nibble bytes (qs slice for this group)\n//   hbits   – 32-byte high-bit vector (qh), bit B selects this group\n//   scales  – 32 bytes: [min0..min7 | scale0..scaleThe user wants a refactor of the given AVX2 code into clean, readable, production-quality C++, keeping signatures, intrinsics, arithmetic order, and behavior bit-identical.\n\nLet me carefully analyze the original code.\n\n```cpp\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m256i hbits, const __m256i scales, const __m256i m4,\n                     const void* const* act, int i, __m256i* sumi) {\n    const __m256i scale = _mm256_shuffle_epi8(scales, get_scale_shuffle_k4(B));\n    const __m256i q5l = (B & 1) == 0 ? _mm256_and_si256(q5bits, m4)\n                                     : _mm256_and_si256(_mm256_srli_epi16(q5bits, 4), m4);\n    const __m256i q5h = _mm256_slli_epi16(_mm25\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "d58b367487a046431d8644ef44a3e652a405f372968b793a3137abd11d149313",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "prompt_tokens": 2419,
+      "prefill_tok_s": 18.7,
+      "generated": 238,
+      "decode_tok_s": 10.8,
+      "drafts_accepted": 14,
+      "drafts_proposed": 15
+    },
+    {
+      "run": 2,
+      "log_offset": 15140,
+      "wall_s": 47.55,
+      "content": "```cpp\n// Q5_K x Q8_K dot-product step: one 32-weight super-block.\n//\n// q5bits holds the low 4 bits of the 5-bit weights for this super-block\n// (packed 2-per-byte, 32 bytes = 64 nibbles covering two B-pairs).\n// hbits holds the 5th (high) bit, one bit per weight, packed across the\n// full 256-weight block.\n// scales holds 8 x 16-bit scale+min pairs; get_scale_shuffle_k4(B) selects\n// the 16-bit scale for super-block B.\n// m4 is the 0x0F byte mask used to extract the low nibble.\n// act[t] points to the t-th Q8_K activation block; i is the current\n// super-block index within that block.\n// sumi[t] accumulates the integer partial dot-products for thread t.\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m25",
+      "reasoning_content": "The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++. Keep signatures exactly, keep intrinsics and arithmetic order, behaviour bit-identical.\n\nLet me think about what \"clean\" means here:\n- Add comments on quant layout (Q5_K: 256 weights per block, 5-bit quantized, split into low 4 bits in qs (144 bytes) and high bit in qh (32 bytes), 8 groups of 32 with 6-bit scales... actually Q5_K has 8 super-blocks of 32, each with a scale (6-bit) and min (6-bit), plus a shared d and dmin).\n- Rename locals meaningfully: `q5bits` -> `qs`, `hbits` -> `qh`, `m4` -> `low_nibble_mask`, `sumi` -> accumulators.\n- Wrap long expressions.\n- Drop a constant literally duplicated in one function: `kmask1` is used... let's check. In q5k_dot: kmask1 used twice (utmp[1] & kmask1 and utmp[0] &= kmask1). k\n\nI have thought about this long enough; time to give my answer.\n",
+      "text": "```cpp\n// Q5_K x Q8_K dot-product step: one 32-weight super-block.\n//\n// q5bits holds the low 4 bits of the 5-bit weights for this super-block\n// (packed 2-per-byte, 32 bytes = 64 nibbles covering two B-pairs).\n// hbits holds the 5th (high) bit, one bit per weight, packed across the\n// full 256-weight block.\n// scales holds 8 x 16-bit scale+min pairs; get_scale_shuffle_k4(B) selects\n// the 16-bit scale for super-block B.\n// m4 is the 0x0F byte mask used to extract the low nibble.\n// act[t] points to the t-th Q8_K activation block; i is the current\n// super-block index within that block.\n// sumi[t] accumulates the integer partial dot-products for thread t.\ntemplate<int NT, int B>\ninline void q5k_step(const __m256i q5bits, const __m25The user wants a refactor of the given AVX2 code into clean, readable, production-quality C++. Keep signatures exactly, keep intrinsics and arithmetic order, behaviour bit-identical.\n\nLet me think about what \"clean\" means here:\n- Add comments on quant layout (Q5_K: 256 weights per block, 5-bit quantized, split into low 4 bits in qs (144 bytes) and high bit in qh (32 bytes), 8 groups of 32 with 6-bit scales... actually Q5_K has 8 super-blocks of 32, each with a scale (6-bit) and min (6-bit), plus a shared d and dmin).\n- Rename locals meaningfully: `q5bits` -> `qs`, `hbits` -> `qh`, `m4` -> `low_nibble_mask`, `sumi` -> accumulators.\n- Wrap long expressions.\n- Drop a constant literally duplicated in one function: `kmask1` is used... let's check. In q5k_dot: kmask1 used twice (utmp[1] & kmask1 and utmp[0] &= kmask1). k\n\nI have thought about this long enough; time to give my answer.\n",
+      "text_sha256": "919f38749f6da473b29b593f2d1a78eea77f1085cbe837b22b16a1d9b0389a79",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 2145,
+        "completion_tokens": 512,
+        "total_tokens": 2657,
+        "prompt_tokens_details": {
+          "cached_tokens": 2141
+        }
+      },
+      "prompt_tokens": 2419,
+      "prefill_tok_s": 18.8,
+      "generated": 238,
+      "decode_tok_s": 10.8,
+      "drafts_accepted": 14,
+      "drafts_proposed": 19
+    }
+  ],
+  "prefill_tok_s": {
+    "median": 18.75,
+    "min": 18.7,
+    "max": 18.8,
+    "n": 2
+  },
+  "decode_tok_s": {
+    "median": 10.8,
+    "min": 10.8,
+    "max": 10.8,
+    "n": 2
+  },
+  "wall_s": {
+    "median": 61.925,
+    "min": 47.55,
+    "max": 76.3,
+    "n": 2
+  },
+  "prompt_tokens": 2123
+}

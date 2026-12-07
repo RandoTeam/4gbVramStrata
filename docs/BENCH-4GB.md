@@ -844,3 +844,219 @@ The server prints the same lines for your requests, so a chat and a long prompt 
 side by side, `python fourgbvramstrata.py benchmark --model <name> --prompt-tokens 24000`
 ([what it sends and prints](BACKENDS.md#benchmark)) and `./bench.sh` write a report you can share
 ([how](COMMUNITY_BENCHMARKS.md#run-the-benchmark)).
+
+## 2026-12-06 — Wave 1A+1B: Basalt kq_avx2 (Q5_K/Q6_K) + SuffixDrafter on Qwen4 UD-Q5_K_XL @ 131K
+
+Engine `4164504385fc07fa…` (`strata 0.1.68`, `q4_lite`), commit `5540d4c4c`, governor `powersave`.
+Model `Qwen4-35B-A3B UD-Q5_K_XL` + `BF16` Engram, `--max-context 131072 --kv-resident 4096` (`FP16`
+KV), `--expert-cache 200 --expert-cache-per-layer` (`0.44 GiB`, 5 slots/layer),
+`--resident-budget-gib 15.8` (7204 of 10240 experts in RAM). No lossy quantization added.
+Full artifacts and log excerpts: `bench/results/archive/2026-12-06-basalt-wave1-kq-spec/`.
+
+**Wave 1A — parity and cold-DRAM microbench (quiet, `loadavg 3.12 3.61 5.07`).**
+`kq256_parity`: 432 cases, 0 differ (54/54 each across Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q5_0, Q5_1,
+Q8_0). `router_dot_parity`: 0 failures (`avx2` 0.264 ms vs `avx` 0.349 ms). Cold-DRAM, 702 MiB
+distinct blobs, 5 threads, `STRATA_KQ256=0 -> 1`, median of 5 sweeps:
+
+| threads | Q5_K gu ms/expert | GB/s | Q6_K down ms/expert | GB/s |
+| ---: | --- | --- | --- | --- |
+| 1 | 0.317 -> 0.251 | 22.8 -> 28.8 | 0.171 -> 0.157 | 25.1 -> 27.5 |
+| 2 | 0.407 -> 0.263 | 17.7 -> 27.4 | 0.257 -> 0.147 | 16.7 -> 29.2 |
+| 4 | 0.879 -> 0.352 | 8.2 -> 20.5 | 0.342 -> 0.234 | 12.6 -> 18.4 |
+| 8 | 1.260 -> 0.894 | 5.7 -> 8.1 | 0.652 -> 0.497 | 6.6 -> 8.6 |
+
+**Wave 1B — `bench/speed/prompt.txt`, `--task chat`, 3 runs, 1998 prompt tokens (suffix decode).**
+
+| arm | KQ256 | suffix-draft | median decode | drafts | verify window |
+| --- | ---: | ---: | ---: | --- | --- |
+| `1a-kq256-nosfx` | 1 | 0 | 13.3 tok/s | 0/0 | 2 tok / 47.9 MiB |
+| `1b-sfx3-kq256` | 1 | 3 | **13.9 tok/s (+4.51%)** | 2/3, 0/0, 2/2 | 4 tok / 56.4 MiB |
+
+Warmup on a 1916-token context: prefill median 66.9 -> 73.6 tok/s, decode median 10.7 -> 11.4 tok/s.
+Both arms keep `200 slots, 5 per layer (0.44 GiB)` and `oom_lines: []`.
+
+**Wave 1B — `code_edit_prompt.txt`, 2123 prompt tokens, 2 runs × 2 checkpoints (2145 + 2419 prompt checkpoints, 988-990 generated).**
+
+| arm | KQ256 | suffix-draft | decode | pure compute | drafts |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `1a-kq256-nosfx` | 1 | 0 | 9.16 tok/s | 20.42 tok/s (48.96 ms/tok) | 0/0 |
+| `1b-sfx3-nokq` | 0 | 3 | 10.74 tok/s | 23.18 tok/s (43.14 ms/tok) | 180/196 (91.8%) |
+| `1b-sfx3-kq256` | 1 | 3 | 10.47 tok/s | 24.68 tok/s (40.52 ms/tok) | 163/199 (81.9%) |
+
+Cold prefill was 68.2 / 73.0 / 73.8 tok/s for the three arms. The `kq256` arm has the fastest pure
+compute but not the fastest wall clock: 50–62% of decode time is `decode-waited` cold SSD stalls
+(`decode gate closed`, `io prefetch: 0 read ahead`), which varies run to run because `ADAPT_FETCH`
+does not produce bit-for-bit identical text, so suffix hit rates (81.9–91.8%) differ. Registering a
+`code_edit` gain therefore needs the Wave 1C / Wave 3 cache-and-prefetch work, not just the kernel.
+
+**Parity.** GPU `parity-det-1a` vs `parity-det-1b` differed under `--deterministic --pcie-frac 1`
+because `--suffix-draft 0` vs `3` picks a GPU `nt=1` vs `nt=4` verify window with different FP16/BF16
+reduction rounding — not a CPU `kq_avx2` effect. With the CPU path forced (`--pcie-frac 0
+--suffix-draft 3 --max-tokens 128`) `PARITY: PASS` (`text_sha256: 9b8a2279c19b59ca…`, 453 chars, 110
+generated, 4/15 drafts).
+
+**Decision.** `--suffix-draft 3` is now in `strata-qwen4-ud-q5_k_xl-bf16.json`; `131K`, `FP16` KV and
+`BF16` Engram are unchanged. The 22-prompt quality gate is deferred per owner instruction, so this
+section claims speed and parity, not quality.
+
+## 2026-12-06 — Basalt Wave 1C: Tier Policy, Plan-then-Apply Compaction & Prefetch Gate A/B
+
+**Anchor.** Wave 1B, `bench/results/archive/2026-12-06-basalt-wave1-kq-spec/`, engine `4164504385fc07fa`,
+commit `5540d4c4c`, governor `powersave`. Model `qwen4-q5-131k` (`UD-Q5_K_XL`, `131072` ctx,
+`--kv-resident 4096` FP16 KV, `BF16` Engram, `--suffix-draft 3`) — config, `src/fourgbvram/` and
+`src/core/expert_source.cpp` byte-identical to Wave 1B. Shipped binary this wave:
+`engine-qwen4/strata` = `05b55497f14057ca66a245010353018ff923b6336068f06d3577073db27eaa80`
+(`q4_lite`, `strata 0.1.68`); `build-dev/strata` = `005c7b5b19981e1e…` untouched.
+
+**Task.** `chat` = `bench/speed/prompt.txt`, 1998 tokens, 3 runs, `--max-new 128`. `code-ab` =
+`code_edit_prompt.txt`, 2123 tokens, 2 runs x 512 tokens with 2 checkpoints per run. Same machine
+throughout: RTX 3050 Laptop 4 GB `sm_86`, Ryzen 5 5500U 6C/12T AVX2, 30.7 GiB RAM, Ubuntu 26.04,
+CUDA 13.3, governor `powersave`, pre-flight `load1m=2.83`.
+
+### 1C-0 — diagnostic A/B before the change
+
+Three arms, identical residency (200 VRAM slots, 0.44 GiB; 15.8 GiB RAM; `oom_lines: []`), only the
+expert-tier I/O policy differs. `code-ab`, 2 runs x 512 tokens, 2 checkpoints per run.
+
+| Arm | Env / flags | decode median tok/s | prefill median tok/s | wall median |
+| --- | --- | ---: | ---: | ---: |
+| `g1-gate0` | `STRATA_IO_PF_GATE=0` | 5.215 (4.61–5.82) | 41.1 (11.8–70.4) | 113.035 s |
+| `g2-gate0-sched1` | `+ STRATA_IO_PF_SCHED=1` | 9.45 (9.14–9.76) | 37.95 (14.3–61.6) | 70.875 s |
+| `g3-mingain4` | `--adapt-min-gain 4.0`, gate default `1` | 10.055 (9.85–10.26) | 40.3 (11.5–69.1) | 65.87 s |
+
+Buffered read-ahead with the gate open thrashed the small free OS page cache: 5.215 tok/s and a 113 s
+wall clock. Scheduler-aware prefetch recovered the rate but not the wall clock. `--adapt-min-gain 4.0`
+on the default gate was the only arm to also cut wall time. Against the Wave 1B anchor of
+**10.47 tok/s** (`code-arm-1b-sfx3-kq256`, default gate + `--adapt-min-gain 1.5`), `mingain4` is noise,
+not a win.
+
+**Decision.** Keep `STRATA_IO_PF_GATE=1` and `--adapt-min-gain 1.5`; leave `src/core/expert_source.cpp`
+unchanged; defer `O_DIRECT FileReads` to Wave 3, where it can be measured on its own.
+
+### 1C-1 — what changed
+
+`include/strata/core/tier_policy.hpp` (130 lines, CUDA/SIMD-free: `count_look`, `yields_before`,
+`layer_slots`, `holds_exact`, `pick_victim`) and `include/strata/core/exact_slots.hpp` (38 lines:
+`blobs_within`, `exact_slots_refusal`) are new. `include/strata/core/expert_cache.hpp` (348 lines) and
+`src/core/expert_cache.cpp` (1245 lines) gain `open_impl(..., bool alloc_meta, ...)` (no host table
+allocation in `open_sized`), `set_layer_slots`, `record_lookup`, a **plan-then-apply** `keep_hottest`
+(pre-validates the whole set before mutating, decrements `admitted_` per evicted slot), `pop_recall`,
+`verify_slots_invariant`, and a guarded `replace()` (bounds, `old == new`, non-resident `old`,
+already-resident `new`). `src/program/generate.cpp` wires both headers, adds opt-in
+`STRATA_EXPERT_EXACT=1` refusal (**default OFF**), uniform `policy::layer_slots`, and a fatal `return 1`
+diagnostic when `set_layer_slots` returns `false`.
+
+Unit matrix in `build-qwen4-tests`, all `exit 0`, clean stderr — **6/6 PASS**: `tier_policy_test`
+(`ok`), `exact_slots_test` (`ok`), `expert_cache_per_layer_test`, `expert_cache_segmented_test`,
+`expert_cache_keep_hottest_test` (`passed`), and `kq256_parity` (`432 cases, 0 differ: PASS`).
+CI boundary: the two policy tests are CPU-only under `STRATA_BUILD_TESTS`; the `keep_hottest` test is
+registered in `cmake/strata_gpu_engine.cmake` under `STRATA_NATIVE_EXPERTS` and runs only locally, because
+CI GPU jobs build with `-DSTRATA_BUILD_TESTS=OFF`.
+
+### 4B — verification on the shipped binary
+
+`chat`, 3 runs, engine `05b55497f14057ca`, `powersave`: median decode **13.9 tok/s**
+(`13.9 / 15.1 / 13.5`), median prefill **23.9 tok/s** (`23.9 / 25.3 / 22.1`), drafts `0/1, 0/0, 1/1`.
+Identical to the Wave 1B 13.9 tok/s: **no regression** from the tier-policy split.
+
+CPU-forced parity (`--deterministic --pcie-frac 0 --runs 1 --max-tokens 128`): prefill 73.1 tok/s,
+decode 9.84 tok/s, 453 chars, `text_sha256: 9b8a2279c19b59ca…`, 200 slots (0.44 GiB), 15.8 GiB RAM,
+`oom_lines: []`. `--compare-parity` against Wave 1B's `parity-cpu-kq1.json`: **`PARITY: PASS`**,
+bit-identical.
+
+### Review verdict and deferred preconditions
+
+**`APPROVE WITH COMMENTS`.** Five `[latent]` items must land before `keep_hottest` gets a live caller:
+(1) clamp the `keep_hottest` cursor reset and per-layer `admit()` `hi` to `live_slots_` on shrunk
+segmented caches; (2) resolve `resident()` / `next_free_` when `per_layer_ == false`; (3) add the
+sized-cache heterogeneous capacity-refusal test to `tests/core/expert_cache_keep_hottest_test.cpp`;
+(4) emit a `q == 0` diagnostic in the `else` branch at `src/program/generate.cpp:9787`; (5) consider
+`bool replace()` so callers mirroring residency (`src/core/remote_expert_opt.cu:194`) stay in lockstep.
+
+This section claims speed, parity and memory behaviour only: the 22-prompt quality gate is deferred per
+owner instruction.
+
+## 2026-12-07 — Basalt Wave 3A: Deferred Preconditions Resolved & 131K Safety Hardening
+
+**Anchor.** Wave 1C, `bench/results/archive/2026-12-06-basalt-wave1c-tier-io/`, engine `05b55497f14057ca`,
+commit `5540d4c4c`, governor `powersave`. Model `qwen4-q5-131k` (`UD-Q5_K_XL`, `131072` ctx,
+`--kv-resident 4096` FP16 KV, `BF16` Engram, `--suffix-draft 3`) — strictly lossless: no KV precision
+cut, no weight-quant change. Shipped binary this wave:
+`engine-qwen4/strata` = `770936650c906d5b0d98db21aceb918a0d26b74ee75045f71e73c0386795ecd1`
+(`81,589,976` bytes); `build-dev/strata` = `005c7b5b19981e1e…` untouched.
+
+**Task.** `chat` = `bench/speed/prompt.txt`, 1998 tokens, 3 runs, `--max-new 128`. `code-ab` =
+`code_edit_prompt.txt`, 2123 tokens, deterministic CPU parity, `--pcie-frac 0`, 1 run, `--max-tokens 128`.
+
+**Step 3A — what changed.** All five `[latent]` preconditions Wave 1C deferred are resolved under
+Option A:
+
+1. `admit()` and the `keep_hottest()` cursor reset are clamped to `live_slots_`; `keep_hottest()` is
+   copies-then-commit atomic — the `cudaMemcpyAsync` and its sync are checked *before* the slot table is
+   mutated (`src/core/expert_cache.cpp`).
+2. `!per_layer_` `next_free_` is updated in `keep_hottest()` (with hole-skipping `admit()`), and
+   `owner / n_expert_` is carried into the `recall_` push (`src/core/expert_cache.cpp`).
+3. Regression tests: `tests/core/expert_cache_keep_hottest_test.cpp` (heterogeneous sized capacity
+   refusal, shrunk `live_slots_` admit/cursor clamp, occupied shrink `keep_hottest`, `!per_layer_`
+   `resident()` / `next_free_`, `bool replace()` contract) and `tests/core/exact_slots_test.cpp` (CPU
+   heterogeneous refusal).
+4. `q <= 0` stderr diagnostic on the `shrink_to` path at `src/program/generate.cpp:9678`. Option A
+   defers a live `keep_hottest` wiring there: `strata serve` `p.lent` already preserves `adapt` swaps in
+   `host_res`, and Qwen4 `first=47` yields `keep[10..39]=0`.
+5. `bool ExpertCache::replace()` (`include/strata/core/expert_cache.hpp`) with a pre-check before
+   `fill_slot` and a mirror guard (`src/core/remote_expert_opt.cu`).
+
+**131K safety hardening.** `route_kernel` NaN / `-INFINITY` / out-of-bounds clamp
+(`src/prefill/kernels.cu`, finite-identical), a `#if !defined(__HIPCC__)` early return in
+`fused_gr_persist_init` (`src/kernels/cuda/fused_gr.cu`), and `idx_pooled_rows` audited safe by
+construction: `max_cells / idx_block + 2 = 32770` at `131072`.
+
+**Unit matrix — 6/6 PASS**, every binary `EXIT 0`, no skips: `tier_policy_test`, `exact_slots_test`,
+`expert_cache_per_layer_test`, `expert_cache_segmented_test`, `expert_cache_keep_hottest_test`,
+`kq256_parity` (`432 cases, 0 differ: PASS`).
+
+**Parity.** `code_edit_prompt.txt`, `--deterministic --pcie-frac 0 --runs 1 --max-tokens 128`: prefill
+`56.4 tok/s`, decode `7.9 tok/s`, wall `53.0 s`, 453 chars,
+`text_sha256: 9b8a2279c19b59ca…`, 200 slots (`0.44 GiB`), `15.80 GiB` RAM, `oom_lines: []`.
+`--compare-parity` against Wave 1C's `parity-cpu-kq1.json`: **`PARITY: PASS`**, bit-identical — the NaN
+clamp and the HIP-guarded early return change no deterministic output.
+
+**Chat sanity — not a performance claim.** 3 runs, 1998 tokens: median decode **12.4 tok/s**
+(`11.1 / 12.4 / 12.7`), median prefill **18.6 tok/s** (`19.5 / 18.1 / 18.6`), drafts `2/5, 0/0, 0/0`,
+200 slots (`0.44 GiB`), 0 OOM/error lines. The arm ran under host load — `loadavg` `3.68 -> 7.81`, the
+host RAM headroom clamp tightening `--resident-budget-gib` `15.80 -> 15.51 GiB` because other host
+sessions were live — and Wave 3A touched zero decode, prefill or I/O hot paths. Clean A/B comparisons
+start in Wave 3B in single-session interleaved arms.
+
+**Decision.** Ship Wave 3A: the five preconditions are closed, the CPU path is bit-identical and
+residency is unchanged. The 22-prompt quality gate is deferred per owner instruction, so this section
+claims correctness, parity and memory behaviour, not quality.
+
+## 2026-12-07 — Gemma 4 Basalt Lossless Waves 1B–2C-bis (Cache, PCIe Ahead, CPU Q4_0, Long-Context Recovery)
+
+**Anchor.** Frozen `v0.1.67` (`bench/baselines/REGISTRY.json`, `c35a23c3aa37a712…`: `ctx_16k` `601.8` pre / `24.4` dec `400/0`, `ctx_31k` `492.8` pre / `10.2` dec `416/224`, quality `21/22`) and `2026-12-07` Basalt baseline (`bench/results/archive/2026-12-07-gemma4-basalt-baseline/results.json`: 9-task `29.09` mean / `28.73` geom; `1.9k_nothink` `449.8` pre / `25.6` cold, `28.4` warm; `struct` `30.8` / `35.5`; `code` `30.5` / `35.3`; `ctx_16k` `765.9` pre / `30.3` dec; `ctx_31k` `659.4` pre / `21.9` dec; `ctx_4k_after_31k` `556.2` pre / `23.5` dec; quality `21/22`).
+
+**Config & hardware.** Gemma 4 26B-A4B QAT-UD-Q4_K_XL, `--max-context 32768 --draft-model mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid` (strictly lossless `FP16` KV, zero weight downgrades), dev binary `build-dev/strata-fourgbvram` (`10a724f7c0b74267…`, commit `5540d4c4c`), RTX 3050 Laptop 4 GB (`sm_86`), Ryzen 5 5500U, Ubuntu 26.04, CUDA 13.3, `powersave`.
+
+**What shipped across Waves 1B–2C-bis:**
+- **Wave 1B (`bench/results/archive/2026-12-07-gemma4-wave1b-cache/`):** FIFO `refill_` queue, evicted-expert recall, `read_depth_` hysteresis (9-task `31.02` mean / `30.47` geom, quality `21/22`).
+- **Wave 1C (`bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/`):** `kBlockWindow=6` speculative draft window (`31.73` mean / `31.02` geom).
+- **Wave 2A (`bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/sweep_w2a.json`):** `Gemma4::router_ahead_scores` `rscale` fix, `own_n -> vram_ahead` pipeline starvation fix, `kAheadGroups=3` (`5->10` slots), `AdaptivePcieSplit` AIMD fix (quiet-machine 9-task `36.27` mean / `35.44` geom, `short6` `39.57` mean / `39.19` geom, `struct_warm` `48.2`, `ctx_31k` `22.4`, `ctx_4k_after_31k` `38.2`, quality `21/22`).
+- **Wave 2B (`bench/results/archive/2026-12-07-gemma4-wave2b-telemetry-cpu/sweep_w2b.json`):** Basalt telemetry closure (`V/P/R` tier split, `pcie` breakdown, `experts_map`, `XGAP` attribution) + 0-ULP bit-exact AVX2 `Q4_0` prepped multi-token kernels (`gu_rows=64`, `down_rows=64`, `+5.2%` geom in same-session A/B).
+- **Wave 2C-bis (`bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/sweep_w2c.json`):** `STRATA_PROMPT_DECAY_RECENT=2` (zero stale `recent_` on `pos_ == 0 && all >= 256`, preserving `recent_` on warm/multi-turn `pos_ > 0`), `admit_min()` filter matched in `shrink_cache()` and `grow_cache()`, `STRATA_END_READ_ASYNC=1` (`follow(0)` in `end_read()` + `refill_` loop before `if (written <= 0)`), and `STRATA_END_READ_BURST=64` (gated on `refill >= 128 MiB`, supporting both mirrored and unmirrored `h2d` on `st_`).
+
+**Wave 2C-bis same-session 3-arm comparison (`powersave`, `loadavg 3.27->5.44`, desktop renderer active):**
+
+| Arm | `all9` mean / geom | `short6` mean / geom | `long3` mean / geom | `ctx_16k` (pre / dec / V-P-R / KV) | `ctx_31k` (pre / dec / V-P-R / KV) | `ctx_4k_after_31k` (pre / dec / V-P-R / KV) |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| `s1_ctrl` (`0/0/0`) | `34.12 / 33.39` | `37.78 / 37.56` | `26.80 / 26.40` | `737.0 / 28.3` / `2.2-17.2-80.6%` / `400/0` | `653.8 / 20.7` / `2.5-18.7-78.8%` / `576/64` | `587.3 / 31.4` / `15.9-11.5-72.6%` / `160/0` |
+| `s2_zero_async` (`1/2/0`) | `34.14 / 33.47` | `36.68 / 36.24` | `29.07 / 28.55` | `735.4 / 32.2` (+13.8%) / `26.9-12.6-60.4%` / `400/0` | `652.0 / 21.7` (+4.8%) / `27.4-13.2-59.4%` / `568/72` | `583.4 / 33.3` (+6.0%) / `28.2-10.0-61.8%` / `160/0` |
+| **`s3_zero_burst64` (`1/2/64`)** | **`35.07 / 34.57` (+3.5% geom)** | `37.15 / 36.99` | **`30.90 / 30.20` (+14.4% geom)** | **`734.9 / 34.9` (+23.3%) / `27.1-12.2-60.7%` / `400/0`** | **`645.1 / 22.1` (+6.8%) / `27.2-12.9-60.0%` / `560/80`** | **`572.4 / 35.7` (+13.7%) / `29.4-10.8-59.8%` / `160/0`** |
+
+Note: Because desktop processes held `loadavg` at `3.27->5.44` during Wave 2C-bis (vs `3.36` in Wave 2A), `short6` absolutes in Wave 2C-bis (`37.15`) sit below Wave 2A's `39.57`, while long-context decode (`long3` `30.90 / 30.20`) beats both `v0.1.67` (`16k 24.4`, `31k 10.2`), the `2026-12-07` baseline (`16k 30.3`, `31k 21.9`, `4k_after_31k 23.5`), and `s1_ctrl` (`+23.3%` on `ctx_16k`, `+13.7%` on `ctx_4k_after_31k`), with all 3 needles (`3/3`) intact on every long prompt.
+
+**Quality gate (`bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/gemma4-quality-gate.json`):** `21/22` (`tool_loop 0/2` unchanged), `needle_3facts` (`13,333` tok) **`2/2`** (`726.3` tok/s prefill, `34.0 / 34.2` tok/s decode, `KV 320/0 MiB`), `0` KV overflows, `0` `no VRAM for a recorded launch` warnings, engine decode mean `37.13 tok/s` (max `45.5`).
+
+**Rejected / reverted candidates:** Wave 1A `#593` doorbell (slower, reverted); `attn_flash512_kernel > 3072` (29–41% slower than cuBLAS, reverted); `attn_mma512_kernel` prompt (`RG=4, DS=4`, FP64 parity passed but 19–59% slower than `attn_flash512` + cuBLAS on `sm_86`, reverted); `STRATA_PRE_WIDEN_KV_FIRST=1` (`-31%` to `-37%` prefill, kept default `0`); `STRATA_AHEAD_HIGH_MISS=6` (regressed `ctx_16k`, kept default `4`); `--threads 8` without SSE (hurt `short6` and `all9_geom`, kept default `--threads 6`).
+
+Automated `powersave` runs were limited to an approximately 40 W GPU cap and reduced CPU power; full-power user runs are not directly comparable.

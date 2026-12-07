@@ -1,0 +1,7 @@
+Writing is done one token at a
+---REASONING---
+The question: why does answer speed depend on text predictability, and what does the draft head do? Three sentences.
+
+
+
+I have thought about this long enough; time to give my answer.
