@@ -410,7 +410,7 @@ class WindowsZip(unittest.TestCase):
             self.addCleanup(p.stop)
         self.archs = ["gfx1100", "gfx1101", "gfx1102", "gfx1200", "gfx1201", "gfx1030"]      # the 0.1.39 zip
 
-    def fake_download(self, url, dest, label=""):
+    def fake_download(self, url, dest, label="", **kw):
         with zipfile.ZipFile(dest, "w") as z:
             z.writestr("BUILD.json", json.dumps({"source": "prebuilt", "backend": "hip", "platform": "windows-x64",
                                                   "version": ".".join(map(str, setup.MIN_ENGINE)), "archs": self.archs, "lib_dirs": []}))

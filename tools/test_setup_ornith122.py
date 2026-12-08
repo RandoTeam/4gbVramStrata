@@ -289,7 +289,7 @@ class NonInteractiveInstallFlow(unittest.TestCase):
         found_gpus = [{"index": 0, "name": "NVIDIA GeForce RTX 4090", "vram_gb": 24.0, "arch": "89",
                        "archs": ["89"], "driver": "580.97"}]
 
-        def fake_download(url, dst, what=None):
+        def fake_download(url, dst, what=None, **kw):
             self.downloads.append(url)
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"GGUF")

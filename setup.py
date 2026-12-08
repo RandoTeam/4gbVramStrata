@@ -73,10 +73,11 @@ WIN = os.name == "nt"
 # day.  A revision the repository no longer has falls back to its current files, with a message (download()).
 HF_REVISIONS = {
     "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "ed59f92082b1e93c0e96d60a8b11aab089b52f09",        # 2026-09-29
-    "ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "b22d729eae29b5796f76fb70f91aef549b9fc52c",   # 2026-09-24
+    "ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "8bfdd064e2e6ef207e4dea58a56a57a9f9f7e2ff",   # 2026-12-08
     "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF": "5348543e0147355ac9cbcb031184a3546350988e",  # 2026-09-29
     "unsloth/Qwen3.8-Flash-Next-GGUF": "38bb39ee97821de2c9009abb7e93950eec396e66",                   # 2026-09-30
     "unsloth/Qwen4-35B-A3B-GGUF": "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c",                       # 2026-12-07
+    "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF": "5ad37d0645bfce69cab202c1077fad1243e25bed",            # 2026-12-08
     "neuralll/GLM-5.3-Flash-GSQ-RCO-3.0bit-Q4Kattn-GGUF": "7feedfeb5ee924bfbe0064c63b124728b443ddc0",  # 2026-09-26
     "patrickbdevaney/GLM-5.3-Flash-REAP50-GGUF": "46cb1bb887721d919e978d2f3eb18da245fecd77",           # 2026-10-05
     "unsloth/GLM-5.3-Flash-GGUF": "621d456e93e926e4b52f85cff5f634358c1828f9",                          # 2026-10-05
@@ -88,7 +89,7 @@ HF_REVISIONS = {
     "unsloth/DeepSeek-V4-Flash-0731-GGUF": "fbbb5b93fb787c21338159b0af3318bb3f4d9768",               # 2026-10-15
     "unsloth/LFM2.5-24B-A2B-GGUF": "aacc77834f6aa568c93b4dbd6d295059736be98c",                        # 2026-10-20
     "unsloth/Inkling-2-Mini-GGUF": "ea0c79b2ecd73669e774c8519b79bfabfddbc027",                        # 2026-11-21
-    "LiquidAI/LFM2.5-24B-A2B-GGUF": "0912d33141f77e10705345a6732bfd83f0252fdc",                       # 2026-10-15
+    "LiquidAI/LFM2.5-24B-A2B-GGUF": "d790f111166905bfb36a81e12a403701ac23a1ca",                       # 2026-12-08
     "unsloth/flint-GGUF": "20468edfc38ab43d6914cc88b08cbecb05d0fc62",                                 # 2026-10-21
     "openbmb/MiniCPM-V-4.7-35B-A3B-gguf": "77f6d8cb08b2b115ce27d2e2ac1359e126921689",                   # 2026-10-12
     "Hob-forge/Kolibri-1-GGUF": "40eaa5cf6cfca3afaf8b8832bac962652edb0bde",                              # 2026-10-08
@@ -441,6 +442,25 @@ UNSLOTH_MIN_RAM_GB = 48         # the RAM-budget mode below which setup says an 
 # 204800 (200K) sits between 128K and 256K: it is inside the trained 262144, so it needs no rope scaling and
 # costs ~2.8 GB of 8-bit KV with IQ3_S (vs ~3.6 GB at 256K) - a middle step for PCs that cannot hold 256K.
 CONTEXTS = [8192, 32768, 65536, 131072, 204800, 262144, 393216, 524288]
+# Swift 1.5's files (ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF): size and SHA-256 of every shard the setup can
+# download, plus the vision encoder.  IQ3_S is the recommended size and only exists from the 2026-12-08 revision on;
+# without this table the main path skipped verification for every Swift file (`if s.name in fam.get("sha256", {})`).
+SWIFT_FILES = {
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf":
+        (39788473344, "ca3b302d3d1eb6eddce3ea4acc79854e6cc5fdc0583e374a6a8b6bb67327743b"),
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00002-of-00002.gguf":
+        (28363693824, "e4996a6de18fd49c58d9a0040fcfd73787db6407c51973f29884bee7b14c9dbb"),
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf":
+        (39785790560, "3bddaa667c750f63baca766df9433e1afd35a139f401c5ca5e7ff560ceff3d23"),
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf":
+        (36180282560, "b0b15f782af71eb471909d2f3313b2927c324962f86c084325c247cd411a0160"),
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf":
+        (44900816736, "46cb3996cd1a17fe8bc5ae1f9bb16869480de5a03f17f868d6047a20a46edd3b"),
+    "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf":
+        (38842920384, "70ce6fb48a94fe34bd7e9a53a526be68066c64b5a5077cdc82fb31350b66b608"),
+    "mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf":
+        (907543520, "cd1140f4abba943ce8d9fa92fed8407e389954d26907efde7b72153c75bd8a60"),
+}
 # The model families: the same architecture, weights in the same three GSQ-RCO sizes, different files.
 FAMILIES = {
     "qwen": {"title": "Qwen3.8-Flash-Next", "by": "Qwen; GSQ-RCO quants by ISTA-DASLab",
@@ -455,6 +475,7 @@ FAMILIES = {
               "file": "Swift-Qwen3.8-Flash-Next-GSQ-RCO-{q}-0000{i}-of-00002.gguf", "tag": "swift-",
               "mmproj_hf": hf("ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF"),
               "mmproj": "mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf", "name": "swift-1.5",
+              "sha256": SWIFT_FILES,
               "license": "Swift Open License 1.0: https://huggingface.co/ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF"},
     # ISTA-DASLab's expert-pruned release: half of each layer's experts removed, chosen for code, agentic tool use and
     # vision; its shard 2 (the n-gram table) and vision encoder are the original's files, shared with it
@@ -842,6 +863,8 @@ FAMILIES = {
                           (16947541728, "f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f"),
                           "gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf":
                           (14249047104, "a7c5bc715f5ff8e99a3e8901ce7d2b42b402c669bf24f7c5250747633d0f5891"),
+                          # the family-level MTP pin is the non-QAT repository's blob (unsloth/gemma-4-26B-A4B-it-GGUF);
+                          # the QAT size overrides it with its own dict below - the merge puts the size's dict second
                           "mtp-gemma-4-26B-A4B-it-Q8_0.gguf":
                           (461766816, "6326fb9f5e487aa8dcdd313a091e3c67724cb2a666ec3b7d2895b5b26d93ed1b"),
                           "mmproj-F16.gguf":
@@ -1027,13 +1050,41 @@ OWN_PATH_FAMILIES = {
 QWEN4_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
 QWEN4_TOTAL_EXPERTS = 256 * 40
 QWEN4_FILES = {
+    "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf":
+        (9752076384, "4356054864a5999aabbf931e13198f0c05bc3e9a65f95ab625caa412a2ce25ee"),
+    "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ1_M-00001-of-00002.gguf":
+        (10825818208, "0853d8fb30bf39283ae641ace1a882db3525618c7a3e08c0dd56c9d4655810fe"),
+    "Qwen4-35B-A3B-UD-IQ1_M-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf":
+        (11876524128, "a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b"),
+    "Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf":
         (12954108000, "790e2aa968be66f52fd0a0c0d34d41f7f4c1695e63bdb6e72212027076a2b155"),
     "Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf":
+        (14020075616, "b3564a9210e118b22a3062d741ab28a8e1038f6a94ae9b8e0ae3217cb368f8c4"),
+    "Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf":
+        (15092736096, "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd"),
+    "Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf":
         (16161538144, "f24fad17c2c44302e95b501338790ab60b71da283e91460c4222a420cf01d406"),
     "Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf":
+        (17214963808, "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30"),
+    "Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ3_S-00001-of-00002.gguf":
+        (18288935008, "f90fbe8b2910dab37fb5302320f68282c760370834011f3b914f07641f02380b"),
+    "Qwen4-35B-A3B-UD-IQ3_S-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf":
         (19360743520, "8f74f0d5a9dda914c5dc2046249002d529cdbb84155559514921779d68b61810"),
@@ -1043,22 +1094,77 @@ QWEN4_FILES = {
         (20516282464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"),
     "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-IQ4_NL-00001-of-00002.gguf":
+        (21581766752, "4bf992f33edca0846495fd2ca4cf2ebd1bebca039447bebeb0d990d816b6d119"),
+    "Qwen4-35B-A3B-UD-IQ4_NL-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q4_K_S-00001-of-00002.gguf":
+        (22655508576, "abc32169ddeeec56f2a246a9372d2456ffe03073b5ef0fd901a9f38fe77f3080"),
+    "Qwen4-35B-A3B-UD-Q4_K_S-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf":
+        (23664328800, "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"),
+    "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf":
+        (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf":
         (24719106144, "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"),
     "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
+    "Qwen4-35B-A3B-UD-Q5_K_S-00001-of-00002.gguf":
+        (25898205792, "e65c5fe755ffb60147fd533a185d310a0a25d09237537dd8081a0d8595401f46"),
+    "Qwen4-35B-A3B-UD-Q5_K_S-00002-of-00002.gguf":
+        (15360344256, "936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e"),
+    "Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf":
+        (27017822816, "c771c1adb2327a9948a272853e727b2e416a2e8f05b1f2dd4dfc73a9cb05db5d"),
+    "Qwen4-35B-A3B-UD-Q5_K_M-00002-of-00002.gguf":
+        (15360344256, "936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e"),
+    "Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf":
+        (27838636640, "22db74d363c3e30d1c5d6aee2a73cecbf845cb4d072119bafe2b942cd26639a3"),
+    "Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf":
+        (15360344256, "936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e"),
+    "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf":
+        (29186981984, "7a514ffeccea084e8e3713aac9b63f0df1d14c39b2aa806b845ae2645d4d550a"),
+    "Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf":
+        (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
     "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf":
         (30450999392, "106ea147064cf7844dd3c078c294542cdf71280bb71cd9fed33a3cfebbf41f33"),
     "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf":
+        (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
+    "Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf":
+        (38232743776, "6c05843b3969dfe5cddd363859390cbd3c945442feee71928c03a15ac539ba04"),
+    "Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf":
         (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
     "Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf":
         (40530169952, "30782cc438e6bf541166a1794252426276413fcb038ad1acd742ebc543011ee8"),
     "Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf":
         (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
-    "mtp-Qwen4-35B-A3B-Q8_0.gguf":
+    # the draft block's repository path is MTP/…, not <size>/…: keep the real path so a future fetch resolves.
+    # install_qwen4() does not download it yet (tools/mtp_qwen4_rt.py is its only consumer today).
+    "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf":
         (2006805984, "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6"),
     "mmproj-BF16.gguf":
         (902822144, "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"),
+}
+# ISTA-DASLab's GSQ-RCO quantization of the same model (demo: "qwen4-gsq-rco").  Its four files are named
+# -00001-of-00002.gguf but no -00002 exists: the trunk is complete in that one file and the PLE/n-gram table ships
+# separately (ngram/), so the family is shards: 1 with an explicit "ple".  Both PLE choices are pinned: Q8_0 is the
+# same blob Unsloth ships as its Q8 PLE shard, BF16 is the exact table.
+QWEN4_GSQ_REPO = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+QWEN4_GSQ_FILES = {
+    "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf":
+        (13386391840, "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11"),
+    "Qwen4-35B-A3B-GSQ-RCO-Q2_K_XL-00001-of-00002.gguf":
+        (14462927136, "a8b4b6a39d44fb17547b1fecf2882d59cd9b49de3c2c67ac666c2cbccfc28de8"),
+    "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf":
+        (15537914144, "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033"),
+    "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf":
+        (16613949728, "4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6"),
+    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf":
+        (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
+    "ngram/Qwen4-35B-A3B-ngram-BF16.gguf":
+        (40960917696, "7acac59cc1bc60d702b85cb99bee81f9912a011b91e6051f836af5d45f70ad49"),
+    "mmproj-Qwen4-35B-A3B-BF16.gguf":
+        (902822048, "93d26db1c905ea7fe0635cd85ff7622c477b94dc5d6fbe3f9926a14ad123d69a"),
 }
 # The VRAM beside the experts and the RAM estimate follow the 4 GB measurement (UD-Q3_K_XL, 32K, 400 slots, HC Q8:
 # 232 MiB free) and scale by the file's dense/expert bytes for the larger sizes.  A size whose "memory_basis" says
@@ -1087,29 +1193,123 @@ QWEN4_FAMILIES = {
         "hip": False,             # the q4_lite build is CUDA-only so far
         "contexts": [8192, 32768, 65536, 131072, 262144],
         "models": {
+            "UD-IQ1_S": {"about": "~1-2-bit i-quant (Unsloth Dynamic), the smallest download; 16 GB RAM class",
+                         "download_gb": 21.3, "arena_gb": 7.40, "dense_gb": 2.20, "ple_gb": 11.52,
+                         "vram_beside_gb": 3.3, "ram_gb": 16, "memory_basis": "estimated"},
+            "UD-IQ1_M": {"about": "~1-2-bit i-quant (Unsloth Dynamic), a step above IQ1_S",
+                         "download_gb": 22.3, "arena_gb": 8.50, "dense_gb": 2.20, "ple_gb": 11.52,
+                         "vram_beside_gb": 3.3, "ram_gb": 16, "memory_basis": "estimated"},
+            "UD-IQ2_XXS": {"about": "~2-bit i-quant (Unsloth Dynamic), the smallest 2-bit file",
+                           "download_gb": 23.4, "arena_gb": 9.50, "dense_gb": 2.23, "ple_gb": 11.52,
+                           "vram_beside_gb": 3.3, "ram_gb": 16, "memory_basis": "estimated"},
             "UD-IQ2_XS": {"about": "~2-bit i-quant (Unsloth Dynamic), the smallest; 16 GB RAM class",
                           "download_gb": 24.5, "arena_gb": 10.18, "dense_gb": 2.27, "ple_gb": 11.52,
                           "vram_beside_gb": 3.4, "ram_gb": 16, "memory_basis": "estimated"},
+            "UD-IQ2_S": {"about": "2-bit i-quant experts, a little more of them at 3 bits",
+                         "download_gb": 25.5, "arena_gb": 11.60, "dense_gb": 2.30, "ple_gb": 11.52,
+                         "vram_beside_gb": 3.4, "ram_gb": 20, "memory_basis": "estimated"},
+            "UD-IQ2_M": {"about": "2-3-bit i-quant (Unsloth Dynamic), the largest of the 2-bit class",
+                         "download_gb": 26.6, "arena_gb": 12.70, "dense_gb": 2.35, "ple_gb": 11.52,
+                         "vram_beside_gb": 3.4, "ram_gb": 20, "memory_basis": "estimated"},
             "UD-Q2_K_XL": {"about": "2-3-bit i-quant (Unsloth Dynamic), a balance for 20-24 GB RAM",
                            "download_gb": 27.7, "arena_gb": 13.27, "dense_gb": 2.39, "ple_gb": 11.52,
                            "vram_beside_gb": 3.5, "ram_gb": 20, "memory_basis": "estimated"},
+            "UD-IQ3_XXS": {"about": "~3-bit i-quant (Unsloth Dynamic), the smallest 3-bit file",
+                           "download_gb": 28.7, "arena_gb": 14.40, "dense_gb": 2.42, "ple_gb": 11.52,
+                           "vram_beside_gb": 3.6, "ram_gb": 24, "memory_basis": "estimated"},
+            "UD-IQ3_S": {"about": "3-bit i-quant experts, 4-bit where they write",
+                         "download_gb": 29.8, "arena_gb": 15.40, "dense_gb": 2.55, "ple_gb": 11.52,
+                         "vram_beside_gb": 3.7, "ram_gb": 24, "memory_basis": "estimated"},
             "UD-Q3_K_XL": {"about": "3-4-bit mixed (Unsloth Dynamic), strong quality for 24-32 GB RAM",
                            "download_gb": 30.9, "arena_gb": 16.14, "dense_gb": 2.72, "ple_gb": 11.52,
                            "vram_beside_gb": 3.8, "ram_gb": 24, "memory_basis": "measured on the 4 GB RTX 3050 at 32K, 400 slots, HC Q8"},
             "UD-IQ4_XS": {"about": "~4-bit i-quant/K-quant mix (Unsloth Dynamic), compact 4-bit",
                           "download_gb": 32.0, "arena_gb": 17.45, "dense_gb": 2.46, "ple_gb": 11.52,
                           "vram_beside_gb": 4.1, "ram_gb": 24, "memory_basis": "estimated"},
+            "UD-IQ4_NL": {"about": "4-bit i-quant (non-linear), a compact 4-bit file",
+                          "download_gb": 33.1, "arena_gb": 18.60, "dense_gb": 2.55, "ple_gb": 11.52,
+                          "vram_beside_gb": 4.1, "ram_gb": 24, "memory_basis": "estimated"},
+            "UD-Q4_K_S": {"about": "4-bit K-quant (small), lighter than Q4_K_M",
+                          "download_gb": 34.2, "arena_gb": 19.60, "dense_gb": 2.60, "ple_gb": 11.52,
+                          "vram_beside_gb": 4.1, "ram_gb": 24, "memory_basis": "estimated"},
+            "UD-Q4_K_M": {"about": "4-bit K-quant (medium), the usual 4-bit balance",
+                          "download_gb": 35.2, "arena_gb": 20.70, "dense_gb": 2.65, "ple_gb": 11.52,
+                          "vram_beside_gb": 4.1, "ram_gb": 32, "memory_basis": "estimated"},
             "UD-Q4_K_XL": {"about": "4-6-bit K-quant (Unsloth Dynamic), recommended for 32+ GB RAM",
                            "download_gb": 36.2, "arena_gb": 21.39, "dense_gb": 2.72, "ple_gb": 11.52,
                            "vram_beside_gb": 4.2, "ram_gb": 32, "memory_basis": "estimated"},
+            "UD-Q5_K_S": {"about": "5-bit K-quant (small) with the larger PLE table",
+                          "download_gb": 41.3, "arena_gb": 23.00, "dense_gb": 2.75, "ple_gb": 15.36,
+                          "vram_beside_gb": 4.4, "ram_gb": 36, "memory_basis": "estimated"},
+            "UD-Q5_K_M": {"about": "5-bit K-quant (medium) with the larger PLE table",
+                          "download_gb": 42.4, "arena_gb": 24.10, "dense_gb": 2.80, "ple_gb": 15.36,
+                          "vram_beside_gb": 4.4, "ram_gb": 40, "memory_basis": "estimated"},
+            "UD-Q5_K_XL": {"about": "5-6-bit K-quant (Unsloth Dynamic), for 40+ GB RAM",
+                           "download_gb": 43.2, "arena_gb": 24.80, "dense_gb": 2.90, "ple_gb": 15.36,
+                           "vram_beside_gb": 4.5, "ram_gb": 40, "memory_basis": "estimated"},
+            "UD-Q6_K": {"about": "6-bit K-quant, near-lossless with the Q8_0 PLE table",
+                        "download_gb": 51.0, "arena_gb": 26.00, "dense_gb": 3.05, "ple_gb": 21.76,
+                        "vram_beside_gb": 4.6, "ram_gb": 40, "memory_basis": "estimated"},
             "UD-Q6_K_XL": {"about": "6-bit K-quant experts with a Q8_0 PLE table, near-lossless",
                            "download_gb": 52.2, "arena_gb": 26.42, "dense_gb": 3.10, "ple_gb": 21.76,
                            "vram_beside_gb": 4.6, "ram_gb": 40, "memory_basis": "estimated"},
+            "Q8_0": {"about": "8-bit, the reference file (not Unsloth Dynamic), with the Q8_0 PLE table",
+                     "download_gb": 60.0, "arena_gb": 33.70, "dense_gb": 4.35, "ple_gb": 21.76,
+                     "vram_beside_gb": 5.4, "ram_gb": 48, "memory_basis": "estimated"},
             "UD-Q8_K_XL": {"about": "8-bit reference quality (Q8_0 experts + Q8_0 PLE table)",
                            "download_gb": 62.3, "arena_gb": 34.23, "dense_gb": 4.58, "ple_gb": 21.76,
                            "vram_beside_gb": 5.5, "ram_gb": 48, "memory_basis": "estimated"},
         },
-    }
+    },
+    # ISTA-DASLab's GSQ-RCO quantization of the same model.  Its published files are named -00001-of-00002.gguf but
+    # there is no -00002: the trunk is whole in that one file, so "shards" is 1 and the PLE/n-gram table is a separate
+    # "ple" download (both choices pinned).  The file still carries blk.40 (the MTP layer), split.count 2 and merged
+    # tensors, so trunk_split stays on: tools/qwen4_split_gguf.py makes the trunk view setup's engine reads.  Every
+    # memory row is an estimate; nothing here has been measured on the 4 GB card, so it is never the default choice.
+    "qwen4-gsq-rco": {
+        "title": "Qwen4-35B-A3B (GSQ-RCO)",
+        "by": "Qwen; GSQ-RCO quantization by ISTA-DASLab",
+        "engine": "qwen4",
+        "arch": "qwen4exp",
+        "tag": "qwen4-gsq-rco-",
+        "name": "qwen4-35b-a3b-gsq-rco",
+        "about": "35B mixture of experts (3B active, 256 experts top-8, 40 layers + PLE) in ISTA-DASLab's GSQ-RCO "
+                 "quantization: one trunk file per size plus a separate PLE/n-gram table (Q8_0 by default, BF16 with "
+                 "--ple BF16); Linux/CUDA (Windows experimental)",
+        "license": "Apache 2.0: https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        "hf": hf(QWEN4_GSQ_REPO),
+        "file": "Qwen4-35B-A3B-GSQ-RCO-{q}-00001-of-00002.gguf",
+        "shards": 1,
+        "trunk_split": True,
+        "sha256": QWEN4_GSQ_FILES,
+        "vision": True,
+        "mmproj_hf": hf(QWEN4_GSQ_REPO),
+        "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+        "vision_gb": 0.9,
+        "vision_vram_gb": 1.6,
+        "ple": {"Q8_0": {"file": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "size": 21760487616,
+                        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"},
+                "BF16": {"file": "ngram/Qwen4-35B-A3B-ngram-BF16.gguf", "size": 40960917696,
+                         "sha256": "7acac59cc1bc60d702b85cb99bee81f9912a011b91e6051f836af5d45f70ad49"}},
+        "ple_default": "Q8_0",
+        "windows": True,          # the CMake build and the Python pack tools are cross-platform; not measured there
+        "hip": False,             # the q4_lite build is CUDA-only so far
+        "contexts": [8192, 32768, 65536, 131072, 262144],
+        "models": {
+            "IQ2_S": {"about": "2-bit i-quant experts (GSQ-RCO), the smallest trunk; 32 GB RAM class",
+                      "download_gb": 35.1, "arena_gb": 10.90, "dense_gb": 2.30, "ple_gb": 21.76,
+                      "vram_beside_gb": 3.6, "ram_gb": 32, "memory_basis": "estimated"},
+            "Q2_K_XL": {"about": "2-3-bit K-quant mix (GSQ-RCO), a little more room for the experts",
+                        "download_gb": 36.2, "arena_gb": 11.90, "dense_gb": 2.40, "ple_gb": 21.76,
+                        "vram_beside_gb": 3.7, "ram_gb": 32, "memory_basis": "estimated"},
+            "IQ3_XXS": {"about": "~3-bit i-quant experts (GSQ-RCO), the smallest 3-bit trunk",
+                        "download_gb": 37.3, "arena_gb": 12.90, "dense_gb": 2.50, "ple_gb": 21.76,
+                        "vram_beside_gb": 3.8, "ram_gb": 36, "memory_basis": "estimated"},
+            "IQ3_S": {"about": "3-bit i-quant experts (GSQ-RCO), 4-bit where they write",
+                      "download_gb": 38.4, "arena_gb": 13.90, "dense_gb": 2.60, "ple_gb": 21.76,
+                      "vram_beside_gb": 3.9, "ram_gb": 40, "memory_basis": "estimated"},
+        },
+    },
 }
 PREVIEW_FAMILIES = OWN_PATH_FAMILIES             # the earlier name (tools and tests that import it)
 # EXPERIMENTAL, off by default (setup asks): a control vector shipped with the repository, see its README
@@ -1189,12 +1389,12 @@ def warn(msg):
     say(f"  [!]  {msg}")
 
 
-def fail(msg, hint=None):
+def fail(msg, hint=None, code=1):
     say(f"\n  [X]  {msg}")
     if hint:
         say(f"       {hint}")
     say("\nSetup stopped. Fix the item above and run it again - everything already done is kept and skipped.")
-    sys.exit(1)
+    sys.exit(code)
 
 
 def flush_typed_ahead() -> None:
@@ -2372,6 +2572,14 @@ def free_gb(path):
 
 
 # ------------------------------------------------------------------------------------------------ downloads
+# #32: a file download() fetched from a repository's current revision because the pinned one is gone.  verify_sha256()
+# reads this set: a COMPLETE file whose SHA-256 differs from the pin is a stale pin, not a corrupt download, and must
+# not be deleted into the same 16 GB download again.
+_UNPINNED_FALLBACKS: set[Path] = set()
+STALE_PIN_HINT = ("run git pull for a setup with the corrected pin, or download the file yourself and give it to "
+                  "--gguf-dir <folder>")
+
+
 def drop_archive(z: Path) -> None:
     """An unpacked or refused engine archive and its .done mark go: a refused one kept them, and every later run
     reused it ("already downloaded") instead of the published one (PR #324)."""
@@ -2379,13 +2587,24 @@ def drop_archive(z: Path) -> None:
     z.with_name(z.name + ".done").unlink(missing_ok=True)
 
 
-def download(url, dst: Path, what=None):
+def download(url, dst: Path, what=None, expect=None):
     """Resumable HTTP(S) download with a progress line; `file://` and plain paths are copied (tests, mirrors).
-    A finished file gets a <name>.done mark, so a later run skips it without asking the server."""
+    A finished file gets a <name>.done mark, so a later run skips it without asking the server.
+
+    `expect`: the (size, SHA-256) setup pins for this file (#32).  When the pinned revision is gone and the file the
+    repository serves now has another size, setup stops before downloading a byte - a re-download cannot fix a stale
+    pin, and the same-size case is caught by verify_sha256() the first time and by this check from then on."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists() and done(dst):
         ok(f"{what or dst.name} already downloaded")
         return
+    name = what or dst.name
+    if expect is not None:                     # #32: a pin already proved stale is not downloaded a second time
+        marker = dst.with_name(dst.name + ".verify-failures")
+        if marker.exists() and f"sha256 {expect[1]}" in marker.read_text(encoding="utf-8", errors="replace"):
+            fail(f"{name}: setup downloaded this file once and its SHA-256 did not match the pin {expect[1]}: the "
+                 "pinned revision is stale, so downloading it again cannot help", STALE_PIN_HINT, code=2)
+        marker.unlink(missing_ok=True)         # the pin changed since (git pull): one new attempt is worth it
     if not url.startswith(("http://", "https://")):
         src = Path(url[7:] if url.startswith("file://") else url)
         if not src.exists():
@@ -2403,6 +2622,7 @@ def download(url, dst: Path, what=None):
             ms = None
     part = dst.with_name(dst.name + ".part")
     total = 0
+    fell_back = False
     for attempt in range(5):
         try:
             req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "strata-setup"})
@@ -2414,6 +2634,7 @@ def download(url, dst: Path, what=None):
                 warn(f"{what or dst.name}: not at the pinned revision any more; downloading the repository's "
                      "current file")
                 url = hf_unpinned(url)
+                fell_back = True
                 continue
             if attempt == 4:
                 fail(f"cannot reach {url.split('/')[2]} ({e})",
@@ -2424,6 +2645,13 @@ def download(url, dst: Path, what=None):
                 fail(f"cannot reach {url.split('/')[2]} ({e})",
                      "check your internet connection and run it again" + source_hint(url))
             time.sleep(5)
+    if fell_back:
+        _UNPINNED_FALLBACKS.add(dst.resolve())   # verify_sha256() reads it: a same-size mismatch is a stale pin
+        if expect is not None and total and total != expect[0]:
+            fail(f"{name}: the pinned revision is gone and the file the repository serves now is {total:,} bytes, "
+                 f"but setup pins {expect[0]:,}: the pin is stale, not the download (#32)", STALE_PIN_HINT, code=2)
+    else:
+        _UNPINNED_FALLBACKS.discard(dst.resolve())
     if dst.exists() and total and dst.stat().st_size == total:    # finished by an older setup (no mark yet)
         mark(dst)
         ok(f"{what or dst.name} already downloaded")
@@ -2511,6 +2739,10 @@ def gguf_dir_shards(folder: Path, fam: dict, model: str) -> list[Path]:
         if len(pick) == 1:
             first = pick[0]
     m = SHARD_NAME.search(first.name)
+    if fam.get("shards", 2) == 1 and fam.get("ple"):
+        # one trunk file: its name says -00001-of-00002.gguf but the repository has no -00002 (ISTA-DASLab's GSQ-RCO
+        # ships the PLE/n-gram table separately), so expanding the name would ask for a file that does not exist
+        return [first]
     total = int(m.group(2)) if m else 1
     if not m or total < 1:
         return [first]
@@ -2569,15 +2801,8 @@ def gguf_dir_problem(folder: Path, first: Path, fam: dict, model: str) -> tuple 
     return f"{folder} has no {fam['title']} {model} file", hint
 
 
-def sha256_matches(s: Path, size: int, sha: str) -> bool:
-    """Whether a shard is the pinned file: its size, then its SHA-256 (the ~5 minutes for 111 GB are spent once: a
-    match is kept in its finish mark)."""
-    m = s.with_name(s.name + ".done")
-    if m.exists() and f"sha256 {sha}" in m.read_text(encoding="utf-8", errors="replace"):
-        return True
-    if (s.stat().st_size if s.exists() else -1) != size:
-        return False
-    say(f"  checking {s.name} (SHA-256, {size / 1e9:.1f} GB) ...")
+def sha256_digest(s: Path) -> str:
+    """The SHA-256 of a file, read in 16 MiB blocks (minutes for a 111 GB shard, so a match is kept in the mark)."""
     h = hashlib.sha256()
     with open(s, "rb") as f:
         while True:
@@ -2585,7 +2810,23 @@ def sha256_matches(s: Path, size: int, sha: str) -> bool:
             if not b:
                 break
             h.update(b)
-    if h.hexdigest() != sha:
+    return h.hexdigest()
+
+
+def sha256_matches(s: Path, size: int, sha: str, got: list | None = None) -> bool:
+    """Whether a shard is the pinned file: its size, then its SHA-256 (the ~5 minutes for 111 GB are spent once: a
+    match is kept in its finish mark).  `got`, when given, receives the digest if it had to be computed, so the
+    caller's error message can show both hashes without hashing a 16 GB file twice."""
+    m = s.with_name(s.name + ".done")
+    if m.exists() and f"sha256 {sha}" in m.read_text(encoding="utf-8", errors="replace"):
+        return True
+    if (s.stat().st_size if s.exists() else -1) != size:
+        return False
+    say(f"  checking {s.name} (SHA-256, {size / 1e9:.1f} GB) ...")
+    digest = sha256_digest(s)
+    if got is not None:
+        got.append(digest)
+    if digest != sha:
         return False
     mark(s, f"sha256 {sha}")
     return True
@@ -2593,19 +2834,34 @@ def sha256_matches(s: Path, size: int, sha: str) -> bool:
 
 def verify_sha256(s: Path, size: int, sha: str, own: bool = False) -> None:
     """A shard's size and SHA-256 against the pinned values (the Unsloth file).  A wrong file setup downloaded is
-    deleted, so the next run downloads it again; one in the user's own folder (`own`: --gguf-dir) is left alone."""
-    if sha256_matches(s, size, sha):
+    deleted, so the next run downloads it again; one in the user's own folder (`own`: --gguf-dir) is left alone.
+
+    A COMPLETE file that came from the repository's current revision because the pinned one is gone (#32) is not
+    deleted - its size is right, so the pin is stale: it is kept as <name>.stale-pin, both digests are printed, and
+    setup stops with exit code 2 instead of asking for the same 16 GB download again."""
+    got: list[str] = []
+    if sha256_matches(s, size, sha, got):
         return
     have = s.stat().st_size if s.exists() else -1
     if have != size:
         fail(f"{s.name} is {have:,} bytes, not {size:,}",
              "give --gguf-dir the file setup offers" if own else "delete it and run setup again (the download restarts)")
+    digest = got[0] if got else sha256_digest(s)
     if own:
-        fail(f"{s} has the wrong SHA-256 (expected {sha}): not the file setup offers",
+        fail(f"{s} has the wrong SHA-256 (got {digest}, expected {sha}): not the file setup offers",
              "give --gguf-dir the file setup offers, or leave out --gguf-dir and setup downloads it")
+    if s.resolve() in _UNPINNED_FALLBACKS:
+        stale = s.with_name(s.name + ".stale-pin")
+        s.with_name(s.name + ".done").unlink(missing_ok=True)
+        os.replace(s, stale)
+        s.with_name(s.name + ".verify-failures").write_text(f"sha256 {sha}\ngot {digest}\n", encoding="utf-8")
+        fail(f"{s.name}: the size is right ({size:,} bytes) but its SHA-256 is {digest}, not the pinned {sha}: the "
+             "pinned revision has been replaced, so this is a stale pin, not a bad download (#32). The file is kept "
+             f"as {stale.name}; nothing is deleted", STALE_PIN_HINT, code=2)
     s.unlink(missing_ok=True)
     s.with_name(s.name + ".done").unlink(missing_ok=True)
-    fail(f"{s.name} has the wrong SHA-256 (expected {sha}): deleted", "run setup again to download it again")
+    fail(f"{s.name} has the wrong SHA-256 (got {digest}, expected {sha}): deleted",
+         "run setup again to download it again")
 
 
 # general.architecture of each strata-fourgbvram family's GGUFs, the name Engine::open() (src/fourgbvram/engine.cpp) picks its
@@ -2732,7 +2988,8 @@ def ready_fetch(model: str, models_dir: Path) -> None:
                 continue
             except OSError:
                 pass                                   # another drive: downloaded
-        download(f"{hf_endpoint()}/{f[1]}/resolve/{f[2]}/{f[3]}", dst, f"{f[1].split('/')[-1]}: {f[3]}")
+        download(f"{hf_endpoint()}/{f[1]}/resolve/{f[2]}/{f[3]}", dst, f"{f[1].split('/')[-1]}: {f[3]}",
+                 expect=(size, sha))
         verify_sha256(dst, size, sha)
 
 
@@ -5797,7 +6054,9 @@ def choices_from_config(cfg_path: Path) -> dict:
                 "vision": ("gpu" if vis.get("gpu") else "cpu") if isinstance(vis, dict) else "none", "esp": "off", "host": cfg.get("host"), "api_key": cfg.get("api_key"),
                 "port": cfg.get("port"), "gpu": cfg.get("gpu"), "layer_split": None,
                 "cuda": 12 if config_toolkit(cfg) == 12 else None, "vram_reserve_mib": None}
-    q4 = next((f for f, d in QWEN4_FAMILIES.items() if d["tag"] and tag.startswith(d["tag"])), None)
+    # longest tag first: "qwen4-gsq-rco-" must match before "qwen4-" for strata-qwen4-gsq-rco-*.json
+    q4 = next((f for f, d in sorted(QWEN4_FAMILIES.items(), key=lambda fd: -len(fd[1].get("tag") or ""))
+               if d["tag"] and tag.startswith(d["tag"])), None)
     if q4 is not None:
         d = QWEN4_FAMILIES[q4]
         size = next((m for m in d["models"] if m.lower() == tag[len(d["tag"]):].lower()), None)
@@ -7705,6 +7964,8 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
     ok(f"engine: {eng / FOURGBVRAM_EXE}")
 
     step(5, f"downloading {title} {model}")
+    # a size from another repository can ship a draft model or an image encoder of the family's file names
+    sha = {**fam["sha256"], **d.get("sha256", {})}
     if not have_model:
         say(f"  The model file goes in {models_dir}")
         say(f"  A file you already have: put it there with its original name ({', '.join(s.name for s in shards)}), "
@@ -7716,10 +7977,8 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
                 ok(f"{s.name} already downloaded")
                 continue
             rel = s.relative_to(models_dir).as_posix() if s.is_relative_to(models_dir) else s.name
-            download(d.get("hf", fam["hf"]) + rel + fam.get("remote_suffix", ""), s)
+            download(d.get("hf", fam["hf"]) + rel + fam.get("remote_suffix", ""), s, expect=sha.get(s.name))
     check_shards(shards)
-    # a size from another repository can ship a draft model or an image encoder of the family's file names
-    sha = {**fam["sha256"], **d.get("sha256", {})}
 
     def _skip_or_verify(path, sha_key):
         """Verify a downloaded file's SHA-256; skip for user-supplied files (header-matched, no pinned hash)."""
@@ -7737,11 +7996,12 @@ def fourgbvram_setup(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, 
     if guesser is not None:
         if not have_guesser:
             say("  Its draft model lets it guess a few words ahead and check them at once (faster answers).")
-            download(d.get("hf", fam["hf"]) + d["draft_model"], guesser)
+            download(d.get("hf", fam["hf"]) + d["draft_model"], guesser, expect=sha.get(guesser.name))
         _skip_or_verify(guesser, guesser.name)
     if mmproj is not None:
         if not have_mmproj:
-            download(d.get("mmproj_hf", fam["mmproj_hf"]) + fam["mmproj"], mmproj, "vision encoder")
+            download(d.get("mmproj_hf", fam["mmproj_hf"]) + fam["mmproj"], mmproj, "vision encoder",
+                     expect=sha.get(mmproj.name))
         _skip_or_verify(mmproj, mmproj.name)
         ok(f"vision encoder: {mmproj}")
     ok("model file present")
@@ -8359,6 +8619,7 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
         ("--rope-scaling", a.rope_scaling), ("--rope-scale", a.rope_scale is not None),
         ("--low-ram", a.low_ram != "auto"), ("--layer-split", a.layer_split and not multi),
         ("--calibrate", a.calibrate), ("--parallel", a.parallel is not None),
+        ("--ple", getattr(a, "ple", None) is not None and not fam.get("ple")),
         ("--experimental-speed-projection",
          (a.experimental_speed_projection or "off").strip().lower() not in ("off", "no", "n", "0"))) if given]
     if unused:
@@ -8441,15 +8702,32 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
 
     tag = fam["tag"] + model.lower()
     models_dir = Path(a.gguf_dir) if a.gguf_dir else Path(a.models_dir) / tag
-    shards = (gguf_dir_shards(models_dir, fam, model) if a.gguf_dir else
-              [models_dir / fam["file"].format(q=model, i=i) for i in range(1, fam["shards"] + 1)])
+    if fam.get("shards", 2) == 1:                      # one trunk file: the name says -of-00002 but no -00002 exists
+        shards = ([gguf_dir_shards(models_dir, fam, model)[0]] if a.gguf_dir
+                  else [models_dir / fam["file"].format(q=model, i=1)])
+    else:
+        shards = (gguf_dir_shards(models_dir, fam, model) if a.gguf_dir else
+                  [models_dir / fam["file"].format(q=model, i=i) for i in range(1, fam["shards"] + 1)])
     absent = [s.name for s in shards if not s.exists()]
     if a.gguf_dir and absent:
         fail(f"{models_dir} has no {absent[0]}",
-             "put both Qwen4 shards there, or leave out --gguf-dir and setup downloads them")
+             "put the model file(s) there, or leave out --gguf-dir and setup downloads them")
     trunk = models_dir / f"qwen4-trunk40-{model.lower()}.gguf"
     pack = data / "packs" / tag.lower()
     have_model = all(s.exists() and (done(s) or bool(a.gguf_dir)) for s in shards)
+    # the PLE/n-gram table: shard 2 of the Unsloth files, or a file of its own that this family pins and --ple picks
+    # (ISTA-DASLab's GSQ-RCO ships Q8_0 and BF16 tables; the Q8_0 one is bit-identical to Unsloth's Q8 PLE shard)
+    ple, ple_rel, ple_kind = (shards[1] if fam.get("shards", 2) != 1 else None), None, None
+    if ple is None and fam.get("ple"):
+        ple_kind = getattr(a, "ple", None) or fam.get("ple_default", "Q8_0")
+        ple_rel = fam["ple"][ple_kind]["file"]
+        ple = models_dir / Path(ple_rel).name
+        if a.gguf_dir and not ple.exists() and (models_dir / ple_rel).exists():
+            ple = models_dir / ple_rel                  # the user kept the repository's ngram/ layout
+        if a.gguf_dir and not ple.exists():
+            ple = Path(a.models_dir) / tag / Path(ple_rel).name   # downloaded beside setup's own models
+    ple_user = ple is not None and bool(a.gguf_dir) and ple.exists()
+    have_ple = ple is None or ple_user or (ple.exists() and done(ple))
     # the image encoder: beside the shards, or a copy the user supplied in --gguf-dir (accepted as it is there, then
     # checked against the pinned size and hash)
     mmproj = models_dir / fam["mmproj"] if vision != "none" else None
@@ -8458,7 +8736,9 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
         mmproj = Path(a.models_dir) / tag / mmproj.name   # downloaded beside setup's own models
     have_mmproj = mmproj is None or mmproj_user or (mmproj.exists() and done(mmproj))
     shard1_gb = fam["sha256"][shards[0].name][0] / 1e9 if shards[0].name in fam["sha256"] else d["download_gb"] / 2
-    need_models = (0 if have_model else d["download_gb"]) + (0 if trunk.exists() else shard1_gb) + \
+    ple_gb = fam["ple"][ple_kind]["size"] / 1e9 if ple_rel else 0.0
+    need_models = (0 if have_model else d["download_gb"]) + (ple_gb if (have_model and not have_ple) else 0) + \
+        (0 if (not fam.get("trunk_split", True) or trunk.exists()) else shard1_gb) + \
         (0 if have_mmproj else fam["vision_gb"]) + 1
     if free_gb(models_dir) < need_models:
         fail(f"not enough free disk space in {models_dir}: need ~{need_models:.0f} GB for the shards and the trunk view",
@@ -8488,23 +8768,32 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
             if s.exists() and done(s):
                 ok(f"{s.name} already downloaded")
                 continue
-            download(fam["hf"].format(q=model) + s.name, s)
+            download(fam["hf"].format(q=model) + s.name, s, expect=fam["sha256"].get(s.name))
     check_shards(shards)
     if not a.gguf_dir:
         for s in shards:
             verify_sha256(s, *fam["sha256"][s.name])
     else:
         ok("model shards present (user-supplied; header-checked, no pinned hash)")
+    if ple is not None and ple_rel and not ple_user:
+        if not have_ple:
+            say(f"  The PLE/n-gram table ({ple_kind}) goes in {ple.parent}")
+            download(fam["hf"] + ple_rel, ple, f"PLE table ({ple_kind})", expect=fam["sha256"][ple_rel])
+        verify_sha256(ple, *fam["sha256"][ple_rel], own=bool(a.gguf_dir))
+        ok(f"PLE table: {ple} ({ple_kind})")
     if mmproj is not None:
         if not have_mmproj:
-            download(fam["mmproj_hf"] + fam["mmproj"], mmproj, "vision encoder")
+            download(fam["mmproj_hf"] + fam["mmproj"], mmproj, "vision encoder",
+                     expect=fam["sha256"].get(fam["mmproj"]))
         verify_sha256(mmproj, *fam["sha256"][fam["mmproj"]], own=mmproj_user)
         ok(f"vision encoder: {mmproj}")
     ok("model shards present")
 
     step(6, "preparing the model for 4gbVramStrata")
     gguf_env = dict(os.environ, STRATA_GGUF_PY=str(llama / "gguf-py"))
-    if not (trunk.exists() and done(trunk)):
+    if not fam.get("trunk_split", True):
+        trunk = shards[0]                  # the published file is already the trunk view (no blk.40, no PLE slices)
+    elif not (trunk.exists() and done(trunk)):
         part = trunk.with_name(trunk.name + ".part")
         part.unlink(missing_ok=True)
         run([sys.executable, str(ROOT / "tools" / "qwen4_split_gguf.py"), "--gguf", str(shards[0]), "--out", str(part)],
@@ -8532,7 +8821,7 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
     slots = qwen4_cache_slots(model, d, vram)
     resident = a.resident_budget_gib if a.resident_budget_gib is not None else qwen4_resident_budget(d, ram)
     reserve = a.vram_reserve_mib if a.vram_reserve_mib is not None else 240
-    args = qwen4_args(pack, trunk, shards[1], profile if profile.exists() else None, ctx, slots, resident,
+    args = qwen4_args(pack, trunk, ple, profile if profile.exists() else None, ctx, slots, resident,
                       reserve)
     cfg = {"exe": str(exe), "args": args, "env": qwen4_env(hip), "cwd": str(ROOT),
            "tokenizer": str(pack / "tokenizer"), "model_name": f"{fam['name']}-{model.lower()}",
@@ -8610,7 +8899,7 @@ def preview_family(a) -> int:
     step(5, f"downloading {fam['title']} {model}")
     for f in files:
         url = (fam["mmproj_hf"] if f.name == fam["mmproj"] else fam["hf"]) + f.name
-        download(url, f, "vision encoder" if f.name == fam["mmproj"] else None)
+        download(url, f, "vision encoder" if f.name == fam["mmproj"] else None, expect=fam["sha256"][f.name])
         verify_sha256(f, *fam["sha256"][f.name])
     ok(f"{fam['title']} {model}: {folder}")
     say()
@@ -8724,7 +9013,8 @@ def main() -> int:
                          "35B-A3B, ornith122 = Ornith 1.5 122B (docs/BACKENDS.md), hymt3 = Hy-MT3 30B-A3B, qwen36-strata = Qwen3.6-35B-A3B on the Strata project's "
                          "own engine (UD-Q4_K_XL and up, 32 GB of RAM or more; pictures with --vision, several "
                          "requests at once with --parallel; docs/QWEN36.md), qwen4 = Qwen4-35B-A3B on the q4_lite "
-                         "engine (4 GB: UD-Q3_K_XL; docs/QWEN4-4GB.md)")
+                         "engine (4 GB: UD-Q3_K_XL; docs/QWEN4-4GB.md), qwen4-gsq-rco = the same model in "
+                         "ISTA-DASLab's GSQ-RCO quantization (a separate PLE table: --ple Q8_0|BF16)")
     ap.add_argument("--model", choices=list(dict.fromkeys(
         [*MODELS, *(m for f in FAMILIES.values() for m in f.get("models", {})),
          *(m for f in PREVIEW_FAMILIES.values() for m in f["models"]),
@@ -8829,6 +9119,9 @@ def main() -> int:
                          "(for a PC with a big GPU and little RAM); auto: when the experts would not fit the RAM. In "
                          "this mode the experts the GPU does not hold are copied into RAM once when they fit (resident), "
                          "else read through the OS file cache (mmap); resident / mmap force one of the two")
+    ap.add_argument("--ple", choices=["Q8_0", "BF16"], default=None,
+                    help="qwen4-gsq-rco only: which PLE/n-gram table to pair with the trunk - Q8_0 (the default, "
+                         "21.8 GB, the same file as Unsloth's Q8 PLE shard) or BF16 (the exact table, 41.0 GB)")
     ap.add_argument("--resident-budget-gib", type=float, metavar="N",
                     help="UD-Q4_K_XL, UD-IQ4_XS: the GiB of its experts kept in RAM (default: the RAM less 24 GB, 40 on 64 GB; "
                          "more is kept as you choose, with a note)")
@@ -9239,8 +9532,10 @@ def main() -> int:
             d = {**OWN_PATH_FAMILIES, **QWEN4_FAMILIES}[f]
             note = ""
             if f in QWEN4_FAMILIES:
-                note = (f"   [this PC: {qwen4_recommended_size(QWEN4_FAMILIES[f], ram, gpu['vram_gb'])}; "
-                        "4 GB: UD-Q3_K_XL]")
+                note = f"   [this PC: {qwen4_recommended_size(QWEN4_FAMILIES[f], ram, gpu['vram_gb'])}"
+                if "UD-Q3_K_XL" in QWEN4_FAMILIES[f]["models"]:   # the measured 4 GB size, where the family has it
+                    note += "; 4 GB: UD-Q3_K_XL"
+                note += "]"
             say(f"  {j}) {cyan}{d['title']:20s}{reset} {d['by']} - {d['about']}   [new]{note}")
         allf = fams + rest
         family = allf[int(ask("Which model?", [str(i) for i in range(1, len(allf) + 1)],
@@ -9613,7 +9908,7 @@ def main() -> int:
                     continue
                 except OSError:
                     pass
-            download(fam["hf"].format(q=model) + s.name, s)
+            download(fam["hf"].format(q=model) + s.name, s, expect=fam.get("sha256", {}).get(s.name))
     if not ready:
         check_shards(shards)
     for s in ([] if ready else shards):                # the Unsloth files: pinned sizes and SHA-256

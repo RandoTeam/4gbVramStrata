@@ -87,6 +87,33 @@ class HuggingFacePins(unittest.TestCase):
                          "https://huggingface.co/ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF/resolve/main/x.gguf")
         self.assertEqual(setup.hf_unpinned("https://example.com/a/b"), "https://example.com/a/b")
 
+    def test_every_swift_file_has_a_pin(self):
+        """Without SWIFT_FILES the main path skipped verification for every Swift file (`if s.name in fam.get("sha256",
+        {})`): every shard of every size it ships and its vision encoder must be pinned by size and SHA-256."""
+        fam = setup.FAMILIES["swift"]
+        names = []
+        for model in ("IQ2_XS", "IQ3_XXS", "IQ3_S"):
+            for i in range(1, setup.model_shards(fam, model) + 1):
+                names.append(setup.model_file(fam, model, i))
+        names.append(fam["mmproj"])
+        for name in names:
+            with self.subTest(file=name):
+                self.assertIn(name, fam["sha256"])
+                size, sha = fam["sha256"][name]
+                self.assertGreater(size, 0)
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
+        self.assertEqual(sorted(fam["sha256"]), sorted(names))          # no pin for a file the family does not ship
+
+    def test_every_qwen4_url_is_pinned(self):
+        """Qwen4-35B-A3B and ISTA-DASLab's GSQ-RCO quantization: both repositories and both vision encoders at a 40-hex
+        commit, never /resolve/main/."""
+        for name in ("qwen4", "qwen4-gsq-rco"):
+            fam = setup.QWEN4_FAMILIES[name]
+            for key in ("hf", "mmproj_hf"):
+                with self.subTest(family=name, key=key):
+                    self.assertRegex(fam[key], SHA)
+                    self.assertNotIn("/resolve/main/", fam[key])
+
     def test_a_gone_revision_downloads_the_current_file(self):
         seen = []
 
@@ -105,6 +132,100 @@ class HuggingFacePins(unittest.TestCase):
         self.assertIn("not at the pinned revision any more", out)
         self.assertEqual([m for m, _ in seen], ["HEAD", "HEAD", "GET"])
         self.assertTrue(all("/resolve/main/" in u for _, u in seen[1:]))
+
+    def test_a_pin_sized_file_is_not_downloaded_from_main(self):
+        """#32: the pinned revision is gone and the repository's current file has another size.  A re-download cannot fix
+        a stale pin, so setup stops before the first byte: only the two HEADs, no GET, nothing written."""
+        pinned = setup.FAMILIES["qwen"]["mmproj_hf"] + "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
+        seen = []
+
+        def urlopen(req, timeout=None):
+            seen.append((req.get_method(), req.full_url))
+            if "/resolve/main/" not in req.full_url:
+                raise not_found(req.full_url)
+            return Response(b"another revision's bytes")        # 24 bytes, not the pinned 907,543,520
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(setup.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(setup, "_UNPINNED_FALLBACKS", set()), \
+                mock.patch.dict(setup.os.environ, {"STRATA_SOURCE": "huggingface"}):
+            dst = Path(d) / "mmproj.gguf"
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()) as out:
+                setup.download(pinned, dst, expect=(907543520, "0" * 64))
+            self.assertEqual(raised.exception.code, 2)
+            self.assertFalse(dst.exists())
+            self.assertFalse(dst.with_name(dst.name + ".part").exists())
+        self.assertEqual([m for m, _ in seen], ["HEAD", "HEAD"])
+        self.assertIn("/resolve/main/", seen[1][1])
+        self.assertIn("the pin is stale, not the download", out.getvalue())
+
+    def test_a_wrong_pin_never_deletes_a_complete_file(self):
+        """#32: same size, other bytes.  The file is complete and right-sized, so the pin is stale, not the download: it
+        is kept as <name>.stale-pin (the .done mark and the original name go), both digests are printed, and setup stops
+        with code 2 instead of asking for the same multi-GB download again."""
+        pinned = setup.FAMILIES["qwen"]["mmproj_hf"] + "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
+        body = b"the repository's current bytes"
+        want = hashlib.sha256(b"the file the pin names").hexdigest()
+        got = hashlib.sha256(body).hexdigest()
+        seen = []
+
+        def urlopen(req, timeout=None):
+            seen.append((req.get_method(), req.full_url))
+            if "/resolve/main/" not in req.full_url:
+                raise not_found(req.full_url)
+            return Response(body)                              # the HEAD's Content-Length is the pinned size
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(setup.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(setup, "_UNPINNED_FALLBACKS", set()), \
+                mock.patch.object(setup.time, "sleep", lambda s: None), \
+                mock.patch.dict(setup.os.environ, {"STRATA_SOURCE": "huggingface"}):
+            dst = Path(d) / "mmproj.gguf"
+            stale = dst.with_name(dst.name + ".stale-pin")
+            marker = dst.with_name(dst.name + ".verify-failures")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                setup.download(pinned, dst, expect=(len(body), want))
+                self.assertEqual(dst.read_bytes(), body)
+                self.assertTrue(setup.done(dst))
+                with self.assertRaises(SystemExit) as raised:
+                    setup.verify_sha256(dst, len(body), want)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertEqual(stale.read_bytes(), body)
+            self.assertFalse(dst.exists())
+            self.assertFalse(dst.with_name(dst.name + ".done").exists())
+            self.assertTrue(marker.exists())
+        self.assertEqual([m for m, _ in seen], ["HEAD", "HEAD", "GET"])   # one download, and only that one
+        text = out.getvalue()
+        self.assertIn(got, text)                               # "got"
+        self.assertIn(want, text)                              # "expected" (the pin)
+        self.assertIn("stale pin", text)
+        self.assertIn(stale.name, text)
+        self.assertNotIn("run setup again", text)
+
+    def test_two_verification_failures_stop_without_a_third_download(self):
+        """#32: the run after the stale-pin stop reads <name>.verify-failures and refuses at once - no HEAD, no GET, so
+        the same multi-GB download is not started a third time."""
+        pinned = setup.FAMILIES["qwen"]["mmproj_hf"] + "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
+        want = (907543520, "0" * 64)
+
+        def urlopen(req, timeout=None):
+            raise AssertionError(f"asked the network for a file whose pin is stale: {req.get_method()} {req.full_url}")
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(setup.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(setup, "_UNPINNED_FALLBACKS", set()):
+            dst = Path(d) / "mmproj.gguf"
+            marker = dst.with_name(dst.name + ".verify-failures")
+            marker.write_text(f"sha256 {want[1]}\ngot {'f' * 64}\n", encoding="utf-8")
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()) as out:
+                setup.download(pinned, dst, expect=want)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertTrue(marker.exists())                   # still recorded for the next run
+            self.assertFalse(dst.exists())
+        text = out.getvalue()
+        self.assertIn("stale", text)
+        self.assertIn(want[1], text)
+        self.assertIn("run git pull", text)
 
     def test_a_complete_part_is_finished_without_a_request(self):
         """A .part with every byte (setup stopped between the last byte and the rename): renamed, not resumed with a
@@ -202,7 +323,7 @@ class Engine(unittest.TestCase):
         self.tmp.cleanup()
 
     def fake_download(self, got, wrote=None):
-        def download(url, dst, what=None):
+        def download(url, dst, what=None, **kw):
             got.append(url)
             if wrote is not None:
                 wrote.append(Path(dst))
@@ -265,7 +386,7 @@ class Engine(unittest.TestCase):
             with self.subTest(meta=meta):
                 wrote = []
 
-                def download(url, dst, what=None):
+                def download(url, dst, what=None, **kw):
                     wrote.append(Path(dst))
                     with zipfile.ZipFile(dst, "w") as z:
                         z.writestr("BUILD.json", json.dumps(meta))

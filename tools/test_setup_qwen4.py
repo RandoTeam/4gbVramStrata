@@ -6,6 +6,8 @@ No GPU, no download, no build: the tables, the recommendation, the scaling helpe
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -20,11 +22,29 @@ import setup  # noqa: E402
 
 
 class Table(unittest.TestCase):
-    def test_the_seven_sizes_and_the_measured_four_gb_one(self):
+    def test_the_sizes_and_the_measured_four_gb_one(self):
         fam = setup.QWEN4_FAMILIES["qwen4"]
-        self.assertEqual(list(fam["models"]), ["UD-IQ2_XS", "UD-Q2_K_XL", "UD-Q3_K_XL", "UD-IQ4_XS",
-                                               "UD-Q4_K_XL", "UD-Q6_K_XL", "UD-Q8_K_XL"])
+        self.assertEqual(len(fam["models"]), 22)
+        self.assertEqual(list(fam["models"]), ["UD-IQ1_S", "UD-IQ1_M", "UD-IQ2_XXS", "UD-IQ2_XS", "UD-IQ2_S",
+                                               "UD-IQ2_M", "UD-Q2_K_XL", "UD-IQ3_XXS", "UD-IQ3_S", "UD-Q3_K_XL",
+                                               "UD-IQ4_XS", "UD-IQ4_NL", "UD-Q4_K_S", "UD-Q4_K_M", "UD-Q4_K_XL",
+                                               "UD-Q5_K_S", "UD-Q5_K_M", "UD-Q5_K_XL", "UD-Q6_K", "UD-Q6_K_XL",
+                                               "Q8_0", "UD-Q8_K_XL"])
         self.assertTrue(fam["models"]["UD-Q3_K_XL"]["memory_basis"].startswith("measured"))
+        self.assertEqual(fam["models"]["UD-Q3_K_XL"]["ple_gb"], 11.52)
+        self.assertEqual(fam["models"]["UD-Q3_K_XL"]["ram_gb"], 24)
+        self.assertEqual(fam["models"]["UD-Q3_K_XL"]["vram_beside_gb"], 3.8)
+        # only the measured row is measured: every other one says so (the menu prints "(estimated)")
+        for m, d in fam["models"].items():
+            if m != "UD-Q3_K_XL":
+                self.assertEqual(d["memory_basis"], "estimated", m)
+        # the VRAM floor is monotonic, so a 4 GB card keeps the measured Q3 as its only comfortable size
+        floor = [d["vram_beside_gb"] for d in fam["models"].values()]
+        self.assertEqual(floor, sorted(floor))
+        self.assertTrue(all(v >= 3.3 for v in floor))
+        self.assertTrue(all(d["vram_beside_gb"] >= 4.1 for m, d in fam["models"].items()
+                            if d["download_gb"] > fam["models"]["UD-Q3_K_XL"]["download_gb"]))
+        self.assertEqual(fam["models"]["UD-Q5_K_XL"]["ram_gb"], 40)
         self.assertEqual(fam["file"], "Qwen4-35B-A3B-{q}-0000{i}-of-00002.gguf")
         self.assertEqual(fam["shards"], 2)
         self.assertTrue(fam["vision"])
@@ -35,6 +55,9 @@ class Table(unittest.TestCase):
         self.assertGreater(fam["vision_vram_gb"], 0)
         self.assertIn(32768, fam["contexts"])
         self.assertEqual(fam["arch"], "qwen4exp")
+        # the draft block is keyed by its real repository path (MTP/…), not by <size>/…
+        self.assertIn("MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", setup.QWEN4_FILES)
+        self.assertNotIn("mtp-Qwen4-35B-A3B-Q8_0.gguf", setup.QWEN4_FILES)
 
     def test_every_size_has_its_pinned_shards(self):
         fam = setup.QWEN4_FAMILIES["qwen4"]
@@ -55,6 +78,151 @@ class Table(unittest.TestCase):
         p = ROOT / "data" / "qwen4-expert-profile-trace.bin"
         self.assertTrue(p.is_file())
         self.assertGreater(p.stat().st_size, 0)
+
+
+class InstallArgs:
+    """The setup answers install_qwen4() reads: None for everything the install tests do not set (falsy)."""
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return None
+
+
+class GsqRco(unittest.TestCase):
+    """ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF: one trunk file per size (no -00002) plus a PLE table of its own."""
+
+    def fam(self):
+        return setup.QWEN4_FAMILIES["qwen4-gsq-rco"]
+
+    def test_the_four_sizes_and_their_pins(self):
+        fam = self.fam()
+        self.assertEqual(list(fam["models"]), ["IQ2_S", "Q2_K_XL", "IQ3_XXS", "IQ3_S"])
+        self.assertEqual(fam["shards"], 1)
+        self.assertTrue(fam["trunk_split"])            # blk.40, split.count 2 and merged tensors: split it
+        self.assertEqual(fam["file"], "Qwen4-35B-A3B-GSQ-RCO-{q}-00001-of-00002.gguf")
+        self.assertNotIn("models", {} and fam)
+        for model, d in fam["models"].items():
+            name = setup.model_file(fam, model, 1)
+            self.assertIn(name, setup.QWEN4_GSQ_FILES, model)
+            self.assertEqual(len(setup.QWEN4_GSQ_FILES[name][1]), 64, name)
+            self.assertEqual(fam["sha256"][name], setup.QWEN4_GSQ_FILES[name])
+            self.assertGreater(setup.QWEN4_GSQ_FILES[name][0], 0)
+            for key in ("download_gb", "arena_gb", "dense_gb", "ple_gb", "vram_beside_gb", "ram_gb"):
+                self.assertGreater(d[key], 0, (model, key))
+            self.assertEqual(d["memory_basis"], "estimated", model)
+        # the published names all say -00001-of-00002 and the repository has no -00002 at all
+        self.assertFalse(any(k.endswith("-00002-of-00002.gguf") for k in setup.QWEN4_GSQ_FILES))
+
+    def test_the_ple_and_vision_pins(self):
+        fam = self.fam()
+        self.assertEqual(fam["ple_default"], "Q8_0")
+        self.assertEqual(sorted(fam["ple"]), ["BF16", "Q8_0"])
+        self.assertEqual(fam["ple"]["Q8_0"]["file"], "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf")
+        self.assertEqual(fam["ple"]["Q8_0"]["size"], 21760487616)
+        self.assertEqual(fam["ple"]["Q8_0"]["sha256"],
+                         "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e")
+        self.assertEqual(fam["ple"]["BF16"]["size"], 40960917696)
+        for kind in ("Q8_0", "BF16"):
+            rel = fam["ple"][kind]["file"]
+            self.assertEqual(fam["sha256"][rel], (fam["ple"][kind]["size"], fam["ple"][kind]["sha256"]))
+            self.assertEqual(len(fam["ple"][kind]["sha256"]), 64)
+        self.assertEqual(fam["mmproj"], "mmproj-Qwen4-35B-A3B-BF16.gguf")
+        self.assertEqual(fam["sha256"][fam["mmproj"]],
+                         (902822048, "93d26db1c905ea7fe0635cd85ff7622c477b94dc5d6fbe3f9926a14ad123d69a"))
+        self.assertEqual(fam["mmproj_hf"], setup.hf(setup.QWEN4_GSQ_REPO))
+
+    def test_the_repo_is_pinned(self):
+        self.assertIn(setup.QWEN4_GSQ_REPO, setup.HF_REVISIONS)
+        self.assertEqual(len(setup.HF_REVISIONS[setup.QWEN4_GSQ_REPO]), 40)
+        self.assertNotEqual(setup.QWEN4_GSQ_REPO, setup.QWEN4_REPO)
+
+    def test_gguf_dir_takes_the_single_trunk(self):
+        fam = self.fam()
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            (folder / setup.model_file(fam, "IQ3_S", 1)).write_bytes(b"x")
+            self.assertEqual([p.name for p in setup.gguf_dir_shards(folder, fam, "IQ3_S")],
+                             ["Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"])
+
+    def test_a_run_config_is_recognised(self):
+        cfg = {"exe": "engine-qwen4/strata",
+               "args": ["--max-context", "32768", "--ple-gguf", "/x/Qwen4-35B-A3B-ngram-Q8_0.gguf"],
+               "model_name": "qwen4-35b-a3b-gsq-rco-iq3_s"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "strata-qwen4-gsq-rco-iq3_s.json"
+            path.write_text(json.dumps(cfg), encoding="utf-8")
+            ch = setup.choices_from_config(path)
+        # "qwen4-gsq-rco-" wins over "qwen4-" (the longest tag matches first)
+        self.assertEqual(ch["family"], "qwen4-gsq-rco")
+        self.assertEqual(ch["model"], "IQ3_S")
+        self.assertEqual(ch["context"], 32768)
+
+    def install(self, ple=None):
+        """install_qwen4() for one gsq-rco size with every network call, build and file check mocked."""
+        urls, verified, runs = [], [], []
+        with tempfile.TemporaryDirectory() as d:
+            root, data = Path(d), Path(d) / "data"
+            (root / "tools").mkdir()
+            args = InstallArgs(model="IQ3_S", context=32768, vision="none", yes=True, no_start=True,
+                               models_dir=str(data / "models"), ple=ple)
+
+            def fake_download(url, dst, what=None, expect=None, **kw):
+                urls.append((url, Path(dst).name, expect))
+                Path(dst).parent.mkdir(parents=True, exist_ok=True)
+                Path(dst).write_bytes(b"x")
+
+            def fake_run(cmd, **kw):
+                runs.append(list(cmd))
+                for i, c in enumerate(cmd):
+                    if c == "--out" and cmd[i + 1].endswith((".part", ".bin")):
+                        out = Path(cmd[i + 1])
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(b"x")
+                return 0
+
+            with mock.patch.multiple(
+                setup, ROOT=root, download=fake_download, run=fake_run,
+                check_shards=lambda *a, **k: None,
+                verify_sha256=lambda s, size, sha, own=False: verified.append((Path(s).name, size, sha)),
+                free_gb=lambda p: 100000.0,
+                pip_install=lambda *a, **k: None,
+                get_llama_cpp=lambda vision=False: root,
+                build_qwen4_engine=lambda *a, **k: (root / "engine" / "strata", []),
+                ok=lambda *a, **k: None, say=lambda *a, **k: None, warn=lambda *a, **k: None,
+                step=lambda *a, **k: None,
+            ):
+                code = setup.install_qwen4(args, "qwen4-gsq-rco", {"vram_gb": 24.0, "index": 0}, False, 13,
+                                           [], 64.0, data, [], 8080, None)
+            cfg = json.loads((root / "strata-qwen4-gsq-rco-iq3_s.json").read_text(encoding="utf-8"))
+        return code, urls, verified, runs, cfg
+
+    def test_the_install_downloads_the_trunk_and_the_ple_and_splits(self):
+        fam = self.fam()
+        code, urls, verified, runs, cfg = self.install()
+        self.assertEqual(code, 0)
+        trunk = "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+        self.assertIn((fam["hf"] + trunk, trunk, setup.QWEN4_GSQ_FILES[trunk]), urls)
+        self.assertIn((fam["hf"] + fam["ple"]["Q8_0"]["file"], "Qwen4-35B-A3B-ngram-Q8_0.gguf",
+                       (fam["ple"]["Q8_0"]["size"], fam["ple"]["Q8_0"]["sha256"])), urls)
+        self.assertIn(("Qwen4-35B-A3B-ngram-Q8_0.gguf", 21760487616, fam["ple"]["Q8_0"]["sha256"]), verified)
+        self.assertTrue(any(cmd[1].endswith("qwen4_split_gguf.py") for cmd in runs), runs)
+        self.assertIn("--ple-gguf", cfg["args"])
+        self.assertTrue(cfg["args"][cfg["args"].index("--ple-gguf") + 1].endswith(
+            "Qwen4-35B-A3B-ngram-Q8_0.gguf"))
+
+    def test_ple_bf16_downloads_the_exact_table(self):
+        fam = self.fam()
+        code, urls, verified, runs, cfg = self.install("BF16")
+        self.assertEqual(code, 0)
+        self.assertIn((fam["hf"] + fam["ple"]["BF16"]["file"], "Qwen4-35B-A3B-ngram-BF16.gguf",
+                       (fam["ple"]["BF16"]["size"], fam["ple"]["BF16"]["sha256"])), urls)
+        self.assertNotIn("Qwen4-35B-A3B-ngram-Q8_0.gguf", [u[1] for u in urls])
+        self.assertIn(("Qwen4-35B-A3B-ngram-BF16.gguf", 40960917696, fam["ple"]["BF16"]["sha256"]), verified)
+        self.assertTrue(cfg["args"][cfg["args"].index("--ple-gguf") + 1].endswith(
+            "Qwen4-35B-A3B-ngram-BF16.gguf"))
 
 
 class Recommendation(unittest.TestCase):

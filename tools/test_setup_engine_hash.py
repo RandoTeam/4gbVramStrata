@@ -302,7 +302,7 @@ class WhatARefusalDoesToTheCaller(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def fake_download(self, url, dst, what=None):
+    def fake_download(self, url, dst, what=None, **kw):
         with zipfile.ZipFile(dst, "w") as z:
             z.writestr("BUILD.json", json.dumps({"version": "0.1.40", "archs": [89]}))
             z.writestr(setup.EXE, b"engine")
