@@ -125,6 +125,15 @@ async function loadHealth() {
   }
 }
 
+function modelLabel(m) {
+  if (!m) return "";
+  const base = m.display_name || m.name || m.id || "";
+  const n = Number(m.context);
+  if (!(n > 0)) return base;
+  const binK = Math.round(n / 1024), decK = Math.round(n / 1000);
+  return new RegExp(`\\b(${binK}|${decK})K\\b`, "i").test(base) ? base : `${base} · ${binK}K`;
+}
+
 // The installed models (GET api/models).  The list is shown when there is more than one to choose from; choosing
 // one switches the server to it, which stops the model in memory first and starts a new chat.
 async function loadModels() {
@@ -135,9 +144,8 @@ async function loadModels() {
     if (r.ok) models = (await r.json()).models || [];
   } catch (e) { return; }
   sel.innerHTML = models.map((m) =>
-    `<option value="${esc(m.id)}"${m.current ? " selected" : ""}${m.status === "unavailable" ? " disabled" : ""}>` +
-    `${esc(m.display_name && m.display_name !== m.id ? `${m.display_name} (${m.id})` : m.id)}` +
-    `${m.status === "unavailable" ? " - unavailable" : ""}</option>`).join("");
+    `<option value="${esc(m.id)}" title="${esc(m.problem || m.id)}"${m.current ? " selected" : ""}${m.status === "unavailable" ? " disabled" : ""}>` +
+    `${esc(modelLabel(m))}${m.status === "unavailable" ? " - unavailable" : ""}</option>`).join("");
   sel.hidden = models.length < 2;
   sel.dataset.current = (models.find((m) => m.current) || {}).id || "";
 }

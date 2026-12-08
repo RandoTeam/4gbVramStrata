@@ -196,7 +196,21 @@ main { flex: 1; min-height: 0; display: flex; }
 }
 
 /* the header's model list (more than one model installed) */
-.model-select{height:30px;max-width:280px;padding:0 var(--st-s-2);border-radius:var(--st-r-md);border:1px solid var(--st-line);background:var(--st-surface-2);color:var(--st-ink);font:inherit;font-size:var(--st-fs-sm)}
+.model-select {
+  height: 30px;
+  max-width: 280px;
+  min-width: 0;
+  padding: 0 var(--st-s-2);
+  border-radius: var(--st-r-md);
+  border: 1px solid var(--st-line);
+  background: var(--st-surface-2);
+  color: var(--st-ink);
+  font: inherit;
+  font-size: var(--st-fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .model-select:disabled{opacity:.6}
 /* Images tab (POST /v1/images/generations) */
 .img-form{display:flex;flex-direction:column;gap:12px}

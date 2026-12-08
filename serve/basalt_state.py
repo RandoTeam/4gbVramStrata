@@ -237,10 +237,15 @@ def _models(svc, model, loaded):
         if size_gib is None and size_bytes:
             size_gib = round(size_bytes / float(1 << 30), 2)
         state = e.get("state") or e.get("status")
-        if state not in ("loaded", "unloaded", "loading"):
+        if state not in ("loaded", "unloaded", "loading", "unavailable", "failed"):
             state = "loaded" if e.get("current") and loaded else "unloaded"
         out.append({
             "id": mid, "name": _first(e.get("display_name"), e.get("name"), mid), "state": state,
+            "display_name": _first(e.get("display_name"), e.get("name"), mid),
+            "current": bool(e.get("current") or (loaded and mid == model)),
+            "context": _int(e.get("context")),
+            "multimodal": bool(e.get("multimodal")),
+            "problem": e.get("problem") or "",
             "asleep": asleep if (state == "loaded" and (e.get("current") or mid == model)) else False,
             "size_bytes": size_bytes, "size_gib": size_gib,
             "quant": _first(e.get("quantization"), e.get("quant")),
@@ -250,6 +255,8 @@ def _models(svc, model, loaded):
     if model and (not out or (loaded and not saw_current)):
         out.insert(0, {
             "id": model, "name": model, "state": "loaded" if loaded else "unloaded",
+            "display_name": model, "current": bool(loaded), "context": None,
+            "multimodal": False, "problem": "",
             "asleep": asleep if loaded else False,
             "size_bytes": None, "size_gib": None, "quant": None, "family": None, "arch": None,
         })

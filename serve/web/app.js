@@ -696,19 +696,35 @@ function drawHw(hw, st, hist, eng) {
 }
 
 /* ---- several models: the picker names the model and choosing an unloaded one loads it; Unload beside the name ---- */
-const WORD = { loaded: "Loaded", unloaded: "Load", loading: "Loading", failed: "Failed", starting: "Checking" };
+const WORD = { loaded: "Loaded", unloaded: "Load", available: "Load", loading: "Loading", failed: "Failed", unavailable: "Unavailable", starting: "Checking" };
 let headerHealth = null, headerStatus = null, headerModels = [], headerBusy = false, headerThinking = false, headerPoll = 0;
 const modelStatus = m => {
   const s = m && typeof m.status === "object" && m.status ? m.status.value
     : typeof m?.status === "string" ? m.status : m?.state || "unloaded";
-  return s === "unavailable" ? "failed" : s;
+  return s === "available" ? "unloaded" : s;
 };
 const modelError = m => (m && typeof m.status === "object" && m.status ? m.status.error : m?.problem || m?.error) || "";
+const modelLabel = m => {
+  if (!m) return "";
+  const base = m.display_name || m.name || m.id || "";
+  const n = Number(m.context);
+  if (!(n > 0)) return base;
+  const binK = Math.round(n / 1024), decK = Math.round(n / 1000);
+  return new RegExp(`\\b(${binK}|${decK})K\\b`, "i").test(base) ? base : `${base} · ${binK}K`;
+};
 const normalizeModels = data => {
   const models = Array.isArray(data) ? data : data && Array.isArray(data.models) ? data.models : [];
   return models.map(m => {
-    if (typeof m.status !== "string") return m;
-    return { ...m, state: m.status === "unavailable" ? "failed" : m.status, error: m.problem || "",
+    if (!m || typeof m !== "object") return m;
+    const objectStatus = typeof m.status === "object" && m.status ? m.status.value : null;
+    const raw = typeof m.status === "string" ? m.status
+      : typeof m.state === "string" ? m.state : objectStatus;
+    if (raw == null) return m;
+    const rawState = raw === "available" ? "unloaded" : raw;
+    return { ...m, status: typeof m.status === "string" ? rawState : m.status, state: rawState,
+      display_name: m.display_name || m.name || m.id, name: m.name || m.display_name || m.id,
+      context: m.context ?? null, current: Boolean(m.current ?? (rawState === "loaded")),
+      error: modelError(m), problem: m.problem || modelError(m) || "",
       parked_mib: m.parked_mib ?? (m.current ? 0 : null) };
   });
 };
@@ -768,6 +784,7 @@ function unloadView(models, live) {
 }
 function buildPicker(root) {
   const btn = document.createElement("button"); btn.type = "button"; btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
+  btn.setAttribute("aria-label", "Model");
   btn.append(document.createElement("span"));
   const pop = document.createElement("div"); pop.className = "pop"; pop.setAttribute("role", "menu");
   root.append(btn, pop);
@@ -799,19 +816,21 @@ function drawModels(models, shown) {
   if (!many) return;
   if (!root.firstElementChild) buildPicker(root);
   const busy = models.some(m => modelStatus(m) === "loading" || modelStatus(m) === "starting") || !!pending;
-  const name = (models.find(m => modelStatus(m) === "loading") || {}).id || shown || "";
-  text(root.firstElementChild.firstElementChild, name);
-  const pop = root.querySelector(".pop"), sig = models.map(m => `${m.id}|${rowWord(m)}`).join() + "|" + name + "|" + busy;
+  const activeId = (models.find(m => modelStatus(m) === "loading") || {}).id || shown || "";
+  const activeModel = models.find(m => m.id === activeId);
+  const activeLabel = modelLabel(activeModel) || activeId;
+  text(root.firstElementChild.firstElementChild, activeLabel);
+  const pop = root.querySelector(".pop"), sig = models.map(m => `${m.id}|${modelLabel(m)}|${rowWord(m)}`).join() + "|" + activeId + "|" + activeLabel + "|" + busy;
   if (pop.dataset.sig === sig) return;
   pop.dataset.sig = sig;
   const focused = pop.contains(document.activeElement) ? document.activeElement.dataset.v : null;
   pop.replaceChildren(...models.map(m => {
     const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitemradio");
     const v = modelStatus(m), go = v === "unloaded" || (v === "failed" && !modelError(m)) || (v === "loaded" && !!m.asleep);
-    b.className = go ? "opt go" : "opt"; b.dataset.v = m.id; b.disabled = busy;
-    b.setAttribute("aria-checked", String(m.id === name));
+    b.className = go ? "opt go" : "opt"; b.dataset.v = m.id; b.disabled = busy || v === "unavailable";
+    b.setAttribute("aria-checked", String(m.id === activeId));
     const n = document.createElement("b"), w = document.createElement("span"), err = modelError(m);
-    n.textContent = m.id; w.textContent = rowWord(m); if (err) b.title = err;
+    n.textContent = modelLabel(m); w.textContent = rowWord(m); b.title = err || m.id;
     b.append(n, w);
     return b;
   }));
@@ -845,6 +864,7 @@ function drawHeaderOnly() {
   const loaded = models.some(m => modelStatus(m) === "loaded" && !m.asleep) || (healthLoaded && !asleep);
   const broken = models.some(m => modelStatus(m) === "failed");
   const shown = models.find(m => m.current)?.id || M?.engine?.model || models.find(m => modelStatus(m) === "loaded")?.id || headerHealth?.model || "";
+  const shownModel = models.find(m => m.id === shown);
   const stateText = pending && pending.path === "v1/load" ? ACT["v1/load"][0]
     : loading ? "Loading" : asleep ? "Asleep" : headerThinking ? "Thinking" : headerBusy ? "Generating"
     : broken && !loaded ? "Load failed" : loaded ? "Ready" : "No model";
@@ -853,7 +873,7 @@ function drawHeaderOnly() {
   setState(stateCode, stateText);
   $("#state").title = models.map(modelError).filter(Boolean).join("\n");
   text($("#pct"), ""); $("#pct").hidden = true; $("#pbar").hidden = true;
-  text($("#model"), shown);
+  text($("#model"), modelLabel(shownModel) || shown);
   drawModels(models, shown);
   drawUnload(models, { ...live, state: headerBusy ? "generating" : live.state || "idle", queued: live.queued || 0 });
   drawSleep(models, live, M?.engine || {});
@@ -908,7 +928,8 @@ function draw() {
   const total = (live.slots || {}).total || 1, slots = M.slots || [];
   const name = (live.state || "idle")[0].toUpperCase() + (live.state || "idle").slice(1);
   const ld = live.state === "loading" ? live.load || {} : null, weights = ld && ld.kind !== "wake";
-  const models = M.models || [];
+  const models = normalizeModels(M.models || []);
+  const shownId = eng.model || models.find(m => m.current)?.id || "";
   // the start-up checks run while the page is up: how far they are, and the models they refused
   const up = M.startup && M.startup.state === "starting" ? M.startup : null, refused = (M.startup && M.startup.failed) || [];
   const liveUp = !!(eng.model && live.state && !["unloaded", "offline"].includes(live.state));
@@ -923,8 +944,8 @@ function draw() {
   const pct = weights && num(ld.percent) ? ld.percent : null;
   text($("#pct"), pct === null ? "" : `${pct}%`); $("#pct").hidden = pct === null;
   $("#pbar").hidden = !weights; $("#pbar").firstElementChild.style.width = `${pct || 0}%`;
-  text($("#model"), eng.model || "");
-  drawModels(models, eng.model);
+  text($("#model"), modelLabel(models.find(m => m.id === shownId)) || shownId);
+  drawModels(models, shownId);
   drawUnload(models, live);
   drawSleep(models, live, eng);
   drawTotals(M.totals);
