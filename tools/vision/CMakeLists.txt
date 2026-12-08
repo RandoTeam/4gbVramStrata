@@ -14,7 +14,7 @@ project(strata_vision C CXX)
 
 # --version prints the release this checkout builds: the top-level CMakeLists.txt's project() version.  The fallback
 # keeps a stand-alone tools/vision checkout buildable.
-set(STRATA_VISION_VERSION "0.1.69")
+set(STRATA_VISION_VERSION "0.2.0")
 set(_strata_cmake "${CMAKE_CURRENT_SOURCE_DIR}/../../CMakeLists.txt")
 if(EXISTS "${_strata_cmake}")
   file(STRINGS "${_strata_cmake}" _strata_project_line REGEX "project[(]strata VERSION")

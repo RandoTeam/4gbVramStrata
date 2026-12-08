@@ -66,14 +66,14 @@ jobs:
       - name: Server, tokenizer and build-guard unit tests
         run: >
           python -m unittest
-          serve.test_inkling serve.test_laguna serve.test_frontend serve.test_models
+          serve.test_inkling serve.test_laguna serve.test_frontend serve.test_models serve.test_model_selector
           serve.test_monitor serve.test_page_cache_header serve.test_responses serve.test_runconfig serve.test_vram
           serve.test_web_sampling serve.test_answer_now serve.test_basalt_parity_full serve.test_basalt_ui
           serve.test_chat_ui_fixes serve.test_console_lines serve.test_cycle2_parity serve.test_documents
           serve.test_logprobs serve.test_tier_stats serve.test_totals_logbuf serve.test_trace
           serve.test_ui_dual_and_idle serve.test_web_tools serve.test_mcp
           tools.test_gdn_mma_sync tools.test_gdn_mma_shared
-          tools.test_check_isa_guard tools.test_check_no_mmq tools.test_check_cuda_spills tools.test_qwen4_budget
+          tools.test_check_isa_guard tools.test_check_no_mmq tools.test_check_cuda_spills tools.test_qwen4_budget tools.test_mtp_qwen4_rt
 
       - name: The fork's names stay the fork's
         # A merge that brings the donors' strings back is the failure this check exists for: it has happened once.

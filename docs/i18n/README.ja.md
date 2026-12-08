@@ -9,7 +9,7 @@
 
   <p><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong></p>
 
-  <p><strong>v0.1.69</strong> · CUDA 13 (<code>sm_75</code>–<code>sm_120</code>) · Windows・Linux · <a href="../../LICENSE">MITライセンス</a></p>
+  <p><strong>v0.2.0</strong> · CUDA 13 (<code>sm_75</code>–<code>sm_120</code>) · Windows・Linux · <a href="../../LICENSE">MITライセンス</a></p>
   <p><a href="#kuikku-sutaato">クイックスタート</a> · <a href="#moderu-to-sokudo">モデルと速度</a> · <a href="#dokyumento">ドキュメント</a> · <a href="#sapoto">サポート</a></p>
 </div>
 

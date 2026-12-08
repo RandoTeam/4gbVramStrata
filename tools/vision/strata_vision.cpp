@@ -44,7 +44,7 @@
 #include <vector>
 
 #ifndef STRATA_VISION_VERSION
-#define STRATA_VISION_VERSION "0.1.69"   // the top-level CMakeLists.txt's project() version, when built through it
+#define STRATA_VISION_VERSION "0.2.0"   // the top-level CMakeLists.txt's project() version, when built through it
 #endif
 
 namespace {
