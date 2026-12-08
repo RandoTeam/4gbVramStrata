@@ -8375,7 +8375,11 @@ int main(int argc, char** argv) {
     // and head are in.  DFlash2 (its pack, its ring and buffers, its draft head) is dropped by the same rule on that card; the single card keeps it as before (its own block decides).
     {
         const bool split_walk_drafter = multi_gpu && !stages.empty() && std::getenv("STRATA_SPILL_OFF") == nullptr;
-        if (!o.mtp.empty() && !use_df2 && (split_walk_drafter || (!multi_gpu && stages.empty())) && std::getenv("STRATA_MTP_KEEP") == nullptr && spill_discrete_gpu()) {
+        const char* mtp_host_env = std::getenv("STRATA_MTP_EXPERTS_HOST");
+        const bool mtp_experts_host = mtp_host_env != nullptr && mtp_host_env[0] != '\0' && mtp_host_env[0] != '0';
+        // STRATA_MTP_EXPERTS_HOST=1 keeps the drafter's experts.bin in zero-copy mapped host RAM,
+        // so it is not counted against the card and the discrete-spill draft_layer_short guard does not apply.
+        if (!o.mtp.empty() && !use_df2 && (split_walk_drafter || (!multi_gpu && stages.empty())) && std::getenv("STRATA_MTP_KEEP") == nullptr && !mtp_experts_host && spill_discrete_gpu()) {
             std::error_code fec1, fec2;
             const uint64_t layer_b = (uint64_t) std::filesystem::file_size(std::filesystem::path(o.mtp) / "dense.bin", fec1) +
                                      (uint64_t) std::filesystem::file_size(std::filesystem::path(o.mtp) / "experts.bin", fec2);

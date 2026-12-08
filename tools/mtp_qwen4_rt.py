@@ -14,10 +14,17 @@ are the same computation written differently:
   mlp.shared_expert.*                 <- ffn_*_shexp
 
 Dense tensors are Q8_0 (or F32/1-D norms, BF16 for the hyper-connection projections), matching what
-tools/mtp_rt.py writes.  The routed experts are the sidecar's Q8_0 gate/up/down, sliced per expert into the native
-`[gate rows | up rows | down rows]` blob - the engine's native expert kernels take Q8_0 unchanged.
+tools/mtp_rt.py writes; a projector that ships as another quant type is dequantized and re-encoded to Q8_0 so the
+`dense.txt` label is always truthful.  The routed experts keep the GGUF's native quantization - Q8_0, Q4_K, Q5_K or
+Q6_K gate/up and down (the two may differ, e.g. Q4_K gate/up with a Q6_K down) - and are sliced per expert into the
+engine's `[gate rows | up rows | down rows]` blob.
+
+`token_embd.weight` and `output.weight` are dead in the drafter: `MtpDrafter` reads the trunk's `token_embd.weight`
+and the `NativeHead` directly.  They are skipped by default (~1,080 MB of VRAM saved); pass `--include-embed-head`
+only for a standalone/runtime experiment that really needs them.
 
     python tools/mtp_qwen4_rt.py --gguf mtp-Qwen4-35B-A3B-Q8_0.gguf --out mtp/rt
+    python tools/mtp_qwen4_rt.py --gguf mtp-Qwen4-35B-A3B-Q4_K.gguf --out mtp/rt-q4k
 
 Then run the engine with `--mtp mtp/rt --spec 4`.
 """
@@ -34,6 +41,25 @@ sys.path.insert(0, str(HERE))
 from _paths import gguf_lib  # noqa: E402
 gguf = gguf_lib()
 Q = gguf.GGMLQuantizationType
+
+# Native expert block geometry (values per block, bytes per block), matching `iq_row_bytes` in
+# src/kernels/cuda/iq_kernels.cu / include/strata/quant/strata-quant-common.h.
+EXPERT_BLOCK = {
+    int(Q.Q8_0): (32, 34),
+    int(Q.Q4_K): (256, 144),
+    int(Q.Q5_K): (256, 176),
+    int(Q.Q6_K): (256, 210),
+}
+EXPERT_NAME = {8: "Q8_0", 12: "Q4_K", 13: "Q5_K", 14: "Q6_K"}
+
+
+def expert_rows(gu_type: int, d_type: int, n_embd: int, n_ff: int) -> tuple[int, int, int]:
+    """Return ``(gu_row, d_row, blob_bytes)`` for the native ``[gate | up | down]`` expert blob."""
+    gu_qk, gu_bsize = EXPERT_BLOCK[gu_type]
+    d_qk, d_bsize = EXPERT_BLOCK[d_type]
+    gu_row = (n_embd // gu_qk) * gu_bsize
+    d_row = (n_ff // d_qk) * d_bsize
+    return gu_row, d_row, 2 * n_ff * gu_row + n_embd * d_row
 
 
 def q8_0(values: np.ndarray) -> bytes:
@@ -76,6 +102,9 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--plus-one-norms", action="store_true",
                     help="GemmaRMSNorm weights are stored as w-1: add 1 before writing (the Flash-Next checkpoint's convention)")
+    ap.add_argument("--include-embed-head", action="store_true",
+                    help="also write token_embd.weight and output.weight (dead for MtpDrafter: it reads the trunk's "
+                         "embedding and the NativeHead; including them costs ~1,080 MB of VRAM)")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -95,6 +124,15 @@ def main() -> int:
 
     def raw_bytes(name: str) -> bytes:
         return np.ascontiguousarray(T[name].data).tobytes()
+
+    def q8_proj(name: str) -> bytes:
+        """Q8_0 bytes for a dense projection, losslessly copied when the source is already Q8_0.
+
+        A Q4_K/Q5_K/Q6_K (or F32/BF16) source is dequantized and re-encoded: the runtime's `q8_0` tensors are read
+        as 34-byte blocks, so the label must match the bytes.
+        """
+        t = T[name]
+        return raw_bytes(name) if int(t.tensor_type) == int(Q.Q8_0) else q8_0(mat(name))
 
     def norm_values(name: str) -> np.ndarray:
         v = vals(name)
@@ -135,13 +173,13 @@ def main() -> int:
     hc_pair("mlp_hyper_connection", "blk.40.hc_ffn_down_inject.weight", "blk.40.hc_ffn_up.weight",
             "blk.40.hc_ffn_norm.weight")
 
-    # ---- attention projections (Q8_0 in, Q8_0 out) and their norms
+    # ---- attention projections (Q8_0 in the Q8_0 file; normalized to Q8_0 from Q4_K/Q5_K/Q6_K) and their norms
     for src, dst in (("blk.40.attn_q.weight", "self_attn.q_proj.weight"),
                      ("blk.40.attn_k.weight", "self_attn.k_proj.weight"),
                      ("blk.40.attn_v.weight", "self_attn.v_proj.weight"),
                      ("blk.40.attn_output.weight", "self_attn.o_proj.weight")):
         t = T[src]
-        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
+        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), q8_proj(src))
     for src, dst in (("blk.40.attn_q_norm.weight", "self_attn.q_norm.weight"),
                      ("blk.40.attn_k_norm.weight", "self_attn.k_norm.weight")):
         g = norm_values(src)
@@ -151,35 +189,44 @@ def main() -> int:
     for src, dst in (("blk.40.ffn_gate_shexp.weight", "mlp.shared_expert.gate_proj.weight"),
                      ("blk.40.ffn_up_shexp.weight", "mlp.shared_expert.up_proj.weight")):
         t = T[src]
-        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
+        o.add(dst, "q8_0", int(t.shape[1]), int(t.shape[0]), q8_proj(src))
     t = T["blk.40.ffn_down_shexp.weight"]
-    o.add("mlp.shared_expert.down_proj.weight", "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes("blk.40.ffn_down_shexp.weight"))
+    o.add("mlp.shared_expert.down_proj.weight", "q8_0", int(t.shape[1]), int(t.shape[0]),
+          q8_proj("blk.40.ffn_down_shexp.weight"))
     # the runtime reads both of these through bf16(): the router scores and the shared-expert gate are BF16
     rg = mat("blk.40.ffn_gate_inp.weight")
     o.add("mlp.gate.weight", "bf16", rg.shape[0], rg.shape[1], bf16(rg))
     sg = vals("blk.40.ffn_gate_inp_shexp.weight")
     o.add("mlp.shared_expert_gate.weight", "bf16", 1, sg.size, bf16(sg))
 
-    # ---- embedding / head
-    for src in ("token_embd.weight", "output.weight"):
-        t = T[src]
-        o.add(src, "q8_0", int(t.shape[1]), int(t.shape[0]), raw_bytes(src))
+    # ---- embedding / head (dead for MtpDrafter: it reads the trunk's token_embd and the NativeHead)
+    if a.include_embed_head:
+        for src in ("token_embd.weight", "output.weight"):
+            t = T[src]
+            o.add(src, "q8_0", int(t.shape[1]), int(t.shape[0]), q8_proj(src))
 
     dense_bytes = o.close()
 
-    # ---- routed experts: Q8_0 gate/up/down per expert -> the native [gate | up | down] blob
+    # ---- routed experts: gate/up/down per expert -> the native [gate | up | down] blob, bytes kept in the GGUF's
+    # own quantization (Q8_0/Q4_K/Q5_K/Q6_K; gate/up and down may differ), which the engine's kernels read directly.
     gt, ut, dt = T["blk.40.ffn_gate_exps.weight"], T["blk.40.ffn_up_exps.weight"], T["blk.40.ffn_down_exps.weight"]
-    for t, name in ((gt, "gate"), (ut, "up"), (dt, "down")):
-        if int(t.tensor_type) != int(Q.Q8_0):
-            raise SystemExit(f"{name} experts are {t.tensor_type}, not Q8_0")
+    gu_type, d_type = int(gt.tensor_type), int(dt.tensor_type)
+    if int(ut.tensor_type) != gu_type:
+        raise SystemExit(f"gate experts are {EXPERT_NAME.get(gu_type, gu_type)}, up experts are "
+                         f"{EXPERT_NAME.get(int(ut.tensor_type), int(ut.tensor_type))}")
+    for name, ty in (("gate/up", gu_type), ("down", d_type)):
+        if ty not in EXPERT_BLOCK:
+            raise SystemExit(f"{name} experts are {EXPERT_NAME.get(ty, ty)}; supported: "
+                             + ", ".join(EXPERT_NAME[t] for t in EXPERT_BLOCK))
     ne = int(gt.shape[2])
     h, ff = int(gt.shape[0]), int(gt.shape[1])
-    gu_row = (h // 32) * 34
-    d_row = (ff // 32) * 34
+    gu_row, d_row, blob = expert_rows(gu_type, d_type, h, ff)
+    assert gt.data.nbytes == ne * ff * gu_row, (gt.data.nbytes, ne, ff, gu_row)
+    assert ut.data.nbytes == ne * ff * gu_row, (ut.data.nbytes, ne, ff, gu_row)
+    assert dt.data.nbytes == ne * h * d_row, (dt.data.nbytes, ne, h, d_row)
     gbytes = np.ascontiguousarray(gt.data).reshape(ne, ff, gu_row)
     ubytes = np.ascontiguousarray(ut.data).reshape(ne, ff, gu_row)
     dbytes = np.ascontiguousarray(dt.data).reshape(ne, h, d_row)
-    blob = 2 * ff * gu_row + h * d_row
     with open(out / "experts.bin", "wb") as f:
         for e in range(ne):
             f.write(gbytes[e].tobytes())
@@ -187,15 +234,15 @@ def main() -> int:
             f.write(dbytes[e].tobytes())
     (out / "experts.txt").write_text(
         "format native\n"
-        f"gu_type {int(Q.Q8_0)}\n"
-        f"d_type {int(Q.Q8_0)}\n"
+        f"gu_type {gu_type}\n"
+        f"d_type {d_type}\n"
         f"n_expert {ne}\n"
         f"n_embd {h}\n"
         f"n_ff {ff}\n"
         f"blob_bytes {blob}\n",
         encoding="utf-8")
     print(f"wrote {out}: dense.bin {dense_bytes} B ({len(o.lines)} tensors), experts.bin {ne * blob} B "
-          f"({ne} x {blob} B Q8_0)")
+          f"({ne} x {blob} B {EXPERT_NAME[gu_type]}/{EXPERT_NAME[d_type]})")
     return 0
 
 
