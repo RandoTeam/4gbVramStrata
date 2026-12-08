@@ -56,7 +56,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Python packages for tokenizer and server tests
-        run: python -m pip install --quiet jinja2 regex numpy
+        run: python -m pip install --quiet jinja2 regex numpy pyyaml tqdm requests
 
       - name: All setup tests (no GPU and no model downloads)
         # -p "test_setup_*.py" is the same discovery docs/DEVELOPMENT.md names. The tests mock urllib and subprocess, so a runner
