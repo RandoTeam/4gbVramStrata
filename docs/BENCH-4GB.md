@@ -1060,3 +1060,15 @@ Note: Because desktop processes held `loadavg` at `3.27->5.44` during Wave 2C-bi
 **Rejected / reverted candidates:** Wave 1A `#593` doorbell (slower, reverted); `attn_flash512_kernel > 3072` (29–41% slower than cuBLAS, reverted); `attn_mma512_kernel` prompt (`RG=4, DS=4`, FP64 parity passed but 19–59% slower than `attn_flash512` + cuBLAS on `sm_86`, reverted); `STRATA_PRE_WIDEN_KV_FIRST=1` (`-31%` to `-37%` prefill, kept default `0`); `STRATA_AHEAD_HIGH_MISS=6` (regressed `ctx_16k`, kept default `4`); `--threads 8` without SSE (hurt `short6` and `all9_geom`, kept default `--threads 6`).
 
 Automated `powersave` runs were limited to an approximately 40 W GPU cap and reduced CPU power; full-power user runs are not directly comparable.
+
+## 2026-12-09 — v0.2.0 Release Benchmarks (60 W GPU / `performance` CPU, `131K` Context, ~4.1K Historical Narrative Prompt)
+
+Measured sequentially on the quiet 4 GB Linux reference laptop (RTX 3050 Laptop 4 GB `sm_86`, **60 W** power limit, Ryzen 5 5500U 6C/12T with **`performance`** CPU governor, 30 GiB RAM, Ubuntu 26.04, CUDA 13.3) via HTTP streaming (`/v1/chat/completions`, `131K` context, `max_tokens=6000`, `reasoning_budget_tokens=4096`) on `bench/results/archive/2026-12-09-v0.2.0-release-bench/prompt_history_ru.txt` (`4,057` tokens on Gemma 4; `4,117` tokens on Qwen4). Do not compare directly with `40 W` / `powersave` rows above. Archive: `bench/results/archive/2026-12-09-v0.2.0-release-bench/results.json`.
+
+| Model | Engine & Config | Prefill | Decode (`early → warmed` / `avg`) | Generated / Drafts | KV / Overflows |
+| --- | --- | ---: | --- | --- | --- |
+| **Gemma 4 26B-A4B QAT-UD-Q4_K_XL** | `strata-fourgbvram` `v0.2.0` (`326da5e2…`), `131K`, lossless `FP16` KV, `--kv-policy hybrid`, MTP `Q8_0`, CPU vision | **`687.3 tok/s`** (`5.90 s`) | **`29.8 → 38.6 tok/s`** (`avg 34.15 tok/s`, Monitor peak `49.0`) | `4,815` (`stop`), `2804/4486` | `240 / 0 MiB`, `0` |
+| **Qwen4-35B-A3B GSQ-RCO IQ3_XXS + BF16** | `engine-qwen4/strata` `v0.2.0` `q4_lite` (`7883d5e1…`), `131K`, `--expert-cache 280`, `--prefill 512` (`256` chunk), `--spec 4` host-RAM MTP, `--mtp-q4 head`, CPU vision | **`313.6 tok/s`** (`13.13 s`) | **`31.4 → 37.3 tok/s`** (`seg-2 34.9`, `avg 33.07 tok/s`, Monitor peak `45.6`) | `5,982` (`length`), `3293/4191` | VRAM hit `96.1%`, `0` |
+| **Qwen4-35B-A3B UD-Q3_K_XL + BF16** | `engine-qwen4/strata` `v0.2.0` `q4_lite` (`7883d5e1…`), `131K`, `--expert-cache 240`, `--prefill 512` (`256` chunk), `--spec 4` host-RAM MTP, `--mtp-q4 head`, CPU vision | **`195.1 tok/s`** (`21.10 s`) | **`22.2 → 36.4 tok/s`** (`seg-2 34.0`, `avg 30.67 tok/s`, Monitor peak `44.5`) | `5,983` (`length`), `3414/4858` | VRAM hit `96.2%`, `0` |
+
+Note: `early → warmed` reports the early generation window (`tok_1_250` on Gemma 4 / Qwen4 UD-Q3_K_XL; `tok_250_1000` on Qwen4 GSQ-RCO IQ3_XXS where `tok_1_250` started at `31.82`) up to the warmed sustained 500-token sliding window peak (`tok_4000_end`: `35.6` / `34.4` / `33.5 tok/s`); `avg` is the engine-logged full-response decode throughput.
