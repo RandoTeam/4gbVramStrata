@@ -3129,9 +3129,9 @@ def get_llama_cpp(vision=False):
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         with zipfile.ZipFile(z) as f:
-            # llama.cpp's own web UI (tools/ui) is not used, and its deep paths passed Windows' 260-character limit in a
-            # folder like Downloads\4gbVramStrata-main\4gbVramStrata-main (#206)
-            f.extractall(tmp, [m for m in f.namelist() if "/tools/ui/" not in m])
+            # llama.cpp's own web UI (tools/ui in older pins, top-level ui/ in 6e782a1+) is not used, and its deep paths
+            # pass Windows' 260-character limit in folders like Downloads\4gbVramStrata-main\4gbVramStrata-main (#206)
+            f.extractall(tmp, [m for m in f.namelist() if "/tools/ui/" not in m and "/ui/" not in m])
     except zipfile.BadZipFile:
         # #1797: do not let the .done mark make every later run reuse a damaged source archive.
         try:

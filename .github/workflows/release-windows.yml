@@ -37,7 +37,7 @@ jobs:
   build-windows-cuda13:
     name: Windows x64 CUDA 13.0 (sm_75, sm_80, sm_86, sm_89, sm_120)
     runs-on: windows-2022
-    timeout-minutes: 240
+    timeout-minutes: 330
     permissions:
       contents: write
     steps:
@@ -75,7 +75,7 @@ jobs:
         with:
           key: windows-cuda13-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: windows-cuda13-
-          max-size: 1G
+          max-size: 2G
 
       - name: Install Python build tools
         run: python -m pip install --quiet cmake ninja jinja2 regex numpy
@@ -104,8 +104,8 @@ jobs:
           }
           if ($missing.Count -gt 0) { exit 1 }
 
-      - name: Build portable CUDA 13 engine zip (make_fourgbvram_release.py)
-        run: python tools/make_fourgbvram_release.py dist
+      - name: Pre-flight unpack llama.cpp vision source
+        run: python -c "import setup; p = setup.get_llama_cpp(vision=True); print('vision llama.cpp:', p)"
 
       - name: Compile the Qwen4 q4_lite engine on Windows (sm_86)
         shell: bash
@@ -141,12 +141,16 @@ jobs:
             exit 1
           fi
 
+      - name: Build portable CUDA 13 engine zip (make_fourgbvram_release.py)
+        run: python tools/make_fourgbvram_release.py dist
+
       - name: Package Windows installer zip and SHA256SUMS
         shell: bash
         run: |
           python - <<'PY'
           import hashlib, shutil, subprocess, sys, zipfile
           from pathlib import Path
+          import setup
 
           root = Path(".").resolve()
           dist = root / "dist"
@@ -157,6 +161,11 @@ jobs:
           eng_dir.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(eng_zips[0]) as zf:
               zf.extractall(eng_dir)
+
+          vis_ver = subprocess.check_output([str(eng_dir / "strata-vision.exe"), "--version"], text=True).strip()
+          print("strata-vision probe:", vis_ver)
+          expected_ver = f"strata-vision {setup.source_version()}"
+          assert vis_ver == expected_ver, f"expected {expected_ver!r}, got {vis_ver!r}"
 
           subprocess.check_call([sys.executable, "tools/package_release.py", "--platform", "windows-x64", "--out", str(dist)])
           win_zips = sorted(dist.glob("4gbVramStrata-v*-windows-x64.zip"))

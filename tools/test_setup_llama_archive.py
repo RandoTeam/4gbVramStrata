@@ -31,6 +31,7 @@ class LlamaSourceArchive(unittest.TestCase):
             z.writestr(self.prefix + "/ggml/CMakeLists.txt", "ggml fixture")
             z.writestr(self.prefix + "/gguf-py/fixture.txt", "gguf fixture")
             z.writestr(self.prefix + "/tools/ui/not-needed.txt", "unused web UI")
+            z.writestr(self.prefix + "/ui/apps/chat/very-deep.svelte", "unused web UI")
         self.archive = self.root / "third_party" / f"llama.cpp-{setup.LLAMA_CPP_COMMIT[:7]}.zip"
         self.marker = self.archive.with_name(self.archive.name + ".done")
         self.llama = self.archive.parent / "llama.cpp"
@@ -60,6 +61,7 @@ class LlamaSourceArchive(unittest.TestCase):
         self.assertEqual((result / "ggml/CMakeLists.txt").read_text(), "ggml fixture")
         self.assertEqual((result / "gguf-py/fixture.txt").read_text(), "gguf fixture")
         self.assertFalse((result / "tools/ui").exists())
+        self.assertFalse((result / "ui").exists())
         self.assertFalse((self.archive.parent / "_unpack").exists())
         self.assert_cache_removed()
 
