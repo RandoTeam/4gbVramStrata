@@ -4136,6 +4136,7 @@ int main(int argc, char** argv) {
         // The chain continues here in a second statement: one chain of 120+ `else if` passed MSVC's limit of 128
         // nested blocks (C1061).  The order of the tests and what each does are unchanged.
         if (!parsed) {
+        parsed = true;
         if (a == "--expert-cache") {
             const std::string v = next("--expert-cache");
             o.expert_cache = (v == "auto") ? -1 : std::atoi(v.c_str());
@@ -4279,7 +4280,12 @@ int main(int argc, char** argv) {
             else if (a == "--memory-limit-mib") o.memory_limit_mib = number;
             else o.conversation_cache_slots = (int) number;
         }
-        else if (a == "--conversation-spill-persist") o.conversation_spill_persist = true;
+        else parsed = false;
+        }
+        // The chain continues here in a third statement: the second chain also grew past MSVC's 128-block
+        // nesting limit (C1061).  The order of the tests and what each does are unchanged.
+        if (!parsed) {
+        if (a == "--conversation-spill-persist") o.conversation_spill_persist = true;
         else if (a == "--conversation-spill-dir") o.conversation_spill_dir = next("--conversation-spill-dir");
         else if (a == "--prompt-cache-tail") o.prompt_cache_tail = true;
         else if (a == "--prompt-cache-spread") o.prompt_cache_spread = true;
