@@ -43,6 +43,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef STRATA_VISION_VERSION
+#define STRATA_VISION_VERSION "0.1.69"   // the top-level CMakeLists.txt's project() version, when built through it
+#endif
+
 namespace {
 
 void quiet_log(ggml_log_level level, const char* text, void*) {
@@ -77,7 +81,13 @@ int main(int argc, char** argv) {
         };
         if (a == "--help" || a == "-h") {
             std::printf("usage: strata-vision --mmproj <mmproj.gguf> --model <model.gguf> [--gpu] [--threads N] "
-                        "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto]\n");
+                        "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto] [--version]\n");
+            return 0;
+        }
+        if (a == "--version" || a == "-V") {
+            // Before anything touches CUDA or llama.cpp: `strata-vision --version` is how setup checks that a
+            // ready-made encoder starts on this PC (setup.py fourgbvram_will_not_start), and it must not open the GPU.
+            std::printf("strata-vision %s\n", STRATA_VISION_VERSION);
             return 0;
         }
         if (a == "--mmproj") mmproj = next();
@@ -96,7 +106,7 @@ int main(int argc, char** argv) {
     }
     if (mmproj.empty() || model.empty()) {
         std::fprintf(stderr, "usage: strata-vision --mmproj <mmproj.gguf> --model <model.gguf> [--gpu] [--threads N] "
-                             "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto]\n");
+                             "[--max-tokens N] [--min-tokens N] [--flash-attn on|off|auto] [--version]\n");
         return 2;
     }
     // On the CPU the GPU stays unseen: a CUDA build otherwise opens a context there (measured: 0.4-0.7 GB of VRAM,

@@ -76,7 +76,7 @@ HF_REVISIONS = {
     "ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "b22d729eae29b5796f76fb70f91aef549b9fc52c",   # 2026-09-24
     "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF": "5348543e0147355ac9cbcb031184a3546350988e",  # 2026-09-29
     "unsloth/Qwen3.8-Flash-Next-GGUF": "38bb39ee97821de2c9009abb7e93950eec396e66",                   # 2026-09-30
-    "unsloth/Qwen4-35B-A3B-GGUF": "742bc191ff171a5678cc369d5d82436612426e23",                       # 2026-12-04
+    "unsloth/Qwen4-35B-A3B-GGUF": "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c",                       # 2026-12-07
     "neuralll/GLM-5.3-Flash-GSQ-RCO-3.0bit-Q4Kattn-GGUF": "7feedfeb5ee924bfbe0064c63b124728b443ddc0",  # 2026-09-26
     "patrickbdevaney/GLM-5.3-Flash-REAP50-GGUF": "46cb1bb887721d919e978d2f3eb18da245fecd77",           # 2026-10-05
     "unsloth/GLM-5.3-Flash-GGUF": "621d456e93e926e4b52f85cff5f634358c1828f9",                          # 2026-10-05
@@ -201,7 +201,9 @@ LLAMA_CPP_COMMIT = "3cf03257f219afbe7334045ff7c6a06ac68c627d"
 LLAMA_CPP_ZIP = f"https://github.com/ggml-org/llama.cpp/archive/{LLAMA_CPP_COMMIT}.zip"
 # The image encoder's own llama.cpp: MiniCPM-V 4.7's mtmd is newer than the engines' pin, and the engines stay on
 # the Strata project's pin until it moves; only strata-vision builds from this one (a second checkout, like #14 suggests).
-VISION_LLAMA_CPP_COMMIT = "69f201a2051ea9b9e9b50c3cc56afd9e2ae64414"
+# This pin also carries the qwen4 pre-tokenizer (#33626) and the inkling2v / gemma4v / qwen3vl_merger projector types,
+# so one encoder binary reads every family's mmproj.
+VISION_LLAMA_CPP_COMMIT = "6e782a1e679bc9dcc1d9ea65b0f97baa97666008"
 VISION_LLAMA_CPP_ZIP = f"https://github.com/ggml-org/llama.cpp/archive/{VISION_LLAMA_CPP_COMMIT}.zip"
 
 # The ready-made engine: <PREBUILT_URL><asset>, a zip with strata(.exe), strata-vision(.exe) and BUILD.json, built
@@ -1026,35 +1028,35 @@ QWEN4_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
 QWEN4_TOTAL_EXPERTS = 256 * 40
 QWEN4_FILES = {
     "Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf":
-        (12954108000, "cce1a248ac223b741c02c8acb73d50686ce45b9fd2f6ee803a97900217272569"),
+        (12954108000, "790e2aa968be66f52fd0a0c0d34d41f7f4c1695e63bdb6e72212027076a2b155"),
     "Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf":
-        (16161538144, "3f2281d1735242bfc7d44d28f151e54a3b3d963c2796b320a2621eca7ef0f75a"),
+        (16161538144, "f24fad17c2c44302e95b501338790ab60b71da283e91460c4222a420cf01d406"),
     "Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf":
-        (19360743520, "3ecae346a732f093669d01389afa4f2c3a2cf5cc0642a4fc58e4cc2733050967"),
+        (19360743520, "8f74f0d5a9dda914c5dc2046249002d529cdbb84155559514921779d68b61810"),
     "Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf":
-        (20516282464, "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c"),
+        (20516282464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"),
     "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf":
-        (24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"),
+        (24719106144, "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"),
     "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf":
         (11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"),
     "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf":
-        (30450999392, "078773c03d4bbedf5461189204de507bb064c3b6e4cfab6b5b3a24a6d53e7b8d"),
+        (30450999392, "106ea147064cf7844dd3c078c294542cdf71280bb71cd9fed33a3cfebbf41f33"),
     "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf":
         (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
     "Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf":
-        (40530169952, "fd55f4db710a8b485d1cbc9fdf251e3e66291c23b97c7215cd97f327687fa9c7"),
+        (40530169952, "30782cc438e6bf541166a1794252426276413fcb038ad1acd742ebc543011ee8"),
     "Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf":
         (21760487616, "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"),
     "mtp-Qwen4-35B-A3B-Q8_0.gguf":
-        (2006805984, "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89"),
+        (2006805984, "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6"),
     "mmproj-BF16.gguf":
         (902822144, "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"),
 }
@@ -1076,7 +1078,11 @@ QWEN4_FAMILIES = {
         "file": "Qwen4-35B-A3B-{q}-0000{i}-of-00002.gguf",
         "shards": 2,
         "sha256": QWEN4_FILES,
-        "vision": False,
+        "vision": True,
+        "mmproj_hf": hf(QWEN4_REPO),
+        "mmproj": "mmproj-BF16.gguf",
+        "vision_gb": 0.9,
+        "vision_vram_gb": 1.6,
         "windows": True,          # the CMake build and the Python pack tools are cross-platform; not measured there
         "hip": False,             # the q4_lite build is CUDA-only so far
         "contexts": [8192, 32768, 65536, 131072, 262144],
@@ -5026,6 +5032,10 @@ def source_hash(parts) -> str:
     """A fingerprint of the files a compiled engine is built from, kept in engine/BUILD.json: when a `git pull`
     changes them, the engine is compiled again (issue #31)."""
     h = hashlib.sha256(LLAMA_CPP_COMMIT.encode())
+    # The encoder is built from VISION_LLAMA_CPP_COMMIT, not from the engines' pin: a vision source alone must stamp
+    # differently when that checkout moves (the engine stamps keep LLAMA_CPP_COMMIT only).
+    if "tools/vision" in parts:
+        h.update(VISION_LLAMA_CPP_COMMIT.encode())
     for part in parts:
         base = ROOT / part
         for f in [base] if base.is_file() else sorted(
@@ -5793,9 +5803,11 @@ def choices_from_config(cfg_path: Path) -> dict:
         size = next((m for m in d["models"] if m.lower() == tag[len(d["tag"]):].lower()), None)
         a = cfg.get("args", [])
         val = lambda k: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else None   # noqa: E731
+        vis = cfg.get("vision")
         return {"family": q4, "model": size,
                 "context": int(val("--max-context")) if (val("--max-context") or "").isdigit() else None,
-                "kv": None, "vision": "none", "esp": "off", "host": cfg.get("host"), "api_key": cfg.get("api_key"),
+                "kv": None, "vision": ("gpu" if vis.get("gpu") else "cpu") if isinstance(vis, dict) else "none",
+                "esp": "off", "host": cfg.get("host"), "api_key": cfg.get("api_key"),
                 "port": cfg.get("port"), "gpu": cfg.get("gpu"), "layer_split": None,
                 "cuda": 12 if config_toolkit(cfg) == 12 else None, "vram_reserve_mib": None}
     family = next((f for f, d in FAMILIES.items() if d["tag"] and tag.startswith(d["tag"])), "qwen")
@@ -7156,10 +7168,11 @@ def build_engine_fourgbvram(gpu, yes, llama, vision="none", toolkit=13, portable
     return eng
 
 
-def build_qwen4_engine(gpu, cuda_tk, yes, portable=False) -> tuple[Path, list[str]]:
+def build_qwen4_engine(gpu, cuda_tk, yes, portable=False, vision="none") -> tuple[Path, list[str]]:
     """Compile the q4_lite shape of `strata` into engine-qwen4/ (the default `strata` and `strata-fourgbvram` must not be
-    reconfigured).  The output is the `strata` executable, and its BUILD.json records the geometry and the CUDA
-    libraries beside it.  Compiled again only when the source or the card generations changed."""
+    reconfigured).  The output is the `strata` executable, and its BUILD.json records the geometry, the CUDA libraries
+    beside it and the image encoder (vision="gpu": with CUDA, "cpu": without, "none": leave what is there).  Compiled
+    again only when the source, the card generations or the encoder's source changed."""
     eng = ROOT / "engine-qwen4"
     eng.mkdir(exist_ok=True)
     stamp = eng / "BUILD.json"
@@ -7167,48 +7180,85 @@ def build_qwen4_engine(gpu, cuda_tk, yes, portable=False) -> tuple[Path, list[st
     src = source_hash(ENGINE_SOURCES)
     archs = sorted({int(x) for x in gpu.get("archs", [gpu["arch"]])})
     built = {int(x) for x in meta.get("archs", [])}
-    same = (eng / EXE).exists() and meta.get("geometry") == "q4_lite" and meta.get("src") == src and \
+    engine_ok = (eng / EXE).exists() and meta.get("geometry") == "q4_lite" and meta.get("src") == src and \
         set(archs) <= built and bool(meta.get("portable")) == bool(portable)
-    if same:
-        ok("the Qwen4 q4_lite engine is already built for this PC")
+    vsrc = source_hash(VISION_SOURCES) if vision != "none" else None
+    if vision == "none":                              # never delete an encoder already there
+        vision_ok = True
+    else:
+        vision_ok = (eng / VEXE).exists() and meta.get("vision") == vision and meta.get("vision_src") == vsrc and \
+            bool(meta.get("portable")) == bool(portable) and (vision == "cpu" or set(archs) <= built)
+    if engine_ok and vision_ok:
+        ok("the Qwen4 q4_lite engine is already built for this PC" +
+           (", with its image encoder" if vision != "none" else ""))
         return eng / EXE, list(meta.get("cuda_dirs", []))
-    nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": cuda_tk}, yes)
+    nvcc, vcvars = (None, None)
+    if not engine_ok or vision == "gpu":              # a CPU encoder needs no CUDA toolkit
+        nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": cuda_tk}, yes)
     cuda_archs = ";".join(str(x) for x in archs)
-    say("  Compiling the Qwen4 q4_lite engine for " + ", ".join(f"sm_{x}" for x in archs) +
-        " (10-20 minutes, once) ...")
-    bdir = ROOT / ("build-qwen4" if int(cuda_tk) == 13 else "build-qwen4-cuda12")
-    defs = ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_POLY=OFF", "-DSTRATA_BUILD_TESTS=OFF",
-            "-DSTRATA_GEOMETRY=q4_lite", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_NATIVE_EXPERTS=ON",
-            "-DSTRATA_OWN_CPU_QUANT=ON", f"-DCMAKE_CUDA_ARCHITECTURES={cuda_archs}",
-            f"-DCMAKE_CUDA_COMPILER={nvcc}", *toolkit_root_defs(nvcc), *host_compiler_defs(True),
-            *engine_defs(archs, cuda_tk), f"-DSTRATA_PORTABLE={'ON' if portable else 'OFF'}"]
-    cmake_build(ROOT, bdir, "strata", defs, vcvars, "build-qwen4.bat")
-    shutil.copy2(bdir / EXE, eng / EXE)
-    bindir = Path(nvcc).parent
-    dirs = [str(x) for x in (bindir, bindir / "x64", bindir.parent / "lib64") if x.is_dir()]
-    dirs += [d for d in cuda_lib_dirs(cuda_tk) if d not in dirs]
+    if not engine_ok:
+        say("  Compiling the Qwen4 q4_lite engine for " + ", ".join(f"sm_{x}" for x in archs) +
+            " (10-20 minutes, once) ...")
+        bdir = ROOT / ("build-qwen4" if int(cuda_tk) == 13 else "build-qwen4-cuda12")
+        defs = ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_POLY=OFF", "-DSTRATA_BUILD_TESTS=OFF",
+                "-DSTRATA_GEOMETRY=q4_lite", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_NATIVE_EXPERTS=ON",
+                "-DSTRATA_OWN_CPU_QUANT=ON", f"-DCMAKE_CUDA_ARCHITECTURES={cuda_archs}",
+                f"-DCMAKE_CUDA_COMPILER={nvcc}", *toolkit_root_defs(nvcc), *host_compiler_defs(True),
+                *engine_defs(archs, cuda_tk), f"-DSTRATA_PORTABLE={'ON' if portable else 'OFF'}"]
+        cmake_build(ROOT, bdir, "strata", defs, vcvars, "build-qwen4.bat")
+        shutil.copy2(bdir / EXE, eng / EXE)
+    if not vision_ok:
+        say("  Compiling the image encoder" + (" with CUDA (10-20 minutes, once) ..." if vision == "gpu" else " ..."))
+        defs = [f"-DLLAMA_DIR={get_llama_cpp(vision=True)}",
+                f"-DSTRATA_VISION_CUDA={'ON' if vision == 'gpu' else 'OFF'}",
+                f"-DSTRATA_PORTABLE={'ON' if portable else 'OFF'}"]
+        if vision == "gpu":
+            defs += [f"-DCMAKE_CUDA_ARCHITECTURES={cuda_archs}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
+                     *toolkit_root_defs(nvcc), *host_compiler_defs(True)]
+        vdir = ROOT / ("build-vision-qwen4" if int(cuda_tk) == 13 else "build-vision-qwen4-cuda12")
+        # A folder configured for the other device (CPU / CUDA) or portability setting keeps its CMakeCache flags:
+        # configure it afresh so the encoder is really built the way this run asks.
+        if (vdir / "CMakeCache.txt").exists() and \
+                ((meta.get("vision") or "none") != vision or bool(meta.get("portable")) != bool(portable)):
+            (vdir / "CMakeCache.txt").unlink()
+        cmake_build(ROOT / "tools" / "vision", vdir, "strata-vision", defs,
+                    vcvars if vision == "gpu" else (find_vcvars() if WIN else None), "build-vision-qwen4.bat")
+        shutil.copy2(vdir / "bin" / VEXE, eng / VEXE)
+        meta = {**meta, "vision": vision, "vision_src": vsrc}
+    dirs = list(meta.get("cuda_dirs", []))
+    if nvcc is not None:
+        bindir = Path(nvcc).parent                        # the toolkit's own libraries (bin, bin/x64, lib64)
+        dirs = [str(x) for x in (bindir, bindir / "x64", bindir.parent / "lib64") if x.is_dir()]
+        dirs += [d for d in cuda_lib_dirs(cuda_tk) if d not in dirs]
     stamp.write_text(json.dumps({"source": "local", "version": source_version(), "geometry": "q4_lite",
                                  "archs": archs, "toolkit": int(cuda_tk), "src": src, "cuda_dirs": dirs,
+                                 "vision": meta.get("vision") or "none", "vision_src": meta.get("vision_src"),
                                  **({"portable": True} if portable else {})}, indent=1), encoding="utf-8")
-    ok(f"Qwen4 engine compiled: {eng / EXE}")
+    ok(f"Qwen4 engine compiled: {eng / EXE}" +
+       (f", image encoder ({vision}): {eng / VEXE}" if vision != "none" else ""))
     return eng / EXE, dirs
 
 
 def update_qwen4_engine(cfg: dict, yes=False, cfg_path: Path | None = None) -> None:
-    """Before a Qwen4 config starts: rebuild its q4_lite engine when the source changed (a git pull).  A failure must
-    not stop the start: the installed engine is left in place."""
+    """Before a Qwen4 config starts: rebuild its q4_lite engine (and the image encoder its "vision" section names) when
+    the source changed (a git pull).  A failure must not stop the start: the installed engine is left in place."""
     eng = Path(str(cfg.get("exe", ""))).parent
     if eng.name != "engine-qwen4":
         return
     try:
         meta = json.loads((eng / "BUILD.json").read_text(encoding="utf-8")) if (eng / "BUILD.json").exists() else {}
-        if meta.get("src") == source_hash(ENGINE_SOURCES) and (eng / EXE).exists():
+        vis = cfg.get("vision")
+        cfg_vision = ("gpu" if isinstance(vis, dict) and vis.get("gpu") else "cpu") if isinstance(vis, dict) else "none"
+        vsrc = source_hash(VISION_SOURCES) if cfg_vision != "none" else None
+        vision_ok = cfg_vision == "none" or ((eng / VEXE).exists() and meta.get("vision") == cfg_vision and
+                                             meta.get("vision_src") == vsrc)
+        if meta.get("src") == source_hash(ENGINE_SOURCES) and (eng / EXE).exists() and vision_ok:
             return
         g = gpu_info(cfg.get("gpu") if isinstance(cfg.get("gpu"), int) else None)
         if g is None:
             raise RuntimeError("no NVIDIA GPU found")
         toolkit = int(meta.get("toolkit") or config_toolkit(cfg) or 13)
-        exe, dirs = build_qwen4_engine(g, toolkit, yes, bool(WIN and meta.get("portable")))
+        exe, dirs = build_qwen4_engine(g, toolkit, yes, bool(WIN and meta.get("portable")), cfg_vision)
         cfg["exe"], cfg["lib_dirs"] = str(exe), dirs
         if cfg_path is not None:
             cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
@@ -8305,8 +8355,6 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
     if cuda_tk == 12:
         warn(f"{title}'s q4_lite engine with CUDA 12 is compiled here (the measured build is CUDA 13)")
     unused = [flag for flag, given in (
-        ("--vision", a.vision not in (None, "no", "none")),
-        ("--vision-tokens", a.vision_tokens is not None),
         ("--kv", a.kv is not None), ("--kv-streaming", a.kv_streaming != "auto"),
         ("--rope-scaling", a.rope_scaling), ("--rope-scale", a.rope_scale is not None),
         ("--low-ram", a.low_ram != "auto"), ("--layer-split", a.layer_split and not multi),
@@ -8367,8 +8415,29 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
         ctx = contexts[int(ask("Context?", [str(i) for i in range(1, len(contexts) + 1)],
                                str(contexts.index(rec_ctx) + 1), a.yes)) - 1]
     ok(f"context: {ctx} tokens")
-    if a.vision not in (None, "no", "none"):
-        warn("images are not wired for Qwen4 in this fork yet: the text model is installed, the image encoder is not")
+    # images: the encoder takes VRAM the experts would have, so a small card gets it on the CPU (as for
+    # strata-fourgbvram); this is the same choice its install makes
+    vision = "none"
+    auto = "gpu" if vram >= FOURGBVRAM_VISION_GPU_GB else "cpu"
+    if a.vision:
+        vision = {"yes": auto, "no": "none", "none": "none"}.get(a.vision, a.vision)
+    else:
+        say()
+        say(f"  Images: {title} can also read pictures (screenshots, photos, scanned pages). This adds a "
+            f"{fam['vision_gb']} GB")
+        say("  download and a compile of the image encoder, which " +
+            (f"keeps ~{fam['vision_vram_gb']} GB of VRAM (--vision cpu: none, a few seconds a picture)."
+             if auto == "gpu" else
+             f"runs on the CPU on this card (a few seconds a picture; --vision gpu: ~{fam['vision_vram_gb']} "
+             "GB of VRAM)."))
+        vision = auto if ask("Do you want images?", ["y", "n"], "n", a.yes) == "y" else "none"
+    if vision == "gpu" and (vram < FOURGBVRAM_VISION_GPU_GB or vram - d["vram_beside_gb"] < fam["vision_vram_gb"]):
+        warn(f"{title} takes ~{d['vram_beside_gb']:.1f} GB of VRAM before any expert and its image encoder "
+             f"~{fam['vision_vram_gb']} GB; {gpu_name(gpu)} has {vram:.1f} GB: --vision cpu keeps the encoder off the "
+             "card (a few seconds a picture, and nothing of the expert cache is taken)")
+    ok("images: " + {"none": "off", "gpu": "on", "cpu": "on (encoder on the CPU)"}[vision])
+    if vision == "none" and getattr(a, "vision_tokens", None) is not None:
+        warn("--vision-tokens: images are off, so it is not used")
 
     tag = fam["tag"] + model.lower()
     models_dir = Path(a.gguf_dir) if a.gguf_dir else Path(a.models_dir) / tag
@@ -8381,8 +8450,16 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
     trunk = models_dir / f"qwen4-trunk40-{model.lower()}.gguf"
     pack = data / "packs" / tag.lower()
     have_model = all(s.exists() and (done(s) or bool(a.gguf_dir)) for s in shards)
+    # the image encoder: beside the shards, or a copy the user supplied in --gguf-dir (accepted as it is there, then
+    # checked against the pinned size and hash)
+    mmproj = models_dir / fam["mmproj"] if vision != "none" else None
+    mmproj_user = mmproj is not None and bool(a.gguf_dir) and mmproj.exists()
+    if mmproj is not None and a.gguf_dir and not mmproj.exists():
+        mmproj = Path(a.models_dir) / tag / mmproj.name   # downloaded beside setup's own models
+    have_mmproj = mmproj is None or mmproj_user or (mmproj.exists() and done(mmproj))
     shard1_gb = fam["sha256"][shards[0].name][0] / 1e9 if shards[0].name in fam["sha256"] else d["download_gb"] / 2
-    need_models = (0 if have_model else d["download_gb"]) + (0 if trunk.exists() else shard1_gb) + 1
+    need_models = (0 if have_model else d["download_gb"]) + (0 if trunk.exists() else shard1_gb) + \
+        (0 if have_mmproj else fam["vision_gb"]) + 1
     if free_gb(models_dir) < need_models:
         fail(f"not enough free disk space in {models_dir}: need ~{need_models:.0f} GB for the shards and the trunk view",
              "use --models-dir on a bigger drive")
@@ -8397,7 +8474,7 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
     step(4, "the Qwen4 q4_lite engine")
     llama = get_llama_cpp()
     exe, lib_dirs = build_qwen4_engine(gpu, cuda_tk, a.yes,
-                                       bool(WIN and getattr(a, "max_compatibility", False)))
+                                       bool(WIN and getattr(a, "max_compatibility", False)), vision)
     ok(f"engine: {exe}")
 
     step(5, f"downloading {title} {model}")
@@ -8418,6 +8495,11 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
             verify_sha256(s, *fam["sha256"][s.name])
     else:
         ok("model shards present (user-supplied; header-checked, no pinned hash)")
+    if mmproj is not None:
+        if not have_mmproj:
+            download(fam["mmproj_hf"] + fam["mmproj"], mmproj, "vision encoder")
+        verify_sha256(mmproj, *fam["sha256"][fam["mmproj"]], own=mmproj_user)
+        ok(f"vision encoder: {mmproj}")
     ok("model shards present")
 
     step(6, "preparing the model for 4gbVramStrata")
@@ -8471,6 +8553,15 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
         ok(f"experts kept in RAM: {resident} GiB (the rest is read from the GGUF)")
     ok(f"expert cache: {slots} slots" + (", per layer" if slots % 40 == 0 else ""))
     cfg_path = ROOT / f"strata-{tag.lower()}.json"
+    if vision != "none":
+        # The server starts the engine with --vision when the config has this section (serve/server.py), so it is not
+        # put in "args" here.  "model" is the trunk view: the encoder opens the text model vocab-only.
+        earlier = adopted if adopted is not None and adopted.name == cfg_path.name else None
+        vt = vision_tokens(getattr(a, "vision_tokens", None), vision, cfg_path if cfg_path.is_file() else earlier)
+        cfg["vision"] = {"exe": str(exe.parent / VEXE), "mmproj": str(mmproj), "model": str(trunk),
+                         "gpu": vision == "gpu", "max_tokens": vt}
+        if vision == "cpu":
+            cfg["vision"]["threads"] = max(1, (os.cpu_count() or 8) // 2)
     write_setup_config(cfg_path, cfg, adopted if adopted is not None and adopted.name == cfg_path.name else None)
     script = write_run_script(tag, cfg_path, port, cfg.get("open_browser") is not False)
     ok(f"start script: {script.name}")

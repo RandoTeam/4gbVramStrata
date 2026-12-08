@@ -12,6 +12,19 @@
 cmake_minimum_required(VERSION 3.21)
 project(strata_vision C CXX)
 
+# --version prints the release this checkout builds: the top-level CMakeLists.txt's project() version.  The fallback
+# keeps a stand-alone tools/vision checkout buildable.
+set(STRATA_VISION_VERSION "0.1.69")
+set(_strata_cmake "${CMAKE_CURRENT_SOURCE_DIR}/../../CMakeLists.txt")
+if(EXISTS "${_strata_cmake}")
+  file(STRINGS "${_strata_cmake}" _strata_project_line REGEX "project[(]strata VERSION")
+  string(REGEX MATCH "VERSION ([0-9]+[.][0-9]+[.][0-9]+)" _strata_version_match "${_strata_project_line}")
+  if(CMAKE_MATCH_1)
+    set(STRATA_VISION_VERSION "${CMAKE_MATCH_1}")
+  endif()
+endif()
+message(STATUS "strata-vision: version ${STRATA_VISION_VERSION}")
+
 set(LLAMA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/llama.cpp" CACHE PATH "llama.cpp checkout")
 option(STRATA_VISION_CUDA "run the vision encoder on the GPU (builds ggml-cuda)" OFF)
 option(STRATA_PORTABLE "build for other PCs: AVX2 baseline, static MSVC runtime" ON)
@@ -63,4 +76,5 @@ add_executable(strata-vision
 target_include_directories(strata-vision PRIVATE ../../include)
 target_link_libraries(strata-vision PRIVATE mtmd llama ${CMAKE_DL_LIBS})
 target_compile_features(strata-vision PRIVATE cxx_std_17)
+target_compile_definitions(strata-vision PRIVATE STRATA_VISION_VERSION="${STRATA_VISION_VERSION}")
 set_target_properties(strata-vision PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,7 +27,12 @@ class Table(unittest.TestCase):
         self.assertTrue(fam["models"]["UD-Q3_K_XL"]["memory_basis"].startswith("measured"))
         self.assertEqual(fam["file"], "Qwen4-35B-A3B-{q}-0000{i}-of-00002.gguf")
         self.assertEqual(fam["shards"], 2)
-        self.assertFalse(fam["vision"])
+        self.assertTrue(fam["vision"])
+        self.assertEqual(fam["mmproj"], "mmproj-BF16.gguf")
+        self.assertIn("mmproj-BF16.gguf", setup.QWEN4_FILES)
+        self.assertEqual(len(setup.QWEN4_FILES["mmproj-BF16.gguf"][1]), 64)
+        self.assertGreater(fam["vision_gb"], 0)
+        self.assertGreater(fam["vision_vram_gb"], 0)
         self.assertIn(32768, fam["contexts"])
         self.assertEqual(fam["arch"], "qwen4exp")
 
@@ -133,6 +139,109 @@ class ConfigParsing(unittest.TestCase):
         self.assertEqual(ch["family"], "qwen4")
         self.assertEqual(ch["model"], "UD-Q3_K_XL")
         self.assertEqual(ch["context"], 32768)
+
+
+class Vision(unittest.TestCase):
+    def choices(self, cfg):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "strata-qwen4-ud-q3_k_xl.json"
+            path.write_text(json.dumps(cfg), encoding="utf-8")
+            return setup.choices_from_config(path)
+
+    def _run_build_qwen4_vision(self, vision):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            eng = root / "engine-qwen4"
+            eng.mkdir()
+            (eng / "strata.exe").write_text("x", encoding="utf-8")
+            (eng / "BUILD.json").write_text(json.dumps({
+                "geometry": "q4_lite", "src": "eh", "archs": [86], "portable": False,
+            }), encoding="utf-8")
+            calls = []
+            install_calls = []
+            vcvars_calls = []
+
+            def fake_cmake(src, bdir, target, defs, vcvars, bat):
+                calls.append((target, vcvars, list(defs)))
+                out = Path(bdir) / "bin"
+                out.mkdir(parents=True, exist_ok=True)
+                (out / "strata-vision.exe").write_text("v", encoding="utf-8")
+
+            def fake_install(gpu, yes):
+                install_calls.append(gpu)
+                return ("/cuda/bin/nvcc.exe", "cuda-vcvars")
+
+            def fake_find_vcvars(cuda_v=None):
+                vcvars_calls.append(cuda_v)
+                return "any-vcvars"
+
+            with mock.patch.multiple(
+                setup,
+                ROOT=root,
+                WIN=True,
+                EXE="strata.exe",
+                VEXE="strata-vision.exe",
+                source_hash=lambda parts: "vh" if parts == setup.VISION_SOURCES else "eh",
+                source_version=lambda: "0.1.69",
+                get_llama_cpp=lambda vision=False: root / "llama",
+                install_build_tools=fake_install,
+                find_vcvars=fake_find_vcvars,
+                toolkit_root_defs=lambda nvcc: [],
+                host_compiler_defs=lambda cuda: [],
+                cuda_lib_dirs=lambda tk=13: [],
+                cmake_build=fake_cmake,
+                ok=lambda *a, **kw: None,
+                say=lambda *a, **kw: None,
+            ):
+                setup.build_qwen4_engine({"arch": 86, "archs": [86], "name": "RTX 3050"}, 13, True, False, vision)
+            return calls, install_calls, vcvars_calls
+
+    def test_the_vision_section_names_the_encoder_device(self):
+        base = {"exe": "engine-qwen4/strata", "args": ["--max-context", "32768"]}
+        cpu = self.choices({**base, "vision": {"exe": "e", "mmproj": "m", "gpu": False}})
+        gpu = self.choices({**base, "vision": {"exe": "e", "mmproj": "m", "gpu": True}})
+        none = self.choices(base)
+        self.assertEqual((cpu["family"], cpu["vision"]), ("qwen4", "cpu"))
+        self.assertEqual(gpu["vision"], "gpu")
+        self.assertEqual(none["vision"], "none")
+        self.assertEqual((cpu["model"], cpu["context"]), ("UD-Q3_K_XL", 32768))
+
+    def test_windows_vcvars_matches_vision_device(self):
+        cpu_calls, cpu_install, cpu_vcvars = self._run_build_qwen4_vision("cpu")
+        self.assertEqual(cpu_install, [])
+        self.assertEqual(cpu_vcvars, [None])
+        self.assertEqual(len(cpu_calls), 1)
+        self.assertEqual(cpu_calls[0][:2], ("strata-vision", "any-vcvars"))
+        self.assertIn("-DSTRATA_VISION_CUDA=OFF", cpu_calls[0][2])
+
+        gpu_calls, gpu_install, gpu_vcvars = self._run_build_qwen4_vision("gpu")
+        self.assertEqual(len(gpu_install), 1)
+        self.assertEqual(gpu_vcvars, [])
+        self.assertEqual(len(gpu_calls), 1)
+        self.assertEqual(gpu_calls[0][:2], ("strata-vision", "cuda-vcvars"))
+        self.assertIn("-DSTRATA_VISION_CUDA=ON", gpu_calls[0][2])
+
+
+class SourceHash(unittest.TestCase):
+    def test_the_engine_hash_does_not_follow_the_vision_pin(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "src").mkdir()
+            (root / "src" / "main.cpp").write_bytes(b"int main() { return 0; }\n")
+            with mock.patch.object(setup, "ROOT", root):
+                before = setup.source_hash(("src",))
+                with mock.patch.object(setup, "VISION_LLAMA_CPP_COMMIT", "0" * 40):
+                    self.assertEqual(setup.source_hash(("src",)), before)
+
+    def test_the_vision_hash_follows_the_vision_pin(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tools" / "vision").mkdir(parents=True)
+            (root / "tools" / "vision" / "strata_vision.cpp").write_bytes(b"// vision\n")
+            with mock.patch.object(setup, "ROOT", root):
+                before = setup.source_hash(("tools/vision",))
+                with mock.patch.object(setup, "VISION_LLAMA_CPP_COMMIT", "0" * 40):
+                    self.assertNotEqual(setup.source_hash(("tools/vision",)), before)
 
 
 if __name__ == "__main__":
