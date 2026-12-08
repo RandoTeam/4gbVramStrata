@@ -64,6 +64,8 @@ jobs:
         run: python -m unittest discover -s tools -p "test_setup_*.py"
 
       - name: Server, tokenizer and build-guard unit tests
+        env:
+          STRATA_GGUF_PY: ${{ github.workspace }}/third_party/strata-gguf-py
         run: >
           python -m unittest
           serve.test_inkling serve.test_laguna serve.test_frontend serve.test_models serve.test_model_selector
