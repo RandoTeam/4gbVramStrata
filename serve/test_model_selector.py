@@ -22,6 +22,7 @@ Skipped without node.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import types
@@ -31,6 +32,7 @@ from pathlib import Path
 from serve import basalt_state
 
 WEB = Path(__file__).resolve().parent / "web" / "app.js"
+CSS = Path(__file__).resolve().parent / "web" / "app.css"
 CLASSIC = Path(__file__).resolve().parent / "web-classic" / "app.js"
 
 
@@ -227,6 +229,130 @@ class LabelParity(unittest.TestCase):
     def test_appends_missing_context_and_never_duplicates_it(self):
         self.assertEqual(self._labels(self.web_label, self.CASES), self.EXPECTED)
         self.assertEqual(self._labels(self.classic_label, self.CASES), self.EXPECTED)
+
+
+class HeaderWiring(unittest.TestCase):
+    """The header's model controls: the endpoints the server serves, the error banner, and no stale Monitor state.
+
+    ``api/state/stream`` (the page's ``M``) runs only while the Monitor is open.  Chat and Settings read the header's
+    own ``/health`` + ``/api/models`` + ``/v1/status``, so a refused action must surface there, and a model switch must
+    drop the old snapshot instead of letting an earlier ``asleep``/``model`` reach the header again.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = WEB.read_text(encoding="utf-8")
+        cls.css = CSS.read_text(encoding="utf-8")
+
+    def _func(self, name, end):
+        return slice_between(self.src, f"function {name}(", end)
+
+    def test_model_controls_use_the_endpoints_the_server_serves(self):
+        self.assertIn('control("api/models/load"', self.src)
+        self.assertIn('control("api/models/unload"', self.src)
+        self.assertNotIn('"v1/load"', self.src)
+        self.assertNotIn('"v1/unload"', self.src)
+
+    def test_control_clears_the_previous_error_before_it_draws(self):
+        body = self._func("control", "// whether the models list shows")
+        self.assertLess(body.index("failed = null"), body.index('if (view === "monitor") draw();'))
+
+    def test_switched_drops_the_monitor_snapshot_and_announces_the_model(self):
+        body = self._func("switched", "window.refreshHeaderOnce")
+        self.assertIn("M = null;", body)
+        self.assertIn('CustomEvent("strata:model"', body)
+
+    def test_a_new_action_never_starts_from_an_old_refusal(self):
+        body = self._func("control", "// whether the models list shows")
+        self.assertRegex(body, r"if \(pending\) return;\s*failed = null;")
+
+    def test_draw_header_only_surfaces_a_refusal(self):
+        body = self._func("drawHeaderOnly", "// a switch landed")
+        self.assertIn('setState("error", failed.text)', body)
+
+    def test_draw_header_only_ignores_the_stopped_stream_outside_the_monitor(self):
+        body = self._func("drawHeaderOnly", "// a switch landed")
+        self.assertIn('const stale = view !== "monitor";', body)
+        self.assertIn("headerStatus", body)
+        self.assertIn("stale ? headLive : live", body)
+
+    def test_crumb_never_clips_the_picker_and_the_picker_shrinks(self):
+        rules = re.findall(r"\.crumb\s*\{([^}]*)\}", self.css)
+        self.assertTrue(rules, "no .crumb rule in app.css")
+        for rule in rules:
+            self.assertNotIn("overflow: hidden", rule)
+        [ms] = re.findall(r"\.ms\s*\{([^}]*)\}", self.css)[:1]
+        self.assertIn("min-width: 0", ms)
+        self.assertIn("flex: 0 1 auto", ms)
+        for rule in re.findall(r"\.ms\s*\{([^}]*)\}", self.css):
+            self.assertIn("flex: 0 1 auto", rule)
+
+    def test_draw_sleep_hides_after_unload_and_shows_when_loaded(self):
+        body = self._func("drawHeaderOnly", "// a switch landed")
+        self.assertIn('loaded ? "idle" : "unloaded"', body)
+        self.assertIn('"loading"', body)
+        status_src = slice_between(self.src, "const modelStatus =", "const modelError =")
+        sleep_src = slice_between(self.src, "function drawSleep(", "function drawHeaderOnly(")
+        prelude = """
+let $ = () => null, text = () => {};
+let headerStatus = null, headerHealth = null, pending = null, headerBusy = false, headerThinking = false;
+""" + status_src + "\n" + sleep_src + """
+function runCase(opts) {
+  const b = { hidden: false, disabled: false, dataset: {}, title: "", textContent: "" };
+  $ = id => id === "#sleep-btn" ? b : null;
+  text = (el, v) => { el.textContent = String(v); };
+  headerStatus = opts.headerStatus;
+  headerHealth = opts.headerHealth;
+  pending = opts.pending;
+  headerBusy = opts.headerBusy;
+  headerThinking = opts.headerThinking;
+  drawSleep(opts.models, opts.live, opts.eng);
+  return b;
+}
+const results = [
+  runCase({
+    models: [{ id: "m", status: "unloaded" }],
+    headerHealth: { loaded: false, model: "m" },
+    headerStatus: { model: "m", loaded: false, asleep: false, can_sleep: true },
+    pending: null, headerBusy: false, headerThinking: false,
+    live: { state: "unloaded", queued: 0 },
+    eng: { model: "m", loaded: false, asleep: false, can_sleep: true },
+  }),
+  runCase({
+    models: [{ id: "m", status: "unloaded" }],
+    headerHealth: { loaded: false, model: "m" },
+    headerStatus: { model: "m", loaded: false, asleep: false, can_sleep: true },
+    pending: null, headerBusy: false, headerThinking: false,
+    live: { state: "idle", queued: 0 },
+    eng: { model: "m", loaded: false, asleep: false, can_sleep: true },
+  }),
+  runCase({
+    models: [{ id: "m", status: "loading" }],
+    headerHealth: { loaded: false, model: "m" },
+    headerStatus: { model: "m", loaded: false, asleep: false, can_sleep: true },
+    pending: null, headerBusy: false, headerThinking: false,
+    live: { state: "loading", queued: 0 },
+    eng: { model: "m", loaded: false, asleep: false, can_sleep: true },
+  }),
+  runCase({
+    models: [{ id: "m", status: "loaded" }],
+    headerHealth: { loaded: true, model: "m" },
+    headerStatus: { model: "m", loaded: true, asleep: false, can_sleep: true },
+    pending: null, headerBusy: false, headerThinking: false,
+    live: { state: "idle", queued: 0 },
+    eng: { model: "m", loaded: true, asleep: false, can_sleep: true },
+  }),
+];
+console.log(JSON.stringify(results));
+"""
+        out = subprocess.run(["node", "-e", prelude], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        unloaded, stale_idle, loading, loaded = json.loads(out.stdout)
+        self.assertTrue(unloaded["hidden"])
+        self.assertTrue(stale_idle["hidden"])
+        self.assertTrue(loading["hidden"])
+        self.assertFalse(loaded["hidden"])
+        self.assertEqual(loaded["textContent"], "Sleep")
 
 
 if __name__ == "__main__":

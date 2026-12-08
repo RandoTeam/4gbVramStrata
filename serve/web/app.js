@@ -296,6 +296,9 @@ window.strataTab = () => view === "monitor" ? monTab : view;
 window.strataSetTab = setTab;
 function applyView() {
   document.body.dataset.view = view;
+  // the Monitor's stateStream stops on any other view, so its last frame is stale from here on: drop it instead of
+  // letting an earlier visit's sleep or model reach the header (Monitor refills it the moment it is shown again)
+  if (view !== "monitor") M = null;
   $("#view-chat").hidden = view !== "chat";
   $("#view-settings").hidden = view !== "settings";
   $("#view-monitor").hidden = view !== "monitor";
@@ -739,10 +742,12 @@ function setPicker(open) {
 }
 // a load or unload in flight: one post per click, the button or state word says so until the models list shows it took
 // (the model loading or loaded, or no longer loaded); a failed post restores the controls and shows the error in the header
+// the endpoints are Classic UI's proven ones: POST api/models/load {"model": name} and POST api/models/unload
 let pending = null, failed = null;
-const ACT = { "v1/load": ["Loading…", "Load failed"], "v1/unload": ["Unloading…", "Unload failed"], sleep: ["Sleeping…", "Sleep failed"], wake: ["Waking…", "Wake failed"] };
+const ACT = { "api/models/load": ["Loading…", "Load failed"], "api/models/unload": ["Unloading…", "Unload failed"], sleep: ["Sleeping…", "Sleep failed"], wake: ["Waking…", "Wake failed"] };
 function control(path, id) {
   if (pending) return;
+  failed = null;             // a new action clears the earlier refusal: its banner must not outlive the click
   const p = pending = { path, id, ok: false };
   if (view === "monitor") draw(); else drawHeaderOnly();
   fetch(path, { method: "POST", headers: authHeaders(),
@@ -751,6 +756,7 @@ function control(path, id) {
       if (!r.ok) throw new Error(await r.json().then(j => (j.error || {}).message, () => null) || `HTTP ${r.status}`);
       p.ok = true;             // the next reading of the models list settles it
       if (view !== "monitor") refreshHeaderOnce();
+      if (path === "api/models/load") switched();
     })
     .catch(e => {
       if (pending === p) pending = null;
@@ -771,14 +777,14 @@ function settle(models, fresh) {
     return;
   }
   const m = models.find(x => x.id === pending.id), v = m ? modelStatus(m) : null;
-  if ((pending.path === "v1/unload" ? v !== "loaded" : v === "loading" || (v === "loaded" && !m.asleep)) || (fresh && pending.ok)) pending = null;
+  if ((pending.path === "api/models/unload" ? v !== "loaded" : v === "loading" || (v === "loaded" && !m.asleep)) || (fresh && pending.ok)) pending = null;
 }
 function unloadView(models, live) {
   if (live.state === "loading") return { hidden: true };
   const m = models.find(x => modelStatus(x) === "loaded" && !x.asleep)
     || models.find(x => modelStatus(x) === "loaded" && x.parked_mib == null);
   if (!m) return { hidden: true };
-  if (pending) return { hidden: false, id: m.id, disabled: true, label: pending.path === "v1/unload" ? ACT["v1/unload"][0] : "Unload", title: "" };
+  if (pending) return { hidden: false, id: m.id, disabled: true, label: pending.path === "api/models/unload" ? ACT["api/models/unload"][0] : "Unload", title: "" };
   const busy = live.state === "reading" || live.state === "generating" || live.queued > 0;
   return { hidden: false, id: m.id, disabled: busy, label: "Unload", title: busy ? "A request is running or queued" : `Unload ${m.id}; the next request loads it again` };
 }
@@ -797,7 +803,7 @@ function buildPicker(root) {
   pop.onclick = e => {
     const o = e.target.closest(".opt"); if (!o || o.disabled) return;
     setPicker(false); btn.focus();
-    if (o.classList.contains("go")) control("v1/load", o.dataset.v);
+    if (o.classList.contains("go")) control("api/models/load", o.dataset.v);
   };
   root.onkeydown = e => {
     const opts = live(), k = opts.indexOf(document.activeElement);
@@ -848,7 +854,7 @@ function drawSleep(models, live, eng) {
   const asleep = live?.state === "asleep" || !!eng?.asleep || !!headerStatus?.asleep;
   const loaded = models.some(m => modelStatus(m) === "loaded")
     || (!!headerHealth?.loaded && !!headerHealth?.model)
-    || (!!live?.state && !["unloaded", "offline"].includes(live.state) && !!eng?.model);
+    || (!!live?.state && !["unloaded", "offline"].includes(live.state) && !!eng?.model && eng?.loaded !== false);
   b.hidden = !(canSleep && loaded && live?.state !== "loading");
   if (b.hidden) return;
   b.disabled = !!pending || live?.state === "reading" || live?.state === "generating" || (live?.queued || 0) > 0 || headerBusy || headerThinking;
@@ -857,31 +863,53 @@ function drawSleep(models, live, eng) {
   b.title = asleep ? "Wake the engine and restore its GPU RAM checkpoint" : "Checkpoint the engine and sleep to release GPU RAM";
 }
 function drawHeaderOnly() {
-  const models = headerModels, live = M?.live || {};
+  const models = headerModels;
+  // stateStream (M) runs only while the Monitor is open: on Chat or Settings it is stopped and its last frame can be
+  // stale (an earlier visit's "asleep", or the model switched away from). The header reads the fresh /health,
+  // /api/models and /v1/status instead, so it never repeats that old state.
+  const stale = view !== "monitor";
+  const live = stale ? {} : (M?.live || {});
+  const eng = stale ? (headerStatus || {}) : (M?.engine || {});
   const loading = models.some(m => modelStatus(m) === "loading" || modelStatus(m) === "starting");
-  const asleep = !!headerStatus?.asleep || !!M?.engine?.asleep || models.some(m => m.asleep);
+  const asleep = !!headerStatus?.asleep || (!stale && !!M?.engine?.asleep) || models.some(m => m.asleep);
   const healthLoaded = !!(headerHealth && headerHealth.loaded === true && headerHealth.model);
   const loaded = models.some(m => modelStatus(m) === "loaded" && !m.asleep) || (healthLoaded && !asleep);
   const broken = models.some(m => modelStatus(m) === "failed");
-  const shown = models.find(m => m.current)?.id || M?.engine?.model || models.find(m => modelStatus(m) === "loaded")?.id || headerHealth?.model || "";
+  const shown = models.find(m => m.current)?.id || (!stale && M?.engine?.model)
+    || models.find(m => modelStatus(m) === "loaded")?.id || headerHealth?.model || "";
   const shownModel = models.find(m => m.id === shown);
-  const stateText = pending && pending.path === "v1/load" ? ACT["v1/load"][0]
+  const stateText = pending && pending.path === "api/models/load" ? ACT["api/models/load"][0]
     : loading ? "Loading" : asleep ? "Asleep" : headerThinking ? "Thinking" : headerBusy ? "Generating"
     : broken && !loaded ? "Load failed" : loaded ? "Ready" : "No model";
-  const stateCode = pending && pending.path === "v1/load" || loading ? "loading"
+  const stateCode = pending && pending.path === "api/models/load" || loading ? "loading"
     : asleep ? "asleep" : headerThinking || headerBusy ? "generating" : broken && !loaded ? "error" : loaded ? "idle" : "offline";
-  setState(stateCode, stateText);
-  $("#state").title = models.map(modelError).filter(Boolean).join("\n");
+  // a refused load, unload, sleep or wake says so here too, not only in the Monitor: Chat and Settings show the same header
+  if (failed && Date.now() > failed.until) failed = null;
+  if (failed) { setState("error", failed.text); $("#state").title = failed.text; }
+  else { setState(stateCode, stateText); $("#state").title = models.map(modelError).filter(Boolean).join("\n"); }
   text($("#pct"), ""); $("#pct").hidden = true; $("#pbar").hidden = true;
   text($("#model"), modelLabel(shownModel) || shown);
   drawModels(models, shown);
-  drawUnload(models, { ...live, state: headerBusy ? "generating" : live.state || "idle", queued: live.queued || 0 });
-  drawSleep(models, live, M?.engine || {});
+  // Chat and Settings have no stateStream: feed the controls a state built from what the header just read
+  const headLive = { state: (pending?.path === "api/models/load" || loading) ? "loading" : headerBusy ? "generating" : asleep ? "asleep" : loaded ? "idle" : "unloaded", queued: 0 };
+  const hl = stale ? headLive : live;
+  drawUnload(models, { ...hl, state: headerBusy ? "generating" : hl.state || "idle", queued: hl.queued || 0 });
+  drawSleep(models, hl, eng);
   if (headerHealth) {
     $("#keyed").hidden = !headerHealth.api_key;
     $("#monitor").hidden = headerHealth.api_monitor === false;
   }
 }
+// a switch landed: the Monitor must not keep the previous model's engine facts under the new name, and the chat pane
+// reloads its own health/config (its requests carry the model name, and an old name switches back with switch_on_request)
+function switched() {
+  // the Monitor's snapshot belongs to the model that was just replaced: drop it, so neither a later Monitor visit nor
+  // the header can draw the old engine's asleep or model. The next state frame refills it, and the chat pane reloads
+  // its own health/config (its requests carry the model name, and an old name switches back with switch_on_request).
+  M = null;
+  document.dispatchEvent(new CustomEvent("strata:model", { detail: { id: pending?.id || "" } }));
+}
+window.refreshHeaderOnce = refreshHeaderOnce;
 async function refreshHeaderOnce() {
   clearTimeout(headerPoll); headerPoll = 0;
   let authRequired = false;
@@ -918,7 +946,7 @@ document.addEventListener("strata:chatstate", e => {
   headerBusy = !!s.busy; headerThinking = !!s.thinking;
   if (view !== "monitor") drawHeaderOnly();
 });
-$("#unload").addEventListener("click", e => control("v1/unload", e.currentTarget.dataset.v));
+$("#unload").addEventListener("click", e => control("api/models/unload", e.currentTarget.dataset.v));
 $("#sleep-btn").addEventListener("click", e => control(e.currentTarget.dataset.action || "sleep"));
 
 /* ---- the whole page ---- */
@@ -938,7 +966,7 @@ function draw() {
   $("#state").title = refused.length ? refused.map(f => `${f.model}: ${f.error}`).join("\n") : swTip;
   if (failed && Date.now() > failed.until) failed = null;
   if (failed) { setState("error", failed.text); $("#state").title = failed.text; }
-  else if (pending && pending.path === "v1/load") setState("loading", ACT["v1/load"][0]);
+  else if (pending && pending.path === "api/models/load") setState("loading", ACT["api/models/load"][0]);
   else if (up) setState("loading", `Checking models · ${up.checked} of ${up.total}`);
   else setState(live.state || "idle", weights ? "Loading" : ld ? "Waking up" : live.queued > 0 ? `${name} · ${live.queued} queued` : none ? models.some(m => modelStatus(m) === "failed") ? "Load failed" : "No model" : sw);
   const pct = weights && num(ld.percent) ? ld.percent : null;

@@ -59,12 +59,14 @@ td, th, .v, .num { font-family: var(--font-mono); font-variant-numeric: tabular-
 * { scrollbar-width: thin; scrollbar-color: var(--raised) transparent; }
 
 /* ---------- header: brand / model + Unload ......... state · host ---------- */
-.top { flex: none; position: relative; z-index: 20; display: flex; align-items: center; gap: 18px; height: var(--head); padding: 0 var(--pad-r) 0 var(--pad-l);
+/* the header wraps instead of pushing its right-hand controls off the viewport; the crumb keeps one row while it fits */
+.top { flex: none; position: relative; z-index: 20; display: flex; align-items: center; flex-wrap: wrap; column-gap: 18px; row-gap: 8px; height: auto; min-height: var(--head); padding: 8px var(--pad-r) 8px var(--pad-l);
   background: rgba(14, 17, 20, .97); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line-soft); }
 .brand { display: flex; align-items: center; gap: 11px; flex: none; min-width: 0; }
 .brand img { width: 28px; height: 28px; display: block; }
 .wordmark { font: 700 22px/1 var(--font-sans); letter-spacing: -.035em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crumb { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 0 1 auto; }
+/* never overflow: hidden here: the model picker's dropdown is a child and must stay unclipped when it opens */
+.crumb { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 0 1 auto; max-width: min(46vw, 640px); }
 .nav-views { display: flex; align-items: stretch; align-self: stretch; flex: none; gap: 2px; border-bottom: 1px solid var(--line); }
 .nav-views button[data-view] { position: relative; display: inline-flex; align-items: center; padding: 0 12px; border-bottom: 2px solid transparent; color: var(--fg-2); font: 500 13px/1 var(--font-sans); white-space: nowrap; }
 .nav-views button[data-view]:hover { color: var(--fg); }
@@ -73,10 +75,11 @@ td, th, .v, .num { font-family: var(--font-mono); font-variant-numeric: tabular-
 .ui-switch:hover { border-color: var(--accent-line); color: var(--fg); }
 
 .crumb-sep { color: var(--raised); font: 300 24px/1 var(--font-sans); flex: none; }
-.model { font: 500 14px/1 var(--font-mono); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ms { position: relative; min-width: 0; }
-.ms > button { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 10px; margin-left: -10px; border-radius: 6px; font: 500 14px/1.2 var(--font-mono); white-space: nowrap; }
-.ms > button > span { overflow: hidden; text-overflow: ellipsis; }
+.model { flex: 0 1 auto; font: 500 14px/1 var(--font-mono); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the picker is the one shrinkable item in the crumb: its button fills it, and only the label inside is truncated */
+.ms { position: relative; flex: 0 1 auto; min-width: 0; max-width: clamp(140px, 28vw, 340px); }
+.ms > button { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 100%; min-width: 0; padding: 8px 10px; margin-left: 0; border-radius: 6px; font: 500 14px/1.2 var(--font-mono); white-space: nowrap; }
+.ms > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms > button::after { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--fg-3); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .ms > button:hover, .ms[data-open] > button { background: var(--surface); }
 .ms[data-open] > button::after { transform: translateY(1px) rotate(-135deg); }
@@ -101,7 +104,7 @@ td, th, .v, .num { font-family: var(--font-mono); font-variant-numeric: tabular-
 
 .sp { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; min-width: 0; max-width: 100%; }
 .lab { display: flex; align-items: center; gap: 9px; }
-.state { font: 500 13px/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.state { font: 500 13px/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: clamp(140px, 24vw, 280px); }
 .state[data-s="generating"], .state[data-s="reading"] { color: var(--accent); }
 .state[data-s="offline"], .state[data-s="error"] { color: var(--err); }
 .state[data-s="asleep"] { color: var(--fg-3); }
@@ -458,7 +461,6 @@ a.tot { color: inherit; text-decoration: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 /* ---------- smaller windows ---------- */
-@media (min-width: 761px) { .crumb { flex-shrink: 0; max-width: 46vw; } .ms { flex: none; } .ms > button { max-width: none; } }
 @media (max-height: 760px) {
   body[data-view="monitor"] { height: auto; min-height: 100vh; }
   body[data-view="monitor"] main { flex: none; min-height: 0; }
@@ -475,13 +477,15 @@ a.tot { color: inherit; text-decoration: none; }
   .scard.half .secs, .scard.quarter .secs { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
   .scards, .hw, .gpus.rich, .gpu.one, .gpu.two { height: auto; }
 }
-/* tablet: the header wraps and the model crumb truncates instead of overflowing at 768 px */
-@media (max-width: 1000px) {
-  .top { flex-wrap: wrap; height: auto; min-height: var(--head); padding-top: 10px; padding-bottom: 10px; }
-  .where { display: none; }
-  .crumb { flex: 1 1 auto; min-width: 0; max-width: none; overflow: hidden; }
-  .ms { flex: 0 1 auto; min-width: 0; }
-  .ms > button { max-width: 100%; }
+/* laptop and tablet: the model row takes its own line, so the tabs and Classic UI always stay inside the viewport */
+@media (min-width: 1121px) {
+  /* one row: the crumb shrinks (its label truncates) instead of pushing a control onto a wrapped line */
+  .top { flex-wrap: nowrap; }
+}
+@media (max-width: 1120px) {
+  .where#host { display: none; }
+  .crumb { order: 3; flex: 1 0 100%; max-width: none; gap: 10px; }
+  .ms { flex: 0 1 auto; }
   .sp { margin-left: auto; }
   .mon { height: auto; min-height: calc(100vh - var(--head) - var(--foot)); }
 }
@@ -490,8 +494,8 @@ a.tot { color: inherit; text-decoration: none; }
   .top { flex-wrap: wrap; height: auto; padding-top: 12px; padding-bottom: 12px; gap: 10px 12px; }
   .crumb { order: 3; flex: 1 0 100%; gap: 10px; }
   .crumb-sep, .where { display: none; }
-  .ms { flex: 0 1 auto; }
-  .ms > button { margin-left: -10px; max-width: calc(100% + 10px); }
+  .ms { flex: 0 1 auto; max-width: 100%; }
+  .ms > button { margin-left: 0; max-width: 100%; }
   .wordmark { font-size: 20px; }
   .ms .pop { left: 0; min-width: 0; width: calc(100vw - 32px); }
   .hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 24px; padding: 14px 0 16px; }

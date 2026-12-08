@@ -1500,6 +1500,12 @@ function onTab(tab) {
   else if (tab === "settings") { renderSettings(); loadSettings(); }
 }
 document.addEventListener("strata:tabchange", e => onTab(e.detail && e.detail.tab));
+// a model switch made in the header: every request from this pane names the model, so its facts must follow the server
+// (an old name would switch the server back under switch_on_request), and so must the settings pane when it is open
+document.addEventListener("strata:model", () => {
+  loadHealth(); loadCfg(); loadExtras(); loadMcp();
+  if (lastTab === "settings") loadSettings();
+});
 const startTab = typeof window.strataTab === "function" ? window.strataTab() : null;
 if (startTab === "chat" || startTab === "settings") onTab(startTab);
 const authForm = document.getElementById("auth");

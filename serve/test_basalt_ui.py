@@ -17,6 +17,7 @@ from serve.server import (
     ByteTokenizer,
     ChatTemplate,
     MockEngine,
+    ModelBusy,
     Service,
     serve,
 )
@@ -551,6 +552,50 @@ class HttpApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 415)
 
+    # -- sleep / wake refusals -------------------------------------------
+
+    def _sleep_or_wake_error(self, path, result, refused=""):
+        """POST a control path whose Service call answers ``result``; return (status, body, message)."""
+        self.svc.sleep_refused = refused
+        if path == "/sleep":
+            self.svc.sleep = lambda external=False: result
+        else:
+            self.svc.wake = lambda: result
+        status, headers, raw = self.post_json(path, {})
+        self.assertIn("application/json", headers.get("content-type", ""))
+        body = json.loads(raw)
+        self.assertNotEqual(status, 200)
+        message = (body.get("error") or {}).get("message") or ""
+        self.assertTrue(message.strip(), f"{path} {result}: empty error.message in {body}")
+        return status, body, message
+
+    def test_sleep_refusals_carry_the_reason(self):
+        ram = "RAM: 900 MiB free, 3000 MiB of GPU state to hold and 512 MiB to keep"
+        status, body, message = self._sleep_or_wake_error("/sleep", "no ram", ram)
+        self.assertEqual(status, 503)
+        self.assertEqual(body["status"], "no ram")
+        self.assertIn(ram, message)                 # the diagnostic itself, not only "no ram"
+
+        status, body, message = self._sleep_or_wake_error("/sleep", "unsupported")
+        self.assertEqual(status, 501)
+        self.assertIn("cannot sleep", message)
+
+        status, body, message = self._sleep_or_wake_error("/sleep", "busy")
+        self.assertEqual(status, 409)
+        self.assertIn("request is running", message)
+
+    def test_sleep_is_501_when_the_engine_cannot_sleep(self):
+        status, headers, raw = self.post_json("/sleep", {})   # MockEngine has no sleep/can_sleep
+        self.assertEqual(status, 501)
+        self.assertIn("application/json", headers.get("content-type", ""))
+        message = (json.loads(raw).get("error") or {}).get("message", "")
+        self.assertIn("cannot sleep", message)
+
+    def test_wake_refusals_carry_a_reason(self):
+        status, body, message = self._sleep_or_wake_error("/wake", "busy")
+        self.assertEqual(status, 409)
+        self.assertIn("request is running", message)
+
     # -- static ----------------------------------------------------------
 
     def test_static_assets_and_path_traversal(self):
@@ -564,6 +609,87 @@ class HttpApiTests(unittest.TestCase):
         status, _, _ = self.get("/web/..%2Fserver.py")
         self.assertEqual(status, 404)
 
+
+
+class SwitchModelWakeTests(unittest.TestCase):
+    """Picking the model that is already current is a wake, not a load: ``ensure_loaded()`` refuses while the model
+    sleeps (``external_sleep``), so a header pick of the sleeping model used to answer 503 instead of waking it."""
+
+    def setUp(self):
+        tok = ByteTokenizer()
+        self.svc = Service(MockEngine(tok, "x"), tok, ChatTemplate(TEMPLATE))
+        self.target = {"id": "gemma-4-26b-a4b-qat-ud-q4_k_xl",
+                       "config": "strata-gemma4-qat-ud-q4_k_xl.json",
+                       "current": True, "status": "loaded"}
+        self.calls = []
+        self.svc.models = lambda: [dict(self.target)]
+        self.svc.load = lambda: self.calls.append("load")
+        self.svc.wake = lambda: (self.calls.append("wake"), "awake")[1]
+
+    def tearDown(self):
+        for closer in (getattr(self.svc, "ui_state", None) and self.svc.ui_state.close,
+                       getattr(self.svc, "close", None)):
+            if closer is None:
+                continue
+            try:
+                closer()
+            except Exception:
+                pass
+
+    def test_a_sleeping_current_model_is_woken_not_loaded(self):
+        for field in ("engine", "external"):
+            with self.subTest(sleep=field):
+                self.calls.clear()
+                self.svc.engine.asleep = field == "engine"
+                self.svc.external_sleep = field == "external"
+                out = self.svc.switch_model(self.target["id"])
+                self.assertEqual(self.calls, ["wake"])
+                self.assertEqual(out["status"], "loaded")
+                self.assertTrue(out["current"])
+
+    def test_a_busy_wake_is_reported_as_model_busy(self):
+        self.svc.engine.asleep = True
+        self.svc.wake = lambda: "busy"
+        with self.assertRaises(ModelBusy):
+            self.svc.switch_model(self.target["id"])
+        self.assertEqual(self.calls, [])
+
+
+class SleepRefusalReasonTests(unittest.TestCase):
+    """A refused sleep keeps the engine's own reason, and a wake clears it: POST /sleep answers with that text."""
+
+    def setUp(self):
+        tok = ByteTokenizer()
+        self.svc = Service(MockEngine(tok, "x"), tok, ChatTemplate(TEMPLATE))
+        self.svc.engine.can_sleep = lambda: True
+        self.svc.engine.alive = lambda: True
+        self.svc.engine.asleep = False
+        self.ram = "RAM: 900 MiB free, 3000 MiB of GPU state to hold and 512 MiB to keep"
+
+        def no_room(ram_check=None):
+            raise ValueError(self.ram)
+
+        self.svc.engine.sleep = no_room
+
+    def tearDown(self):
+        for closer in (getattr(self.svc, "ui_state", None) and self.svc.ui_state.close,
+                       getattr(self.svc, "close", None)):
+            if closer is None:
+                continue
+            try:
+                closer()
+            except Exception:
+                pass
+
+    def test_a_ram_refusal_keeps_the_engines_message(self):
+        self.assertEqual(self.svc.sleep(), "no ram")
+        self.assertEqual(self.svc.sleep_refused, self.ram)
+
+    def test_a_wake_clears_the_previous_refusal(self):
+        self.svc.sleep_refused = "an older refusal"
+        self.svc.ensure_loaded = lambda: None
+        self.assertEqual(self.svc.wake(), "awake")
+        self.assertEqual(self.svc.sleep_refused, "")
 
 
 class HardwareAndPartTests(unittest.TestCase):

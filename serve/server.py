@@ -3882,6 +3882,7 @@ class Service:
         self.idle_sleep_thread = None
         self.external_sleep = False
         self.sleep_refused_at = None
+        self.sleep_refused = ""                          # why the last POST /sleep was refused (the endpoint reports it)
         self.stopping = threading.Event()
         self.vram_cv = threading.Condition()
         self.vram_queued = None
@@ -4176,7 +4177,13 @@ class Service:
         if target is None:
             raise KeyError(name)
         if target["current"] and not reload:
-            self.load()
+            # a sleeping model is woken, not loaded: ensure_loaded() refuses while external_sleep is set, and an explicit
+            # pick from the header (or POST /v1/load naming it) is exactly the "wake it" request
+            if getattr(self.engine, "asleep", False) is True or getattr(self, "external_sleep", False):
+                if self.wake() != "awake":
+                    raise ModelBusy("a request is running; wake the model when it has finished")
+            else:
+                self.load()
             return {**target, "status": "loaded"}
         if target["status"] == "unavailable":
             raise ValueError(f"{target['id']} cannot be loaded: {target['problem']}")
@@ -4771,8 +4778,10 @@ class Service:
             except ValueError as e:
                 if idle_for is not None:
                     self.sleep_refused_at = self.last_request_at or self.started_at
+                self.sleep_refused = str(e)              # the endpoint answers with this, not a bare "no ram"
                 print(f"[strata] warning: the model stays awake ({e})", flush=True)
                 return "no ram" if "RAM" in str(e) else "unsupported"
+            self.sleep_refused = ""
             if external:
                 self.external_sleep = True
                 if self.vision is not None and hasattr(self.vision, "unload"):
@@ -4795,6 +4804,7 @@ class Service:
             self.external_sleep = False
             self.ensure_loaded()
             self.last_request_at = time.time()
+            self.sleep_refused = ""
             return "awake"
         except Exception:
             self.external_sleep = held
@@ -8314,6 +8324,18 @@ def make_handler(svc: Service):
                     svc._poke_ui()
                     code = (200 if result in ("asleep", "awake") else 409 if result == "busy"
                             else 501 if result == "unsupported" else 503)
+                    if code != 200:
+                        # the reason, not only the word: the page shows "Sleep failed: <message>" in its header
+                        why = (getattr(svc, "sleep_refused", "") or "").strip() if path == "/sleep" else ""
+                        said = {"busy": "a request is running or queued; try again when it has finished",
+                                "not loaded": "no model is loaded",
+                                "unsupported": "this model cannot sleep here",
+                                "awake": "", "asleep": ""}.get(result, "")
+                        message = f"{said}: {why}" if said and why else (why or said or f"the model is {result}")
+                        self._json(code, {"status": result,
+                                          "error": {"type": "server_error" if code >= 500 else "invalid_request_error",
+                                                    "message": message}})
+                        return
                     self._json(code, {"status": result})
                     return
                 if path == "/v1/vram":                       # #533: give VRAM back to other programs, or take it
