@@ -118,7 +118,7 @@ class WebSelector(unittest.TestCase):
 
     @staticmethod
     def _node(js):
-        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
         if out.returncode != 0:
             raise AssertionError(out.stderr)
         return json.loads(out.stdout)
@@ -216,7 +216,7 @@ class LabelParity(unittest.TestCase):
     @staticmethod
     def _labels(prelude, cases):
         js = prelude + f"const cases = {json.dumps(cases)};\n" + "console.log(JSON.stringify(cases.map(modelLabel)));"
-        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
         if out.returncode != 0:
             raise AssertionError(out.stderr)
         return json.loads(out.stdout)
@@ -345,7 +345,7 @@ const results = [
 ];
 console.log(JSON.stringify(results));
 """
-        out = subprocess.run(["node", "-e", prelude], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "-"], input=prelude, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         unloaded, stale_idle, loading, loaded = json.loads(out.stdout)
         self.assertTrue(unloaded["hidden"])
