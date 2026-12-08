@@ -989,65 +989,187 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
         if (read_file(vocab_file(), raw) && raw.size() >= 4 && raw.size() % 4 == 0) {
             n_dvocab_ = (int64_t) (raw.size() / 4);
             const int64_t row_bytes = (int64_t) head->row_bytes();   // a vocabulary row of the native head
-            // #5841: --mtp-q4 head/all rewrites the subset as Q4_0 rows in place; a head in IQ4_XS has the narrower row, so the buffer takes the wider one
-            const int64_t head_cap = strata::core::mtp_draft_head_row_cap(row_bytes, g_->n_embd, q4_head_);
-            if (cudaMalloc((void**) &dvocab_, raw.size()) != cudaSuccess ||
-                cudaMalloc((void**) &dhead_, (size_t) (n_dvocab_ * head_cap)) != cudaSuccess) {
-                err = "mtp: the draft head does not fit";
-                draft_head_hint(n_dvocab_, row_bytes);
-                return false;
-            }
-            cudaMemcpy(dvocab_, raw.data(), raw.size(), cudaMemcpyHostToDevice);
-            dvocab_host_.resize((size_t) n_dvocab_);
-            std::memcpy(dvocab_host_.data(), raw.data(), raw.size());
-            const int head_dev = head->device();
-            if (head_dev >= 0 && head_dev != device_) {
-                // the main head is on another card (the drafter on the first stage of a layer split, 0.1.44): the rows are
-                // gathered where the head is and the subset copied over once
-                void* tmp = nullptr;
-                int32_t* dv = nullptr;
-                bool ok_x = true;
-                {
-                    const OnDevice on_head(head_dev);
-                    ok_x = cudaMalloc((void**) &tmp, (size_t) (n_dvocab_ * row_bytes)) == cudaSuccess &&
-                           cudaMalloc((void**) &dv, raw.size()) == cudaSuccess &&
-                           cudaMemcpy(dv, raw.data(), raw.size(), cudaMemcpyHostToDevice) == cudaSuccess;
-                    if (ok_x) {
-                        strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dv, n_dvocab_,
-                                                     (uint8_t*) tmp, nullptr);
-                        ok_x = cudaDeviceSynchronize() == cudaSuccess;
+            // --mtp-q4 head/all with a quantizer: the subset is gathered a chunk at a time, quantized to Q4_0 on the host
+            // and uploaded once, so it is allocated at its Q4_0 width (mtp_draft_head_final_row_bytes) and the temporary
+            // VRAM never exceeds one chunk - the resident buffer is not the wider of the two rows (#5841) but the Q4_0 one.
+            bool q4_direct = false;
+#if defined(STRATA_MTP_Q4)
+            const int64_t out_row = strata::core::mtp_draft_head_final_row_bytes(row_bytes, g_->n_embd, q4_head_);
+            if (q4_head_ && g_->n_embd > 0 && g_->n_embd % 32 == 0) {
+                q4_direct = true;
+                constexpr int64_t kChunkRows = 4096;
+                const int64_t chunk_cap = std::min<int64_t>(n_dvocab_, kChunkRows);
+                const int head_dev = head->device();
+                std::vector<uint8_t> dst((size_t) n_dvocab_ * (size_t) out_row), chunk_src;
+                std::vector<float> frow((size_t) g_->n_embd);
+                bool fmt_ok = true;
+                bool ok = cudaMalloc((void**) &dvocab_, raw.size()) == cudaSuccess &&
+                          cudaMemcpy(dvocab_, raw.data(), raw.size(), cudaMemcpyHostToDevice) == cudaSuccess;
+                if (!ok) {
+                    (void) cudaGetLastError();
+                    if (dvocab_) cudaFree(dvocab_);
+                    dvocab_ = nullptr;
+                    dvocab_host_.clear();
+                    err = "mtp: the draft head does not fit";
+                    draft_head_hint(n_dvocab_, out_row);
+                    return false;
+                }
+                dvocab_host_.resize((size_t) n_dvocab_);
+                std::memcpy(dvocab_host_.data(), raw.data(), raw.size());
+                if (head_dev >= 0 && head_dev != device_) {
+                    // the main head is on another card (the drafter on the first stage of a layer split, 0.1.44): each chunk
+                    // is gathered and read back where the head is, and both temporaries are freed there
+                    void* tmp = nullptr;
+                    int32_t* dv_chunk = nullptr;
+                    {
+                        const OnDevice on_head(head_dev);
+                        ok = cudaMalloc((void**) &tmp, (size_t) chunk_cap * (size_t) row_bytes) == cudaSuccess &&
+                             cudaMalloc((void**) &dv_chunk, (size_t) chunk_cap * sizeof(int32_t)) == cudaSuccess;
+                        for (int64_t off = 0; ok && off < n_dvocab_; off += kChunkRows) {
+                            const int64_t cn = std::min<int64_t>(kChunkRows, n_dvocab_ - off);
+                            chunk_src.resize((size_t) cn * (size_t) row_bytes);
+                            ok = cudaMemcpy(dv_chunk, raw.data() + (size_t) off * sizeof(int32_t),
+                                            (size_t) cn * sizeof(int32_t), cudaMemcpyHostToDevice) == cudaSuccess;
+                            if (ok) {
+                                strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dv_chunk, cn,
+                                                             (uint8_t*) tmp, nullptr);
+                                ok = cudaDeviceSynchronize() == cudaSuccess &&
+                                     cudaMemcpy(chunk_src.data(), tmp, (size_t) cn * (size_t) row_bytes,
+                                                cudaMemcpyDeviceToHost) == cudaSuccess;
+                            }
+                            for (int64_t r = 0; ok && r < cn; ++r) {
+                                if (!mtp_to_float(head->type(), chunk_src.data() + (size_t) r * (size_t) row_bytes,
+                                                  frow.data(), g_->n_embd)) { fmt_ok = false; ok = false; break; }
+                                mtp_quant_q4_0(frow.data(), dst.data() + (size_t) (off + r) * (size_t) out_row,
+                                               g_->n_embd);
+                            }
+                        }
+                        if (tmp) cudaFree(tmp);
+                        if (dv_chunk) cudaFree(dv_chunk);
                     }
-                }
-                ok_x = ok_x && cudaMemcpy(dhead_, tmp, (size_t) (n_dvocab_ * row_bytes), cudaMemcpyDeviceToDevice) == cudaSuccess;
-                {
-                    const OnDevice on_head(head_dev);
+                } else {
+                    // the head and the drafter share a card: the chunk is gathered there and freed before the subset's own
+                    // allocation, so the temporary never meets the resident buffer
+                    void* tmp = nullptr;
+                    ok = cudaMalloc((void**) &tmp, (size_t) chunk_cap * (size_t) row_bytes) == cudaSuccess;
+                    for (int64_t off = 0; ok && off < n_dvocab_; off += kChunkRows) {
+                        const int64_t cn = std::min<int64_t>(kChunkRows, n_dvocab_ - off);
+                        chunk_src.resize((size_t) cn * (size_t) row_bytes);
+                        strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dvocab_ + off, cn,
+                                                     (uint8_t*) tmp, nullptr);
+                        ok = cudaDeviceSynchronize() == cudaSuccess &&
+                             cudaMemcpy(chunk_src.data(), tmp, (size_t) cn * (size_t) row_bytes, cudaMemcpyDeviceToHost) ==
+                                 cudaSuccess;
+                        for (int64_t r = 0; ok && r < cn; ++r) {
+                            if (!mtp_to_float(head->type(), chunk_src.data() + (size_t) r * (size_t) row_bytes,
+                                              frow.data(), g_->n_embd)) { fmt_ok = false; ok = false; break; }
+                            mtp_quant_q4_0(frow.data(), dst.data() + (size_t) (off + r) * (size_t) out_row, g_->n_embd);
+                        }
+                    }
                     if (tmp) cudaFree(tmp);
-                    if (dv) cudaFree(dv);
                 }
-                if (!ok_x) { err = "mtp: the draft head's rows could not be copied from the head's card"; return false; }
-            } else {
-                strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dvocab_, n_dvocab_, dhead_, nullptr);
-            }
-            cudaDeviceSynchronize();
-            vram_ += (uint64_t) (n_dvocab_ * head_cap) + raw.size();
-            std::fprintf(stderr, "strata mtp: draft head over %lld tokens (%.1f MiB)\n", (long long) n_dvocab_,
-                         (double) (n_dvocab_ * row_bytes) / 1048576.0);
-            dhead_type_ = head->type();
-            dhead_plain_ = !q4_head_;
-            if (q4_head_ && !make_q4_head(err)) return false;
-            if (dhead_type_ == 14 && strata::kernels::native_q6_k_packed_enabled()) {   // STRATA_Q6_PACKED=1
+                if (!ok) {
+                    (void) cudaGetLastError();
+                    cudaFree(dvocab_);
+                    dvocab_ = nullptr;
+                    dvocab_host_.clear();
+                    err = fmt_ok ? "mtp: the draft head's rows could not be gathered"
+                                 : "mtp: --mtp-q4 cannot read the head's format";
+                    return false;
+                }
+                if (cudaMalloc((void**) &dhead_, (size_t) (n_dvocab_ * out_row)) != cudaSuccess) {
+                    (void) cudaGetLastError();
+                    cudaFree(dvocab_);
+                    dvocab_ = nullptr;
+                    dvocab_host_.clear();
+                    err = "mtp: the draft head does not fit";
+                    draft_head_hint(n_dvocab_, out_row);
+                    return false;
+                }
+                if (cudaMemcpy(dhead_, dst.data(), dst.size(), cudaMemcpyHostToDevice) != cudaSuccess ||
+                    cudaDeviceSynchronize() != cudaSuccess) {
+                    (void) cudaGetLastError();
+                    cudaFree(dhead_);
+                    dhead_ = nullptr;
+                    cudaFree(dvocab_);
+                    dvocab_ = nullptr;
+                    dvocab_host_.clear();
+                    err = "mtp: writing the draft head";
+                    return false;
+                }
+                vram_ += (uint64_t) (n_dvocab_ * out_row) + raw.size();
+                dhead_type_ = GGML_Q4_0;
                 dhead_plain_ = false;
-                strata::kernels::native_q6_k_pack(dhead_, (int) (row_bytes / 210) * 256, (int) n_dvocab_,
-                                                  "MTP draft head");
+                // "was": the buffer #5841's cap sized for this subset (the head's own row, or the wider Q4_0 one)
+                std::fprintf(stderr,
+                             "strata mtp: --mtp-q4: draft head over %lld tokens as Q4_0 (%.1f MiB resident, was %.1f)\n",
+                             (long long) n_dvocab_, (double) (n_dvocab_ * out_row) / 1048576.0,
+                             (double) (n_dvocab_ *
+                                       strata::core::mtp_draft_head_row_cap(row_bytes, g_->n_embd, q4_head_)) /
+                                 1048576.0);
             }
-            // STRATA_MTP_Q8_SM60=1: the subset on the Pascal GEMV like the main head, but packed in place - nothing but
-            // record_rest's native_mmvq reads it (the prompt path never does), and a copy would cost its size again
-            if (dhead_type_ == GGML_Q8_0 && owns_draft_head_ && mtp_q8_sm60() && row_bytes == g_->n_embd / 32 * 34 &&
-                strata::kernels::native_q8_0_sm60_pack_in_place(dhead_, (int) g_->n_embd, (int) n_dvocab_,
-                                                                "MTP draft head"))
-{
-                dhead_plain_ = false;
-                std::fprintf(stderr, "strata mtp: the draft head on the Pascal Q8_0 GEMV (STRATA_MTP_Q8_SM60=1)\n");
+#endif
+            if (!q4_direct) {
+                // #5841: --mtp-q4 head/all rewrites the subset as Q4_0 rows in place; a head in IQ4_XS has the narrower row, so the buffer takes the wider one
+                const int64_t head_cap = strata::core::mtp_draft_head_row_cap(row_bytes, g_->n_embd, q4_head_);
+                if (cudaMalloc((void**) &dvocab_, raw.size()) != cudaSuccess ||
+                    cudaMalloc((void**) &dhead_, (size_t) (n_dvocab_ * head_cap)) != cudaSuccess) {
+                    err = "mtp: the draft head does not fit";
+                    draft_head_hint(n_dvocab_, row_bytes);
+                    return false;
+                }
+                cudaMemcpy(dvocab_, raw.data(), raw.size(), cudaMemcpyHostToDevice);
+                dvocab_host_.resize((size_t) n_dvocab_);
+                std::memcpy(dvocab_host_.data(), raw.data(), raw.size());
+                const int head_dev = head->device();
+                if (head_dev >= 0 && head_dev != device_) {
+                    // the main head is on another card (the drafter on the first stage of a layer split, 0.1.44): the rows are
+                    // gathered where the head is and the subset copied over once
+                    void* tmp = nullptr;
+                    int32_t* dv = nullptr;
+                    bool ok_x = true;
+                    {
+                        const OnDevice on_head(head_dev);
+                        ok_x = cudaMalloc((void**) &tmp, (size_t) (n_dvocab_ * row_bytes)) == cudaSuccess &&
+                               cudaMalloc((void**) &dv, raw.size()) == cudaSuccess &&
+                               cudaMemcpy(dv, raw.data(), raw.size(), cudaMemcpyHostToDevice) == cudaSuccess;
+                        if (ok_x) {
+                            strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dv, n_dvocab_,
+                                                         (uint8_t*) tmp, nullptr);
+                            ok_x = cudaDeviceSynchronize() == cudaSuccess;
+                        }
+                    }
+                    ok_x = ok_x && cudaMemcpy(dhead_, tmp, (size_t) (n_dvocab_ * row_bytes), cudaMemcpyDeviceToDevice) == cudaSuccess;
+                    {
+                        const OnDevice on_head(head_dev);
+                        if (tmp) cudaFree(tmp);
+                        if (dv) cudaFree(dv);
+                    }
+                    if (!ok_x) { err = "mtp: the draft head's rows could not be copied from the head's card"; return false; }
+                } else {
+                    strata::kernels::gather_rows((const uint8_t*) head->weights(), row_bytes, dvocab_, n_dvocab_, dhead_, nullptr);
+                }
+                cudaDeviceSynchronize();
+                vram_ += (uint64_t) (n_dvocab_ * head_cap) + raw.size();
+                std::fprintf(stderr, "strata mtp: draft head over %lld tokens (%.1f MiB)\n", (long long) n_dvocab_,
+                             (double) (n_dvocab_ * row_bytes) / 1048576.0);
+                dhead_type_ = head->type();
+                dhead_plain_ = !q4_head_;
+                if (q4_head_ && !make_q4_head(err)) return false;
+                if (dhead_type_ == 14 && strata::kernels::native_q6_k_packed_enabled()) {   // STRATA_Q6_PACKED=1
+                    dhead_plain_ = false;
+                    strata::kernels::native_q6_k_pack(dhead_, (int) (row_bytes / 210) * 256, (int) n_dvocab_,
+                                                      "MTP draft head");
+                }
+                // STRATA_MTP_Q8_SM60=1: the subset on the Pascal GEMV like the main head, but packed in place - nothing but
+                // record_rest's native_mmvq reads it (the prompt path never does), and a copy would cost its size again
+                if (dhead_type_ == GGML_Q8_0 && owns_draft_head_ && mtp_q8_sm60() && row_bytes == g_->n_embd / 32 * 34 &&
+                    strata::kernels::native_q8_0_sm60_pack_in_place(dhead_, (int) g_->n_embd, (int) n_dvocab_,
+                                                                    "MTP draft head"))
+                {
+                    dhead_plain_ = false;
+                    std::fprintf(stderr, "strata mtp: the draft head on the Pascal Q8_0 GEMV (STRATA_MTP_Q8_SM60=1)\n");
+                }
             }
         }
     }

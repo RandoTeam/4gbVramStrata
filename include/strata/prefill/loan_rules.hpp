@@ -24,6 +24,13 @@ constexpr int64_t walk_chunk(int64_t tokens, int64_t chunk, int64_t floor) {
     return (tokens > 0 && chunk > 0 && tokens < floor && chunk >= floor) ? floor - 1 : chunk;
 }
 
+/// Minimum slots an explicit `--prefill N` loan leaves behind in the expert cache (never above 16 when the
+/// global floor is higher, matching request-time `fits_one` so startup `plan_lend` sizes the RAM lend region for
+/// slots that will actually be borrowed on small-VRAM cards).
+constexpr int64_t explicit_lend_keep(int64_t lend_keep) {
+    return lend_keep < 16 ? lend_keep : 16;
+}
+
 // The tail of a lent fused layout.  A layout laid out for chunks at or above the floor (the fused MoE buffers) also
 // holds MMQ's rows for a chunk BELOW the floor, which runs staged in the same buffers.  Sizing that for floor - 1
 // tokens costs expert slots on every prompt, whatever its own chunks are (a floor of 3,584 against 1,024: about 289 MB,

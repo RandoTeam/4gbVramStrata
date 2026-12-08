@@ -11654,9 +11654,12 @@ int main(int argc, char** argv) {
             chunk = c;
             return slots_for(c);
         }
+        // an explicit --prefill only has to fit: the keep floor is the request-time one (fits_one), never the 128-slot
+        // auto floor, so plan_lend sizes the RAM lend region for the slots the request will actually borrow
+        const int64_t keep = strata::prefill::loan_rules::explicit_lend_keep(g_lend_keep);
         for (int64_t c = chunk; c >= 128; c /= 2) {
             const int64_t k = slots_for(c);
-            if (k + g_lend_keep <= xcache.slots()) { chunk = c; return k; }
+            if (k > 0 && k + keep <= xcache.slots()) { chunk = c; return k; }
         }
         return 0;
     };
@@ -12734,7 +12737,7 @@ int main(int argc, char** argv) {
                 // An explicit --prefill chunk only has to fit: when the 128-slot floor would refuse it, leave 16
                 // and lend the rest, so a 360-slot cache still reads 512-token chunks and refills after the prompt.
                 // The auto scan keeps the 128-slot floor (and its percentage cap).
-                const int64_t keep = cap ? g_lend_keep : std::min<int64_t>(g_lend_keep, 16);
+                const int64_t keep = cap ? g_lend_keep : strata::prefill::loan_rules::explicit_lend_keep(g_lend_keep);
                 if (k <= 0 || k + keep > p.cache->slots()) return false;
                 return !(cap && k * 100 > kAutoLendPct * p.cache->slots());
             };

@@ -16,4 +16,10 @@ inline int64_t mtp_draft_head_row_cap(int64_t head_row_bytes, int64_t n_embd, bo
     return std::max(head_row_bytes, q4_row);
 }
 
+/// Final resident row bytes of the MTP draft-head subset once loaded: Q4_0 width when --mtp-q4 rewrites the subset
+/// (and n_embd is a positive multiple of 32), else the native head's own row width.
+inline int64_t mtp_draft_head_final_row_bytes(int64_t head_row_bytes, int64_t n_embd, bool q4_head) {
+    return (q4_head && n_embd > 0 && n_embd % 32 == 0) ? (n_embd / 32) * 18 : head_row_bytes;
+}
+
 }  // namespace strata::core

@@ -11,6 +11,7 @@ using strata::prefill::loan_rules::tail_layout;
 using strata::prefill::loan_rules::segment_tail;
 using strata::prefill::loan_rules::reuse_ok;
 using strata::prefill::loan_rules::next_tail;
+using strata::prefill::loan_rules::explicit_lend_keep;
 
 static int failed = 0;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); ++failed; } } while (0)
@@ -141,6 +142,21 @@ int main() {
         CHECK(grown == 2);   // the first carve (256), one growth (1024 > 256 -> today's 3583), then it stays
     }
     static_assert(tail_need(5000, 2048, 1024) == 904 && segment_tail(5000, 2048, 1024) == 1023, "constexpr");
+    // ---- explicit --prefill keep floor (explicit_lend_keep): plan_lend's startup sizing and request-time fits_one
+    // apply the same 16-slot floor, so pin_cache_complement reserves RAM copies for the slots a loan borrows
+    CHECK(explicit_lend_keep(128) == 16);
+    CHECK(explicit_lend_keep(50) == 16);      // serve clamps the global floor to 50 on a 4 GB card: still 16
+    CHECK(explicit_lend_keep(16) == 16);
+    CHECK(explicit_lend_keep(8) == 8);        // a floor already below 16 is kept as it is
+    static_assert(explicit_lend_keep(128) == 16, "constexpr");
+    // the small-VRAM case: 320 cache slots, a 128-slot floor, a 512-token chunk halves to 256 whose loan needs 270.
+    // `270 + 128 <= 320` is false (plan_lend returned 0: lend_from = -1), `270 + 16 <= 320` is true: 50 slots kept.
+    {
+        const int64_t slots = 320, borrow = 270;
+        CHECK(!(borrow + 128 <= slots));
+        CHECK(borrow + explicit_lend_keep(128) <= slots);
+        CHECK(slots - borrow == 50);
+    }
     if (failed != 0) return 1;
     std::printf("loan_rules_test: all checks passed\n");
     return 0;
