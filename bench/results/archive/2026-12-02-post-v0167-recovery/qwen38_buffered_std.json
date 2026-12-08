@@ -1,6 +1,6 @@
 {
   "model": "qwen38-q2_0",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata",
+  "exe": "<repo>/build-dev/strata",
   "exe_sha256": "5fad69ddb79689f33506f2d3132786d5013330cf7cafe918bd936e3da50193ee",
   "mode": "buffered_page_cache",
   "prompt_runs": [

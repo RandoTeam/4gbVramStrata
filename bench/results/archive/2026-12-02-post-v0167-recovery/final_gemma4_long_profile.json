@@ -3,24 +3,24 @@
   "tag": "final_gemma4",
   "model": "gemma4",
   "git_commit": "63028f5dd",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "f9a9d2fe153fd2ec11c916181674e5756b9ceb6ec9694896f800d9cde5ac6287",
-  "config_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/strata-gemma4-qat-ud-q4_k_xl.json",
+  "config_path": "<repo>/strata-gemma4-qat-ud-q4_k_xl.json",
   "args": [
     "--model",
-    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+    "<data>/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
     "--max-context",
     "32768",
     "--expert-profile",
-    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
+    "<data>/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
     "--draft-model",
-    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
+    "<data>/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf",
     "--kv-policy",
     "hybrid"
   ],
   "env": {},
   "request": {
-    "prompt_file": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/prompts/ru_html_room.txt",
+    "prompt_file": "<repo>/bench/prompts/ru_html_room.txt",
     "max_tokens": 16384,
     "reasoning_effort": null,
     "temperature": null
@@ -65,10 +65,10 @@
     "kv_vram_mib": 240,
     "kv_ram_mib": 0
   },
-  "html_extracted": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4.html",
+  "html_extracted": "<repo>/<archive>",
   "html_bytes": 23644,
   "html_gate": {
-    "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4.html",
+    "html_path": "<repo>/<archive>",
     "ok": true,
     "canvas_ok": true,
     "non_blank": true,
@@ -84,6 +84,6 @@
     ],
     "error_count": 0,
     "errors": [],
-    "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4_html.png"
+    "screenshot": "<repo>/<archive>"
   }
 }

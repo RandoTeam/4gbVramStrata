@@ -9,7 +9,7 @@
       "env": {
         "STRATA_Q4_0_BATCHED": "0"
       },
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
       "pre_hw": {
         "vram_used_mib": 38,
@@ -121,7 +121,7 @@
       "env": {
         "STRATA_Q4_0_BATCHED": "1"
       },
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "9d608a841462da5653a1347643812034a5b551e1bfa8b97be7144b9e653c1c83",
       "pre_hw": {
         "vram_used_mib": 38,

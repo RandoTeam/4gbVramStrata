@@ -1,10 +1,10 @@
 # Gemma 4 26B-A4B QAT-UD-Q4_K_XL — Phase 0 Bottleneck Profiling Report (`2026-12-03`)
 
-- **Binary:** `build-dev/strata-fourgbvram` (with opt-in `STRATA_VRAM_DUMP=1` added in [engine.hpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/engine.hpp) and [engine.cpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/engine.cpp); shipping config [strata-gemma4-qat-ud-q4_k_xl.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/strata-gemma4-qat-ud-q4_k_xl.json) untouched)
+- **Binary:** `build-dev/strata-fourgbvram` (with opt-in `STRATA_VRAM_DUMP=1` added in [engine.hpp](src/fourgbvram/engine.hpp) and [engine.cpp](src/fourgbvram/engine.cpp); shipping config [strata-gemma4-qat-ud-q4_k_xl.json](strata-gemma4-qat-ud-q4_k_xl.json) untouched)
 - **Artifacts:**
-  - CPU quant benchmark: [quant_bench_q4_0.txt](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/quant_bench_q4_0.txt)
-  - Nsight Systems (`nsys`) parsed summary: [nsys_summary.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/nsys_summary.json)
-  - 22-prompt quality gate (`--repeat 2`): [gemma4-quality-gate.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)
+  - CPU quant benchmark: [quant_bench_q4_0.txt](bench/results/archive/2026-12-03-gemma4-phase0-profile/quant_bench_q4_0.txt)
+  - Nsight Systems (`nsys`) parsed summary: [nsys_summary.json](bench/results/archive/2026-12-03-gemma4-phase0-profile/nsys_summary.json)
+  - 22-prompt quality gate (`--repeat 2`): [gemma4-quality-gate.json](bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)
   - Unit check: `./build-dev/fourgbvram_kv_policy_test` -> **`39 checks passed`**
 
 ---
@@ -99,7 +99,7 @@ Together, **`gather_pieces_kernel` (`22.34 s`) + unfused Attention (`13.90 s`) =
 
 ## 4. 22-Prompt Quality Gate Baseline (`--repeat 2`)
 
-- **Score:** **`21 / 22`** passed every attempt (`21` passed at least one), matching the documented `AGENTS.md` baseline (`21/22` in [bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)).
+- **Score:** **`21 / 22`** passed every attempt (`21` passed at least one), matching the documented `AGENTS.md` baseline (`21/22` in [bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json](bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)).
 - **Passing (`21/22`, all `2/2`):** `math_mul`, `math_train`, `math_pencils`, `logic_roses`, `logic_order`, `code_palindrome`, `code_listcomp`, `json_city`, `tool_call`, `lang_russian`, `lang_german`, `instruction_words`, `instruction_five`, `summary_moe`, `fact_capital`, `seq_fib`, `math_change`, `lang_spanish`, `json_array`, `code_runs`, `needle_3facts` (`13,333` prompt tokens, `34.4–35.7 tok/s`, all 3 needles exact).
 - **Failing (`1/22`):** `tool_loop` (`0/2`) — identical known failure (`grep` + `write_file` returned, omitting `read_file`).
 

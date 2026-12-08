@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T20:54:46+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "f9117734aaa727ab450dcb00b4b4ae6809fae57ba798dffc02a4bbfdd318ce87",
   "pre_hw": {
     "loadavg": "4.02 3.85 4.39 4/2041 2396084",
@@ -38,8 +38,8 @@
       },
       "ready_s": 11.11,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s1_bw4_cm8_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s1_bw4_cm8_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s1_bw4_cm8_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s1_bw4_cm8_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -1509,8 +1509,8 @@
       },
       "ready_s": 11.1,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s2_bw6_cm8_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s2_bw6_cm8_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s2_bw6_cm8_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s2_bw6_cm8_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -2980,8 +2980,8 @@
       },
       "ready_s": 10.6,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s3_bw8_cm8_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s3_bw8_cm8_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s3_bw8_cm8_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s3_bw8_cm8_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -4451,8 +4451,8 @@
       },
       "ready_s": 10.61,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s4_bw6_cm4_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s4_bw6_cm4_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s4_bw6_cm4_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1c-flash-spec/s4_bw6_cm4_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",

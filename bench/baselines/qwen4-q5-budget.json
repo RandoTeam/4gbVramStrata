@@ -1,8 +1,8 @@
 {
   "budget": {
-    "pack": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl",
-    "native": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q5_K_XL/qwen4-trunk40-ud-q5_k_xl.gguf",
-    "ple": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+    "pack": "<data>/packs/qwen4-ud-q5_k_xl",
+    "native": "<data>/models/qwen4-35b-a3b/UD-Q5_K_XL/qwen4-trunk40-ud-q5_k_xl.gguf",
+    "ple": "<data>/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
     "layers": 40,
     "experts": 256,
     "expert_pairs": 10240,

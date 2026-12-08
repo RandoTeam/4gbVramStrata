@@ -43,7 +43,6 @@ marked as such beside the number that replaced it.
 | [RELEASE.md](RELEASE.md) | **The release contract**: which platforms this fork builds and which it refuses to ship, what an asset must contain, the order of work, and what is deliberately absent (CI that builds engines, signed feeds, cross-compilation) |
 | [PLATFORMS.md](PLATFORMS.md) | **Every platform, one table**: what compiles in CI, what has run on hardware, what ships — and why Windows-CUDA, aarch64 and Android are where they are, with the evidence |
 | [QWEN4-4GB.md](QWEN4-4GB.md) | Qwen4-35B-A3B on 4 GB: the separate `q4_lite` shape build, phase plan, donor PR map, and the Qwen3.8 regression firewall |
-| [../AGENTS.md](../AGENTS.md) | The repository's own rules: what may be claimed, how speed is measured, and what never to do |
 
 ## 3. Inherited from the donors — **not evidence for this laptop**
 

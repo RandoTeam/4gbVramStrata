@@ -73,8 +73,8 @@ Run after the final edit; every line below is the observed result.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| UI script syntax | `/home/ilia/.local/bin/node --check serve/web/app.js` | EXIT 0 |
-| Monitor script syntax | `/home/ilia/.local/bin/node --check serve/web/monitor.js` | EXIT 0 |
+| UI script syntax | `/home/<user>/.local/bin/node --check serve/web/app.js` | EXIT 0 |
+| Monitor script syntax | `/home/<user>/.local/bin/node --check serve/web/monitor.js` | EXIT 0 |
 | Name policy | `.venv/bin/python tools/brand_names.py --check` | `0 file(s)` — EXIT 0 |
 
 Suites (all `unittest`, no GPU needed):

@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T21:20:55+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "fae4cb9289bdc3485fc8f4b717b04cd9b748d03a25b2e2367022d0eb6cbb0ac7",
   "pre_hw": {
     "loadavg": "3.36 3.70 5.09 2/2047 2423055",
@@ -40,8 +40,8 @@
       },
       "ready_s": 10.11,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s1_ctrl_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s1_ctrl_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s1_ctrl_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s1_ctrl_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -1513,8 +1513,8 @@
       },
       "ready_s": 10.61,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s2_pcie8_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s2_pcie8_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s2_pcie8_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s2_pcie8_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -2986,8 +2986,8 @@
       },
       "ready_s": 10.61,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s3_pipe_r4_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s3_pipe_r4_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s3_pipe_r4_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s3_pipe_r4_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -4459,8 +4459,8 @@
       },
       "ready_s": 10.6,
       "no_graph_warnings": [],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s4_pipe_p10_r6_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s4_pipe_p10_r6_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s4_pipe_p10_r6_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2a-pcie-ahead/s4_pipe_p10_r6_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",

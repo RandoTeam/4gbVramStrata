@@ -9,7 +9,7 @@
       "env": {
         "STRATA_Q4_0_BATCHED": "0"
       },
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "3b6eea4c778c0f2b985a18b4ed9e66f6141ebc381686d1c50438f7e4cbb53f10",
       "pre_hw": {
         "vram_used_mib": 38,
@@ -118,7 +118,7 @@
       "env": {
         "STRATA_Q4_0_BATCHED": "1"
       },
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "3b6eea4c778c0f2b985a18b4ed9e66f6141ebc381686d1c50438f7e4cbb53f10",
       "pre_hw": {
         "vram_used_mib": 38,
@@ -252,7 +252,7 @@
       "arm": "clover_sanity",
       "config": "strata-clover-apex-i-nanoplus.json",
       "env": {},
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "3b6eea4c778c0f2b985a18b4ed9e66f6141ebc381686d1c50438f7e4cbb53f10",
       "pre_hw": {
         "vram_used_mib": 38,

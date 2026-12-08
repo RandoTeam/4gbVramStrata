@@ -1,7 +1,7 @@
 # All-4 Models Context Sweep (2026-12-02)
 
 - **Git commit:** `63028f5dd`
-- **Archive JSON:** [results.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-02-all4-context-sweep/results.json)
+- **Archive JSON:** [results.json](bench/results/archive/2026-12-02-all4-context-sweep/results.json)
 - **Binaries (SHA-256):**
   - `build-dev/strata-fourgbvram`: `8d2b30e5a8a3b874cab9abe740fdd76268b024b8e60b3f6dbfa9e2f9a2b9c8bb` (`clover`, `gemma4`, `inkling`)
   - `build-dev/strata`: `331039fb1b1d581eb4356f316ed0eb400a4da416231c924079c5e24123f876cc` (`qwen38`)

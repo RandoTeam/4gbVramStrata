@@ -1,7 +1,7 @@
 {
  "gate": "Step 2A-3 bit-exact parity, Qwen4 UD-Q3_K_XL @ 131K, STRATA_PREFILL_KV_MAP off vs on",
  "timestamp": "2026-12-06T19:47:55",
- "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "cwd": "<repo>",
  "configs": {
   "off": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
   "on": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
@@ -215,14 +215,14 @@
     "borrowed": [],
     "staging": [],
     "vram": [
-     "[strata] 2026-12-06 19:43:48 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata --serve --pack /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl --native /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
-     "strata generate: native pack: /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.4 s)",
-     "strata generate: 132 MiB of weights loaded from /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl in 0.2 s (412 canonical tensors skipped: served natively)",
-     "strata generate: profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
+     "[strata] 2026-12-06 19:43:48 engine started: <repo>/engine-qwen4/strata --serve --pack <data>/packs/qwen4-ud-q3_k_xl --native <data>/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
+     "strata generate: native pack: <data>/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.4 s)",
+     "strata generate: 132 MiB of weights loaded from <data>/packs/qwen4-ud-q3_k_xl in 0.2 s (412 canonical tensors skipped: served natively)",
+     "strata generate: profile <data>/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
      "strata generate: KV streaming: 4096 of 131072 cells per QSA layer in VRAM, the K/V in 2.50 GiB of pinned RAM",
-     "strata generate: PLE on, table 160003584 rows of /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+     "strata generate: PLE on, table 160003584 rows of <data>/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
      "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
-     "strata serve: conversation cache: SSD tier in /home/ilia/Документы/OpenCode/4gbVramStrata-data/conversation-spill/273867-3c2509a45e8d4452, up to 23219 MiB"
+     "strata serve: conversation cache: SSD tier in <data>/conversation-spill/273867-3c2509a45e8d4452, up to 23219 MiB"
     ],
     "expert_cache": [
      "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
@@ -282,14 +282,14 @@
      "strata prefill: KV streaming uses residency map (STRATA_PREFILL_KV_MAP=1; 0 MiB staging pool)"
     ],
     "vram": [
-     "[strata] 2026-12-06 19:45:47 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata --serve --pack /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl --native /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
-     "strata generate: native pack: /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.3 s)",
-     "strata generate: 132 MiB of weights loaded from /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl in 0.1 s (412 canonical tensors skipped: served natively)",
-     "strata generate: profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
+     "[strata] 2026-12-06 19:45:47 engine started: <repo>/engine-qwen4/strata --serve --pack <data>/packs/qwen4-ud-q3_k_xl --native <data>/models/qwen4-35b-a3b/UD-Q3_K_XL/qwen4-trunk40-",
+     "strata generate: native pack: <data>/packs/qwen4-ud-q3_k_xl experts (largest blob 1.70 MB), token embedding IQ4_NL in mapped host memory (273 MiB, 0.3 s)",
+     "strata generate: 132 MiB of weights loaded from <data>/packs/qwen4-ud-q3_k_xl in 0.1 s (412 canonical tensors skipped: served natively)",
+     "strata generate: profile <data>/packs/qwen4-ud-q3_k_xl/expert-profile-45.bin: 10240 ranked pairs, built for 10240 slots",
      "strata generate: KV streaming: 4096 of 131072 cells per QSA layer in VRAM, the K/V in 2.50 GiB of pinned RAM",
-     "strata generate: PLE on, table 160003584 rows of /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+     "strata generate: PLE on, table 160003584 rows of <data>/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
      "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",
-     "strata serve: conversation cache: SSD tier in /home/ilia/Документы/OpenCode/4gbVramStrata-data/conversation-spill/276102-1f7730c429820799, up to 23219 MiB, 1 folder of ended engines removed"
+     "strata serve: conversation cache: SSD tier in <data>/conversation-spill/276102-1f7730c429820799, up to 23219 MiB, 1 folder of ended engines removed"
     ],
     "expert_cache": [
      "strata generate: expert cache 400 slots, 0.59 GiB of VRAM; policy is",

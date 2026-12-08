@@ -8,7 +8,7 @@
       "key": "gemma4",
       "name": "Gemma 4 26B-A4B QAT-UD-Q4_K_XL",
       "config": "strata-gemma4-qat-ud-q4_k_xl.json",
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652",
       "port": 8090,
       "pre_hw": {
@@ -21,7 +21,7 @@
       },
       "ready_s": 9.03,
       "startup": {
-        "kv_policy": "[strata] 2026-12-03 02:37:07 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt --draft-model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
+        "kv_policy": "[strata] 2026-12-03 02:37:07 engine started: <repo>/build-dev/strata-fourgbvram --serve --model <data>/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --max-context 32768 --expert-profile <data>/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt --draft-model <data>/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --kv-policy hybrid",
         "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
         "loaded": "strata-fourgbvram: loaded in 6.7 s; 162 of 3840 routed experts in VRAM (0.5 GiB), 6 CPU threads"
       },
@@ -278,7 +278,7 @@
       "key": "clover",
       "name": "Clover-35B-A3B APEX-I-NANOPLUS",
       "config": "strata-clover-apex-i-nanoplus.json",
-      "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+      "exe": "<repo>/build-dev/strata-fourgbvram",
       "exe_sha256": "70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652",
       "port": 8080,
       "pre_hw": {
@@ -291,7 +291,7 @@
       },
       "ready_s": 10.51,
       "startup": {
-        "kv_policy": "[strata] 2026-12-03 02:40:12 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf --max-context 32768 --expert-profile /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt --conversation-cache-mib auto --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
+        "kv_policy": "[strata] 2026-12-03 02:40:12 engine started: <repo>/build-dev/strata-fourgbvram --serve --model <data>/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf --max-context 32768 --expert-profile <data>/packs/clover-apex-i-nanoplus/expert-profile.txt --conversation-cache-mib auto --tail-skip 6 --no-graphs --kv q8_0 --kv-policy hybrid",
         "fdec": "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
         "loaded": "strata-fourgbvram: loaded in 8.7 s; 897 of 10240 routed experts in VRAM (0.9 GiB), 6 CPU threads"
       },

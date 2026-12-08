@@ -50,7 +50,7 @@ class LogOffset(unittest.TestCase):
         """The premise of the test above: a Cyrillic path makes the byte offset larger than the character one."""
         with tempfile.TemporaryDirectory() as t:
             log = Path(t) / "log"
-            log.write_text("путь /Документы/OpenCode\n", encoding="utf-8")
+            log.write_text("путь /Документы/проекты\n", encoding="utf-8")
             raw = log.read_bytes()
             self.assertGreater(len(raw), len(raw.decode("utf-8")))
 

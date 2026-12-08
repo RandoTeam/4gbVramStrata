@@ -4,8 +4,9 @@ The contract for every release this fork publishes. It exists because a release 
 claim and a half-built binary do the most damage: a number that was not measured, or an engine built from another
 commit than the one it names, is a wrong thing downloaded a thousand times.
 
-AGENTS.md says what may be claimed; this page says how a release is cut, which platforms are built, and what must be
-true before an asset is uploaded. See [DEVELOPMENT.md](DEVELOPMENT.md) for the full operations and verification matrix.
+[TESTING-METHODOLOGY.md](TESTING-METHODOLOGY.md) defines what may be claimed; this page says how a release is cut,
+which platforms are built, and what must be true before an asset is uploaded. See [DEVELOPMENT.md](DEVELOPMENT.md)
+for the full operations and verification matrix.
 
 ## Where this contract comes from
 

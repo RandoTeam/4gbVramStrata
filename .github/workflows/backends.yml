@@ -7,7 +7,7 @@
 #
 # What each job proves, and what it does not:
 #   CUDA 13 (container)      the release's exact configure line, sm_86 measured on the reference laptop and the other
-#                            architectures the release names. Compiles; the card lives in AGENTS.md, not here.
+#                            architectures the release names. Compiles; the card lives in docs/BENCH-4GB.md, not here.
 #   CUDA 12 (container)      `--cuda 12` and -DSTRATA_EXPERIMENTAL_SM60=ON, the Pascal/Volta path. Never built by this
 #                            fork before: this job is the first time it exists at all.
 #   HIP (ROCm container)     -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF for gfx1100;gfx1201. Also never built by

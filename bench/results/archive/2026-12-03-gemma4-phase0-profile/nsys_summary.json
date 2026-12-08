@@ -1,6 +1,6 @@
 {
   "timestamp": "2026-12-03T01:30:58+0300",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "token_counts": {
     "4k": 4103,
     "31k": 30801

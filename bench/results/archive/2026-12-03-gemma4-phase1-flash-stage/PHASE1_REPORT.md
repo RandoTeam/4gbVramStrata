@@ -1,12 +1,12 @@
 # Gemma 4 26B-A4B QAT-UD-Q4_K_XL — Phase 1 Optimization & Verification Report (`2026-12-03`)
 
 - **Binary under test:** `build-dev/strata-fourgbvram` (`exe_sha256`: `70331562848d5c9947701401de68c744e0fa3ca297ade6aba7b5ccda29f6a652`, git base `63028f5dd` + Phase 1 edits)
-- **Untouched baselines & shipping config:** [strata-gemma4-qat-ud-q4_k_xl.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/strata-gemma4-qat-ud-q4_k_xl.json), [strata-clover-apex-i-nanoplus.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/strata-clover-apex-i-nanoplus.json), `engine-fourgbvram/strata-fourgbvram`
+- **Untouched baselines & shipping config:** [strata-gemma4-qat-ud-q4_k_xl.json](strata-gemma4-qat-ud-q4_k_xl.json), [strata-clover-apex-i-nanoplus.json](strata-clover-apex-i-nanoplus.json), `engine-fourgbvram/strata-fourgbvram`
 - **Artifacts:**
-  - Context sweep (Gemma 4 + Clover sanity): [results.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/results.json)
-  - Nsight Systems (`31K` CLI `pf1` vs `dec64`): [nsys_summary.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/nsys_summary.json)
-  - 22-prompt quality gate (`--repeat 2`): [gemma4-quality-gate.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/gemma4-quality-gate.json)
-  - Baselines compared against: [hybrid-kv-promote-3models/results.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-hybrid-kv-promote-3models/results.json), [phase0/nsys_summary.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/nsys_summary.json), [phase0/gemma4-quality-gate.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)
+  - Context sweep (Gemma 4 + Clover sanity): [results.json](bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/results.json)
+  - Nsight Systems (`31K` CLI `pf1` vs `dec64`): [nsys_summary.json](bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/nsys_summary.json)
+  - 22-prompt quality gate (`--repeat 2`): [gemma4-quality-gate.json](bench/results/archive/2026-12-03-gemma4-phase1-flash-stage/gemma4-quality-gate.json)
+  - Baselines compared against: [hybrid-kv-promote-3models/results.json](bench/results/archive/2026-12-03-hybrid-kv-promote-3models/results.json), [phase0/nsys_summary.json](bench/results/archive/2026-12-03-gemma4-phase0-profile/nsys_summary.json), [phase0/gemma4-quality-gate.json](bench/results/archive/2026-12-03-gemma4-phase0-profile/gemma4-quality-gate.json)
 
 ---
 
@@ -14,10 +14,10 @@
 
 | # | Mechanism | Scope | Files |
 | --- | --- | --- | --- |
-| 1 | **`pre_widen` + `preserve_wide_stage_` + `Engine::kv_host_from()`** | **100% Shared Engine** | [engine.hpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/engine.hpp), [engine.cpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/engine.cpp) |
-| 2 | **Host-KV Sequential Staging (`<= 1 MiB` tail of `score_`) + `!host_kv` Flash Guards** | **Shared Engine** (+ Gemma 4 wiring) | [kernels.hpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/include/strata/fourgbvram/kernels.hpp), [kernels.cu](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/kernels.cu), [gemma4.cpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/gemma4.cpp) |
-| 3 | **FlashAttention-2 Prefill (`attn_flash256_kernel<2>` w/ `window`/`ring` + `attn_flash512_kernel` crossover)** | **100% Shared Engine** | [kernels.cu](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/kernels.cu) |
-| 4 | **Split-K Tensor-Core FlashDecode `fdec_kernel_512` + `fdec_merge_kernel<Group, D>`** | **Shared `fattn.cu`** + Gemma 4 wiring | [fattn.cu](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/fattn.cu), [gemma4.hpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/gemma4.hpp), [gemma4.cpp](file:///home/ilia/Документы/OpenCode/4gbVramStrata/src/fourgbvram/gemma4.cpp) |
+| 1 | **`pre_widen` + `preserve_wide_stage_` + `Engine::kv_host_from()`** | **100% Shared Engine** | [engine.hpp](src/fourgbvram/engine.hpp), [engine.cpp](src/fourgbvram/engine.cpp) |
+| 2 | **Host-KV Sequential Staging (`<= 1 MiB` tail of `score_`) + `!host_kv` Flash Guards** | **Shared Engine** (+ Gemma 4 wiring) | [kernels.hpp](include/strata/fourgbvram/kernels.hpp), [kernels.cu](src/fourgbvram/kernels.cu), [gemma4.cpp](src/fourgbvram/gemma4.cpp) |
+| 3 | **FlashAttention-2 Prefill (`attn_flash256_kernel<2>` w/ `window`/`ring` + `attn_flash512_kernel` crossover)** | **100% Shared Engine** | [kernels.cu](src/fourgbvram/kernels.cu) |
+| 4 | **Split-K Tensor-Core FlashDecode `fdec_kernel_512` + `fdec_merge_kernel<Group, D>`** | **Shared `fattn.cu`** + Gemma 4 wiring | [fattn.cu](src/fourgbvram/fattn.cu), [gemma4.hpp](src/fourgbvram/gemma4.hpp), [gemma4.cpp](src/fourgbvram/gemma4.cpp) |
 
 ### Why Step 5 Needed Host-KV Staging
 In the intermediate Phase 1 build without host-KV staging, `pre_widen` eliminated `gather_pieces_kernel` (`22,343 ms -> 0 ms`) and dropped H2D memcpy (`21,369 -> 4,120 ms`), but allocating `stage_wide` (`408.4 MiB`) before `cover(30801)` increased host-backed KV during prefill from `32 MiB` to `312 MiB`. Because cuBLAS `cublasGemmStridedBatchedEx` repeatedly reads every key/value tile (`4` outer chunks × ~`16` M-tiles), uncached PCIe reads caused `cutlass_80_tensorop_s16816gemm_f16_256x128` (`4,787 -> 21,903 ms`) and `ampere_s1688gemm_fp16_128x128` (`2,758 -> 18,684 ms`) to spike by `+33,041 ms`, and `attn_flash512_kernel`'s `rows < 128` branch hit the `pos=30720, rows=81` tail across host KV (`1,676 ms`). Adding `!host_kv` Flash guards, restricting `rows < 128` to `pos < 2048`, reusing `<= 1 MiB` (`262,144` floats) at the tail of `score_` as a sequential D2D-staged block buffer (`kAttendResults * 2` -> `c = 512`), turned that `+33 s` host-KV penalty into an end-to-end **+44.2%** CLI `31K` prefill gain (`453.3 -> 653.5 tok/s`).

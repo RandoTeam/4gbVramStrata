@@ -1,12 +1,12 @@
 # 3-Model Post-Fix Context Sweep: Hybrid KV Promotion (`2026-12-03`)
 
 - **Git commit:** `63028f5dd` + uncommitted fix (`Engine::promote_host_kv()`, `Engine::end_read()`, `Engine::mind_card_vram()`, `max_kv_promote_bytes()`)
-- **Archive JSON:** [results.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-03-hybrid-kv-promote-3models/results.json)
-- **Previous baseline run (with Firefox open & pre-fix Gemma 4 31K host spill):** [2026-12-02-all4-context-sweep/SUMMARY.md](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-02-all4-context-sweep/SUMMARY.md)
+- **Archive JSON:** [results.json](bench/results/archive/2026-12-03-hybrid-kv-promote-3models/results.json)
+- **Previous baseline run (with Firefox open & pre-fix Gemma 4 31K host spill):** [2026-12-02-all4-context-sweep/SUMMARY.md](bench/results/archive/2026-12-02-all4-context-sweep/SUMMARY.md)
 - **Tested binary:** `build-dev/strata-fourgbvram` (`sha256: b18817ff354812b560f34ae9f1ba8db06235943288322cb456f1d4628de469c5`)
 - **Host Conditions:**
   - `cpu_governor`: `powersave`
-  - Firefox closed prior to benchmark; remaining desktop processes still active (`antigravity` renderer/gpu/server ~`133–145%` CPU total, `kwin_wayland` ~`14.5%`, `plasmashell` ~`13.1%`), yielding `loadavg = 2.90` (before Gemma 4), `4.79` (before Clover), `6.14` (before Inkling), `4.72` (post-sweep).
+  - Firefox closed prior to benchmark; remaining desktop processes still active (`<agent>` renderer/gpu/server ~`133–145%` CPU total, `kwin_wayland` ~`14.5%`, `plasmashell` ~`13.1%`), yielding `loadavg = 2.90` (before Gemma 4), `4.79` (before Clover), `6.14` (before Inkling), `4.72` (post-sweep).
   - GPU idle before every model (`38 MiB` VRAM, `0%` util).
   - All requests sent with `"reasoning_budget_tokens": 0` (`segments = 1` across every depth), `max_tokens = 128` for `1.9K` chat probes, `max_tokens = 512` (`reasoning_effort = "low"`) for `4K`/`16K`/`31K` needle probes, and `overflow_count = 0` everywhere.
 
@@ -21,7 +21,7 @@
 
 ## Cross-Model Summary: BEFORE (`2026-12-02`) vs AFTER (`2026-12-03`) vs Quiet Reference
 
-| Model | Depth | Tokens (`reused+read`) | BEFORE Dec / Pre | **AFTER Dec / Pre** | AFTER KV (`VRAM/RAM`) | AFTER Needles (`content/any`) | Quiet Ref [REGISTRY.json](file:///home/ilia/Документы/OpenCode/4gbVramStrata/bench/baselines/REGISTRY.json) |
+| Model | Depth | Tokens (`reused+read`) | BEFORE Dec / Pre | **AFTER Dec / Pre** | AFTER KV (`VRAM/RAM`) | AFTER Needles (`content/any`) | Quiet Ref [REGISTRY.json](bench/baselines/REGISTRY.json) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Gemma 4 26B** (`strata-gemma4-qat-ud-q4_k_xl.json`) | `chat_1_9k` | `1921` (`0+1921`) | `27.38` / `416.6` | **29.91** / `422.9` | `80 / 0 MiB` | `—` | `39.4` cold (`31.25` `v0.1.66`) |
 | | `chat_1_9k_warm` | `1921` (`1920+1`) | `28.26` / `10.5` | **33.94** / `12.3` | `80 / 0 MiB` | `—` | `35.2` warm |

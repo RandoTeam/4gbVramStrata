@@ -1,5 +1,5 @@
 {
-  "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_inkling.html",
+  "html_path": "<repo>/<archive>",
   "ok": false,
   "canvas_ok": false,
   "non_blank": true,
@@ -8,5 +8,5 @@
   "canvases": [],
   "error_count": 0,
   "errors": [],
-  "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_inkling_html.png"
+  "screenshot": "<repo>/<archive>"
 }

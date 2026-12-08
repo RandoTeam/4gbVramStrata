@@ -3,8 +3,8 @@
 #
 # Written for the desktop shortcut "Gemma — остановить" and called quietly by run-*.sh before switching models:
 # only one 4gbVramStrata model can hold the 4 GB card at a time.
-cd "/home/ilia/Документы/OpenCode/4gbVramStrata" || exit 1
-HERE="/home/ilia/Документы/OpenCode/4gbVramStrata"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE" || exit 1
 
 QUIET=0
 if [ "$1" = "--quiet" ]; then

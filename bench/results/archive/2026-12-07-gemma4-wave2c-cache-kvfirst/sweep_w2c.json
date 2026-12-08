@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T22:41:43+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "16d204be6d67e85cb6dd827358cfe50ff9a4a02d9a4f5c7c330f9121192aee01",
   "pre_hw": {
     "loadavg": "5.22 3.83 4.36 3/2049 2506166",
@@ -44,8 +44,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s1_ctrl_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s1_ctrl_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s1_ctrl_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s1_ctrl_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -2565,8 +2565,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s2_cache_fix_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s2_cache_fix_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s2_cache_fix_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s2_cache_fix_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -5086,8 +5086,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s3_kvfirst_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s3_kvfirst_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s3_kvfirst_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s3_kvfirst_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -7607,8 +7607,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s4_cache_hm6_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s4_cache_hm6_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s4_cache_hm6_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s4_cache_hm6_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -10131,8 +10131,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s5_cache_t8_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s5_cache_t8_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s5_cache_t8_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-kvfirst/s5_cache_t8_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",

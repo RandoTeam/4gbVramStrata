@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T18:47:57+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "05a6a1e2913224457e5925366614fcb64e05fdec525468a0a9a633e119c840cb",
   "pre_hw": {
     "loadavg": "2.95 2.93 3.04 2/2048 2270366",
@@ -20,7 +20,7 @@
     "s1_basalt": {
       "ready_s": 13.62,
       "vram_dump_lines": [
-        "[strata] 2026-12-07 18:48:00 engine started: /home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram --serve --model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --draft-model /home/ilia/Документы/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --max-context 32768 --expert-profile /home/ilia/.gemini/antigravity/brain/e059b5f2-39d2-4a17-845d-5026aeb631ad/scratch/gemma4_bench/s1_basalt_expert-profile.txt --kv-policy hybrid --grammar on --grammar-vocab /home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/tokenizer --more-samplers on",
+        "[strata] 2026-12-07 18:48:00 engine started: <repo>/build-dev/strata-fourgbvram --serve --model <data>/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --draft-model <data>/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf --max-context 32768 --expert-profile <scratch>/gemma4_bench/s1_basalt_expert-profile.txt --kv-policy hybrid --grammar on --grammar-vocab <data>/packs/gemma4-qat-ud-q4_k_xl/tokenizer --more-samplers on",
         "strata-fourgbvram: STRATA_FDEC: decode attention through the tensor-core decode kernel from 4,096 tokens of context (STRATA_FDEC=0 turns it off)",
         "strata-fourgbvram: --kv-policy hybrid: KV prefers VRAM while expert cache >= 133 MiB (auto); overflow falls back to RAM",
         "strata-fourgbvram: the 3840 experts outside VRAM in 12.2 GiB of pinned memory in 7.5 s",
@@ -3612,7 +3612,7 @@
       "passed": 21,
       "passed_any": 21,
       "total": 22,
-      "out": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-basalt-baseline/gemma4-quality-gate.json"
+      "out": "<repo>/bench/results/archive/2026-12-07-gemma4-basalt-baseline/gemma4-quality-gate.json"
     }
   },
   "post_hw": {

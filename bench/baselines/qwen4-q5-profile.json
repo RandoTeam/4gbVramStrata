@@ -1,5 +1,5 @@
 {
-  "profile": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl/expert-profile-45.bin",
+  "profile": "<data>/packs/qwen4-ud-q5_k_xl/expert-profile-45.bin",
   "layers": 40,
   "experts": 256,
   "pairs": 10240,

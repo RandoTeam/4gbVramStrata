@@ -1,6 +1,6 @@
 {
-  "base_profile": "/home/ilia/Документы/OpenCode/4gbVramStrata/data/expert-profile.bin",
-  "ru_code_profile": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen3.8-flash-next-Q2_0/expert-profile-ru-code.bin",
+  "base_profile": "<repo>/data/expert-profile.bin",
+  "ru_code_profile": "<data>/packs/qwen3.8-flash-next-Q2_0/expert-profile-ru-code.bin",
   "prompt_txt_mean_decode_base": 9.37,
   "prompt_txt_mean_decode_ru_code": 8.44,
   "ru_html_decode_base": 5.87,

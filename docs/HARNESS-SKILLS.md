@@ -340,5 +340,4 @@ Those are the next levers, in that order, and each needs a measurement before it
   uses additive halos and a CSS vignette; a small bloom pass must be measured, because the iGPU
   cannot afford a naive full-res one.
 - **Quality gate.** Speed only ships with the 22-prompt gate; a generated scene must also pass the
-  visual checklist in `skills/visual-review/SKILL.md`. A clean console and a screenshot are the
-  minimum, not the whole gate.
+  local visual-review checklist. A clean console and a screenshot are the minimum, not the whole gate.

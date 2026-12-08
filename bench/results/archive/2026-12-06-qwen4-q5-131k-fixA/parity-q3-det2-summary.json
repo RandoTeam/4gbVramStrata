@@ -1,16 +1,16 @@
 {
  "gate": "Step 2 Final Parity Isolation Part 2 - 100%-pinned-RAM Q3 @131K, STRATA_PREFILL_KV_MAP off vs on (deterministic logit + text parity)",
  "timestamp": "2026-12-06T20:15:14",
- "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "cwd": "<repo>",
  "host_pid": 307655,
  "numpy": true,
  "configs": {
-  "off": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
-  "on": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
+  "off": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+  "on": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
  },
  "server_logs": {
-  "off": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.server.log",
-  "on": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.server.log"
+  "off": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.server.log",
+  "on": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.server.log"
  },
  "payload": {
   "model": "local",
@@ -56,8 +56,8 @@
  ],
  "runs": {
   "off": {
-   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
-   "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.log",
+   "config": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+   "engine_log": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-off.log",
    "ready": true,
    "startup_s": 25.0,
    "requests": [
@@ -99,8 +99,8 @@
     }
    ],
    "dumps": {
-    "short": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
-    "long": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1"
+    "short": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
+    "long": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1"
    },
    "stop": {
     "returncode": 0,
@@ -111,8 +111,8 @@
    }
   },
   "on": {
-   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
-   "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.log",
+   "config": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
+   "engine_log": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-det2-on.log",
    "ready": true,
    "startup_s": 25.0,
    "requests": [
@@ -154,8 +154,8 @@
     }
    ],
    "dumps": {
-    "short": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
-    "long": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1"
+    "short": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
+    "long": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1"
    },
    "stop": {
     "returncode": 0,
@@ -168,22 +168,22 @@
  },
  "logit_files": {
   "logits-off.0": {
-   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
+   "path": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.0",
    "exists": true,
    "bytes": 993280
   },
   "logits-off.1": {
-   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1",
+   "path": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-off.1",
    "exists": true,
    "bytes": 993280
   },
   "logits-on.0": {
-   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
+   "path": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.0",
    "exists": true,
    "bytes": 993280
   },
   "logits-on.1": {
-   "path": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1",
+   "path": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/logits-on.1",
    "exists": true,
    "bytes": 993280
   }

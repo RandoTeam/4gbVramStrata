@@ -1,5 +1,5 @@
 {
-  "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4.html",
+  "html_path": "<repo>/<archive>",
   "ok": true,
   "canvas_ok": true,
   "non_blank": true,
@@ -15,5 +15,5 @@
   ],
   "error_count": 0,
   "errors": [],
-  "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_gemma4_html.png"
+  "screenshot": "<repo>/<archive>"
 }

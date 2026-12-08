@@ -2,6 +2,7 @@
 #include "strata/program/grammar/schema.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -90,10 +91,32 @@ void test_pack_vocab() {
 }
 
 void test_real_tokenizer_dirs() {
-    const std::vector<std::string> dirs = {
-        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/tokenizer",
-        "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl/tokenizer",
-    };
+    const char* env = std::getenv("STRATA_TEST_TOKENIZER_DIRS");
+    if (env == nullptr || *env == '\0') {
+        std::cout << "SKIP tokenizer directories (STRATA_TEST_TOKENIZER_DIRS not set)\n";
+        return;
+    }
+    std::vector<std::string> dirs;
+    std::string current;
+    const std::string value(env);
+    for (std::size_t i = 0; i <= value.size(); ++i) {
+        const char c = i < value.size() ? value[i] : '\0';
+        // ';' separates entries on Windows; ':' on POSIX. A Windows drive letter
+        // ("C:\...") is not a separator.
+        const bool drive_colon =
+            c == ':' && i + 1 < value.size() && (value[i + 1] == '\\' || value[i + 1] == '/');
+        if (c == '\0' || c == ';' || (c == ':' && !drive_colon)) {
+            if (!current.empty()) dirs.push_back(current);
+            current.clear();
+            if (c == '\0') break;
+        } else {
+            current.push_back(c);
+        }
+    }
+    if (dirs.empty()) {
+        std::cout << "SKIP tokenizer directories (STRATA_TEST_TOKENIZER_DIRS is empty)\n";
+        return;
+    }
     for (const std::string& dir : dirs) {
         if (!std::filesystem::is_directory(dir)) {
             std::cout << "SKIP tokenizer directory (absent): " << dir << '\n';

@@ -1,7 +1,7 @@
 {
  "gate": "Step 2 Revised Part 2 - deterministic logit + text parity, Qwen4 UD-Q3_K_XL @ 131K (STRATA_PREFILL_KV_MAP off vs on)",
  "timestamp": "2026-12-06T20:03:55",
- "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
+ "cwd": "<repo>",
  "configs": {
   "off": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
   "on": "bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json"
@@ -22,7 +22,7 @@
  },
  "runs": {
   "off": {
-   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
+   "config": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-off.json",
    "ready": true,
    "startup_s": 27.0,
    "requests": [
@@ -87,7 +87,7 @@
    }
   },
   "on": {
-   "config": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
+   "config": "<repo>/bench/results/archive/2026-12-06-qwen4-q5-131k-fixA/parity-q3-on.json",
    "ready": true,
    "startup_s": 24.0,
    "requests": [

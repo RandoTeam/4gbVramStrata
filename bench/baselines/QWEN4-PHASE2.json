@@ -31,10 +31,10 @@
       }
     },
     "status": "downloaded_and_packed",
-    "root": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b",
-    "trunk_view": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/qwen4-trunk40.gguf",
-    "pack": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-35b-a3b",
-    "mtp_rt": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-35b-a3b/mtp/rt"
+    "root": "<data>/models/qwen4-35b-a3b",
+    "trunk_view": "<data>/models/qwen4-35b-a3b/qwen4-trunk40.gguf",
+    "pack": "<data>/packs/qwen4-35b-a3b",
+    "mtp_rt": "<data>/packs/qwen4-35b-a3b/mtp/rt"
   },
   "artifacts": {
     "build-dev/strata": {

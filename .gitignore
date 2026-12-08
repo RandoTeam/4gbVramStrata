@@ -99,6 +99,11 @@ dist-hip/
 *.feat
 *.pid
 /.local/
-.opencode/
+.opencode
 bench/results/archive/2026-12-05-qwen4-moe-roadmap/
 designs/
+
+# Local agent instructions and skills stay on disk; the public tree does not carry them.
+/AGENTS.md
+/CLAUDE.md
+/skills/

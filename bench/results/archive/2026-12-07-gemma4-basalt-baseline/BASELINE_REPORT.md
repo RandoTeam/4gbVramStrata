@@ -5,7 +5,7 @@
 This report freezes the supplied archived measurements; it makes no new benchmark or speed claim. Model: Gemma 4 26B-A4B QAT-UD-Q4_K_XL with MTP drafter file `mtp-gemma-4-26B-A4B-it-Q8_0.gguf`; local engine version in the recorded Issue #27 service status: 0.1.68. Machine: NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB, `sm_86`; Ryzen 5 5500U (6 cores / 12 threads per project environment). The run used `cpu_governor=powersave`, six engine CPU threads, seed 42 for deterministic comparisons, and `worktree_dirty=true`.
 
 - Capture timestamp: `2026-12-07T18:47:57+0300`; source revision: `5540d4c4c`.
-- Executable: `/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram`; full SHA-256: `05a6a1e2913224457e5925366614fcb64e05fdec525468a0a9a633e119c840cb` (HISTORY convention stores prefix `05a6a1e291322445`).
+- Executable: `<repo>/build-dev/strata-fourgbvram`; full SHA-256: `05a6a1e2913224457e5925366614fcb64e05fdec525468a0a9a633e119c840cb` (HISTORY convention stores prefix `05a6a1e291322445`).
 - Pre-run: load average `2.95`, available RAM `20431 MiB`; GPU `38 MiB used / 3785 MiB free / 4096 MiB total`, `42 C`, utilization `0%`.
 - Post-run: load average `8.24`, available RAM `20771 MiB`; GPU `38 MiB used / 3785 MiB free`, `48 C`.
 - All measured session runs report `overflow_count=0`; baseline KV remained FP16. No weight-precision change was made as part of this freeze.

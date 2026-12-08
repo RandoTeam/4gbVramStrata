@@ -7,12 +7,12 @@
  "prompt_tokens": 1921,
  "max_new": 128,
  "engine_sha256": "45a9f28d13f90494d6ef7654f4d53a5e5edd70f488b428dc7d69a0c052ccacb4",
- "config": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata/strata-gemma4-qat-ud-q4_k_xl.json",
+ "config": "<repo>/strata-gemma4-qat-ud-q4_k_xl.json",
  "settings": {
-  "--model": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+  "--model": "<data>/models/gemma4-QAT-UD-Q4_K_XL/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
   "--max-context": "32768",
-  "--expert-profile": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
-  "--draft-model": "/home/ilia/\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b/OpenCode/4gbVramStrata-data/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf"
+  "--expert-profile": "<data>/packs/gemma4-qat-ud-q4_k_xl/expert-profile.txt",
+  "--draft-model": "<data>/models/gemma4-QAT-UD-Q4_K_XL/mtp-gemma-4-26B-A4B-it-Q8_0.gguf"
  },
  "median_decode": 31.25,
  "min_decode": 30.0,

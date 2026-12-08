@@ -1,14 +1,14 @@
 {
- "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/engine-qwen4/strata",
+ "exe": "<repo>/engine-qwen4/strata",
  "args": [
   "--pack",
-  "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl",
+  "<data>/packs/qwen4-ud-q5_k_xl",
   "--native",
-  "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/UD-Q5_K_XL/qwen4-trunk40-ud-q5_k_xl.gguf",
+  "<data>/models/qwen4-35b-a3b/UD-Q5_K_XL/qwen4-trunk40-ud-q5_k_xl.gguf",
   "--ple-gguf",
-  "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
+  "<data>/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-BF16.gguf",
   "--expert-profile",
-  "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl/expert-profile-45.bin",
+  "<data>/packs/qwen4-ud-q5_k_xl/expert-profile-45.bin",
   "--expert-cache",
   "200",
   "--expert-cache-per-layer",
@@ -45,12 +45,12 @@
   "STRATA_UNBUFFERED_LOAD": "0",
   "STRATA_IO_PF_GATE": "0"
  },
- "cwd": "/home/ilia/Документы/OpenCode/4gbVramStrata",
- "tokenizer": "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/qwen4-ud-q5_k_xl/tokenizer",
+ "cwd": "<repo>",
+ "tokenizer": "<data>/packs/qwen4-ud-q5_k_xl/tokenizer",
  "model_name": "qwen4-35b-a3b-ud-q5_k_xl-bf16",
  "display_name": "Qwen4-35B-A3B UD-Q5_K_XL + BF16 engram (131K)",
  "arch": "qwen4exp",
- "log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-06-basalt-wave1c-tier-io/arm-g1-gate0.log",
+ "log": "<repo>/bench/results/archive/2026-12-06-basalt-wave1c-tier-io/arm-g1-gate0.log",
  "lib_dirs": [
   "/usr/local/cuda-13.3/bin",
   "/usr/local/cuda-13.3/lib64"

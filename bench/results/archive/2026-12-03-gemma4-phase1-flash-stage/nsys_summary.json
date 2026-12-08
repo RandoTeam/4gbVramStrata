@@ -1,6 +1,6 @@
 {
   "timestamp": "2026-12-03T02:44:27+0300",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "runs": {
     "gemma4_31k_pf1": {
       "name": "gemma4_31k_pf1",

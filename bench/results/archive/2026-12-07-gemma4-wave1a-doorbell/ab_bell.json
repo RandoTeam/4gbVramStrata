@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T19:59:28+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "31fec5d47502bc492567d48f01d44f2aabf81b7e2eeb0798799f57832c4409a2",
   "pre_hw": {
     "loadavg": "2.41 1.95 2.51 4/2050 2342596",
@@ -34,8 +34,8 @@
       "session": "r1_bell0",
       "bell": "0",
       "ready_s": 10.1,
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r1_bell0_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r1_bell0_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r1_bell0_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r1_bell0_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -1173,8 +1173,8 @@
       "session": "r2_bell1",
       "bell": "1",
       "ready_s": 11.1,
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r2_bell1_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r2_bell1_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r2_bell1_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r2_bell1_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -2312,8 +2312,8 @@
       "session": "r3_bell1",
       "bell": "1",
       "ready_s": 11.1,
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r3_bell1_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r3_bell1_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r3_bell1_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r3_bell1_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -3451,8 +3451,8 @@
       "session": "r4_bell0",
       "bell": "0",
       "ready_s": 10.6,
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r4_bell0_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r4_bell0_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r4_bell0_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave1a-doorbell/r4_bell0_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",

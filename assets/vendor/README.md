@@ -16,5 +16,5 @@ Why r160 UMD and not r187:
   Do not "fix" it by switching to the r187 split without adding a bundler step.
 
 Keep the licence header in the file. If you update the version, re-run the harness demo and the
-visual gate in `skills/visual-review/SKILL.md`; the API used here (`outputColorSpace`, `SRGBColorSpace`,
+local visual-review checklist; the API used here (`outputColorSpace`, `SRGBColorSpace`,
 `InstancedMesh`, `MeshPhysicalMaterial`, `FogExp2`) must still exist.

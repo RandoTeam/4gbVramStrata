@@ -3,16 +3,16 @@
   "tag": "final_clover",
   "model": "clover",
   "git_commit": "63028f5dd",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "f9a9d2fe153fd2ec11c916181674e5756b9ceb6ec9694896f800d9cde5ac6287",
-  "config_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/strata-clover-apex-i-nanoplus.json",
+  "config_path": "<repo>/strata-clover-apex-i-nanoplus.json",
   "args": [
     "--model",
-    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf",
+    "<data>/models/clover-APEX-I-NANOPLUS/Clover-35B-A3B-Preview.APEX-I-NanoPlus-V2.1.gguf",
     "--max-context",
     "32768",
     "--expert-profile",
-    "/home/ilia/Документы/OpenCode/4gbVramStrata-data/packs/clover-apex-i-nanoplus/expert-profile.txt",
+    "<data>/packs/clover-apex-i-nanoplus/expert-profile.txt",
     "--conversation-cache-mib",
     "auto",
     "--tail-skip",
@@ -27,7 +27,7 @@
     "STRATA_CPU_AFFINITY": "0"
   },
   "request": {
-    "prompt_file": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/prompts/ru_html_room.txt",
+    "prompt_file": "<repo>/bench/prompts/ru_html_room.txt",
     "max_tokens": 16384,
     "reasoning_effort": null,
     "temperature": null
@@ -72,10 +72,10 @@
     "kv_vram_mib": 170,
     "kv_ram_mib": 0
   },
-  "html_extracted": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+  "html_extracted": "<repo>/<archive>",
   "html_bytes": 30575,
   "html_gate": {
-    "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+    "html_path": "<repo>/<archive>",
     "ok": false,
     "canvas_ok": false,
     "non_blank": false,
@@ -90,6 +90,6 @@
         "line": 196
       }
     ],
-    "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover_html.png"
+    "screenshot": "<repo>/<archive>"
   }
 }

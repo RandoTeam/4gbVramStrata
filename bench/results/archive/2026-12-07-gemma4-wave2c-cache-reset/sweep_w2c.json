@@ -1,7 +1,7 @@
 {
   "timestamp": "2026-12-07T22:56:42+0300",
   "git_head": "5540d4c4c",
-  "exe": "/home/ilia/Документы/OpenCode/4gbVramStrata/build-dev/strata-fourgbvram",
+  "exe": "<repo>/build-dev/strata-fourgbvram",
   "exe_sha256": "59ce16c6ca2cee533cae74144a808087c3b0c773ce3da8adb6a7b35f8d6ac715",
   "pre_hw": {
     "loadavg": "3.27 3.99 4.83 3/2036 2527179",
@@ -45,8 +45,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 285 -> 240 experts (0.75 GiB) for the VRAM free now, 166 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s1_ctrl_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s1_ctrl_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s1_ctrl_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s1_ctrl_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -2567,8 +2567,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s2_zero_async_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s2_zero_async_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s2_zero_async_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s2_zero_async_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",
@@ -5089,8 +5089,8 @@
       "cache_shrinks": [
         "strata-fourgbvram: the expert cache 375 -> 340 experts (1.06 GiB) for the VRAM free now, 172 MiB left"
       ],
-      "engine_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s3_zero_burst64_engine.log",
-      "server_log": "/home/ilia/Документы/OpenCode/4gbVramStrata/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s3_zero_burst64_server.log",
+      "engine_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s3_zero_burst64_engine.log",
+      "server_log": "<repo>/bench/results/archive/2026-12-07-gemma4-wave2c-cache-reset/s3_zero_burst64_server.log",
       "runs": [
         {
           "name": "prompt_1.9k_nothink_cold",

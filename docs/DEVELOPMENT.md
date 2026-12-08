@@ -1,9 +1,8 @@
 # Development handbook
 
 This is the day-to-day operations guide for the shared Linux/Windows source tree.
-Repository policy and benchmark evidence rules are in [AGENTS.md](../AGENTS.md) and
-[TESTING-METHODOLOGY.md](TESTING-METHODOLOGY.md); release publication is governed by
-[RELEASE.md](RELEASE.md).
+Benchmark evidence rules are in [TESTING-METHODOLOGY.md](TESTING-METHODOLOGY.md);
+release publication is governed by [RELEASE.md](RELEASE.md).
 
 ## Repository layout and ownership
 
@@ -45,7 +44,7 @@ changes. Do not create a tag or push without explicit user approval.
 | Frozen release baseline | `bench/baselines/REGISTRY.json` | Immutable; add a release baseline only with its verified release evidence |
 | Local planning and heavy/raw browser artifacts | `.local/` | Ignored; never publish |
 | Profiles, traces, generated tokens/features/logs/PIDs | ignored local paths | Never commit `*.trace`, `*.tok`, `*.feat`, `*.log`, `*.pid`, or `/bench/profile-traces*/` |
-| Local configs, run scripts, build trees, engines and distributions | ignored local paths | Never commit `strata-*.json`, `run-*.sh`, `build*/`, `engine*/`, `dist/`, `.local/`, `.opencode/`, or `4gbvramstrata.totals*.json` |
+| Local configs, run scripts, build trees, engines and distributions | ignored local paths | Never commit `strata-*.json`, `run-*.sh`, `build*/`, `engine*/`, `dist/`, `.local/`, `.opencode`, or `4gbvramstrata.totals*.json` |
 
 `docs/TESTING-METHODOLOGY.md` defines the archive structure and the evidence required before calling a result verified.
 Do not delete or truncate logs or artifacts to make a run appear clean.
@@ -105,28 +104,23 @@ The three CI workflows have separate purposes:
 CUDA 13 architecture coverage is `sm_75`, `sm_80`, `sm_86`, `sm_89`, and `sm_120`. Check
 [PLATFORMS.md](PLATFORMS.md) for what each compile does and does not establish.
 
-## Donor integration protocol
+## Upstream donor tracking
 
-At session start, inspect current releases on the project and donor remotes with `gh release list`. Read donor changes
-for mechanisms, not their measured speeds or platform outcomes. Record any candidate in `.local/ROADMAP.md` before
-code, with its mechanism, expected effect, and a falsifiable measurement plan. Exclude Blackwell-only mechanisms that
-cannot build for `sm_86`, multi-GPU ports outside the project's target, and lossy KV/model precision changes without
-explicit owner approval. Prioritize mathematically lossless changes.
+At the start of a contribution, inspect current releases on the project and donor remotes with `gh release list`.
+Read donor changes for mechanisms, not their measured speeds or platform outcomes. Write any candidate into the
+project's planning notes before code, with its mechanism, expected effect, and a falsifiable measurement plan. Exclude
+Blackwell-only mechanisms that cannot build for `sm_86`, multi-GPU ports outside the project's target, and lossy
+KV/model precision changes without explicit owner approval. Prioritize mathematically lossless changes.
 
-## Orchestrator and subagent playbook
+## Review and verification discipline
 
-The main agent plans, decomposes, and accepts work. Give each worker a self-contained scope and a disjoint file set;
-allow at most two concurrent workers. Protect test contracts (including `test_web_sampling.py` slice-between markers
-and `test_mcp.py`). The main agent directly reviews every resulting diff and runs the required unit, host/GPU CTest
-parity, naming, and packaging checks before accepting it. Never weaken or skip tests. Report each verified checkpoint
-concisely: changed files, the exact check and outcome, and the next step.
+A change is accepted only after its diff, its callers, and the sibling Windows/Linux branches have been read in full;
+verify names and paths in the repository instead of guessing. Check error handling, edge cases, and both UIs when
+relevant, not only the happy path. Protect test contracts (including the `test_web_sampling.py` slice-between markers
+and `test_mcp.py`). Keep parallel work on disjoint file sets. Review every diff directly and run the required unit,
+host/GPU CTest parity, naming, packaging, and privacy checks before accepting it; never weaken, skip, or delete a test.
 
-### Fast-Model Execution Discipline (OpenCode / DeepSeek 4.1 Flash)
-
-For `opencode-go/deepseek-v4.1-flash` and other fast OpenCode models, read the full surrounding function, its callers,
-and sibling Windows/Linux branches before editing; verify names and paths in the repository instead of guessing. Check
-error handling, edge cases, and both UIs when relevant—not only the happy path. After the final edit, report exact
-verification commands, exit codes, and pass/skip/fail counts; checks that could not run are unverified, not passed.
-Parallel workers must have disjoint file ownership. After staging or committing new files, run
-`.venv/bin/python tools/brand_names.py --check` and `.venv/bin/python tools/rename_fourgbvram.py --check` against the
-tracked tree; never weaken tests or skip a failing gate.
+After the final edit, report the exact verification commands, exit codes, and pass/skip/fail counts. Checks that could
+not run are unverified, not passed. After staging or committing new files, run
+`.venv/bin/python tools/brand_names.py --check`, `.venv/bin/python tools/rename_fourgbvram.py --check`, and
+`.venv/bin/python tools/check_privacy.py --check` against the tracked tree.

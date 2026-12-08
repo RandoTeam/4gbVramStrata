@@ -1,5 +1,5 @@
 {
-  "html_path": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover.html",
+  "html_path": "<repo>/<archive>",
   "ok": false,
   "canvas_ok": false,
   "non_blank": false,
@@ -14,5 +14,5 @@
       "line": 196
     }
   ],
-  "screenshot": "/home/ilia/Документы/OpenCode/4gbVramStrata/.local/archive/2026-12-02-recovery/final_runs/final_clover_html.png"
+  "screenshot": "<repo>/<archive>"
 }
