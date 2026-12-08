@@ -404,7 +404,12 @@ int main(int argc, char** argv) {
                    14,
 #endif
                    8})        // STRATA_GU_FMTS
-        for (int dt : {20, 23, 42, 7, 8, 6, 12}) check(gu, dt, 512, 256, s, rng);   // STRATA_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic); IQ4_XS: n_ff % 256
+        for (int dt : {16, 17, 18, 20, 21, 22, 23, 29, 42, 7, 8, 6, 12}) check(gu, dt, 512, 256, s, rng);   // STRATA_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic); IQ4_XS: n_ff % 256
+    // Qwen4-35B-A3B GSQ-RCO: IQ1_M gate/up with IQ2_XXS / IQ2_XS / IQ2_S / IQ3_XXS downs at n_embd 2048, n_ff 512
+    check(29, 16, 2048, 512, s, rng);
+    check(16, 17, 2048, 512, s, rng);
+    check(17, 22, 2048, 512, s, rng);
+    check(22, 18, 2048, 512, s, rng);
     check(42, 42, 2560, 640, s, rng);
     check(21, 20, 2560, 640, s, rng);                                   // a model's shapes
     // round 0214: every expert type pair of the new Unsloth Qwen3.8-Flash-Next sets at the model's 2560 x 640
