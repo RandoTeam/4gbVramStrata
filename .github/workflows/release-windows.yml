@@ -194,8 +194,7 @@ jobs:
               if dumpbin:
                   deps = subprocess.check_output([dumpbin, "/nologo", "/dependents", str(exe)], text=True)
                   print(f"=== {name} dependents ===\n{deps.strip()}")
-                  if name == "strata-vision.exe":
-                      assert "cudart64_13.dll" in deps.lower(), f"cudart64_13.dll missing in {name} dependents"
+                  assert "cublas64_13.dll" in deps.lower(), f"cublas64_13.dll missing in {name} dependents"
 
           subprocess.check_call([sys.executable, "tools/package_release.py", "--platform", "windows-x64", "--out", str(dist)])
           win_zips = sorted(dist.glob("4gbVramStrata-v*-windows-x64.zip"))
