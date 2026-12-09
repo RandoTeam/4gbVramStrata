@@ -35,5 +35,5 @@ Ramp-up shows the early cold window (`1–250` / `250–1000` tokens) through th
   - `SHA256SUMS-linux.txt`
 - **Windows x64 (`CUDA 13.0.2 + MSVC`, built via `.github/workflows/release-windows.yml` on `windows-2022`, including Qwen4 `q4_lite` `sm_86` geometry check):**
   - `4gbVramStrata-v0.2.0-windows-x64.zip`
-  - `strata-fourgbvram-windows-x64-<src>.zip`
+  - `strata-fourgbvram-windows-x64-b4675fdfdee52bcc.zip`
   - `SHA256SUMS-windows.txt`
