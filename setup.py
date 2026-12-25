@@ -1335,6 +1335,12 @@ FOURGBVRAM_PREBUILT_URL = os.environ.get("STRATA_FOURGBVRAM_PREBUILT_URL",
                                    "https://github.com/RandoTeam/4gbVramStrata/releases/latest/download/"))
 FOURGBVRAM_ASSET = ("strata-fourgbvram-windows-x64-{src}.zip" if WIN
                     else "strata-fourgbvram-linux-x64-{src}.tar.gz")
+# The ready-made Qwen4 q4_lite engine (tools/make_qwen4_release.py): named after source_hash(ENGINE_SOURCES), so a
+# checkout finds the build of its own source or falls back to local compilation.  STRATA_QWEN4_PREBUILT_URL overrides.
+QWEN4_PREBUILT_URL = os.environ.get("STRATA_QWEN4_PREBUILT_URL", FOURGBVRAM_PREBUILT_URL)
+QWEN4_ASSET = ("strata-qwen4-windows-x64-{src}.zip" if WIN
+               else "strata-qwen4-linux-x64-{src}.tar.gz")
+ENGINE_QWEN4_DIR = "engine-qwen4"
 # A model of strata-fourgbvram that reads pictures has its image encoder on the GPU from this much VRAM (GiB), and on the
 # CPU below it: the encoder holds 1.6 to 2.4 GB there, which a smaller card needs for the model
 FOURGBVRAM_VISION_GPU_GB = 15.5
@@ -7427,30 +7433,136 @@ def build_engine_fourgbvram(gpu, yes, llama, vision="none", toolkit=13, portable
     return eng
 
 
+def qwen4_asset() -> str:
+    """The ready-made Qwen4 q4_lite engine's asset for this checkout."""
+    return QWEN4_ASSET.format(src=source_hash(ENGINE_SOURCES))
+
+
+def qwen4_will_not_start(folder: Path) -> str:
+    """Return "" when the ready-made Qwen4 q4_lite engine in `folder` starts and reports `q4_lite` with pip's CUDA 13
+    libraries, else what failed.  `--geometry` exits before touching any GPU."""
+    env = dict(os.environ)
+    if WIN:
+        env["PATH"] = os.pathsep.join([*cuda_lib_dirs(13), env.get("PATH", "")]).rstrip(os.pathsep)
+    else:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join([*cuda_lib_dirs(13), env.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
+    try:
+        r = subprocess.run([str(folder / EXE), "--geometry"], capture_output=True, text=True, errors="replace",
+                           env=env, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"{EXE}: {e}"
+    lines = [line.strip() for line in (r.stdout or "").splitlines() if line.strip()]
+    if r.returncode != 0 or "q4_lite" not in lines:
+        detail = " ".join((r.stderr or r.stdout or "").split())[-300:]
+        return detail or f"{EXE} ended with status {r.returncode}"
+    return ""
+
+
+def get_qwen4_prebuilt(gpu) -> bool:
+    """The ready-made Qwen4 q4_lite engine of this checkout's source in engine-qwen4/, with NVIDIA's CUDA 13 libraries
+    from pip: on Windows the release's zip, on x86-64 Linux its tarball.  False when the release has none for this
+    source or GPU, on another system, with a driver older than CUDA 13's, a CPU without AVX2, or a binary that does not
+    report `q4_lite`.  An engine already there for this source and GPU is kept, unless it was compiled with CUDA 12."""
+    eng = ROOT / ENGINE_QWEN4_DIR
+    stamp = eng / "BUILD.json"
+    meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
+    src = source_hash(ENGINE_SOURCES)
+    raw_archs = gpu.get("archs") or ([gpu["arch"]] if "arch" in gpu else [])
+    if not raw_archs:
+        return False
+    cards = {int(x) for x in raw_archs}
+    if (eng / EXE).exists() and meta.get("geometry") == "q4_lite" and meta.get("src") == src \
+            and cards <= {int(x) for x in meta.get("archs", [])} and int(meta.get("toolkit", 13)) == 13:
+        return True
+    linux_x64 = sys.platform.startswith("linux") and not is_arm64()
+    if not (WIN or linux_x64) or not QWEN4_PREBUILT_URL or driver_major(gpu) < MIN_DRIVER or cpu_floor(cpu_info()[1]):
+        return False
+    base = QWEN4_PREBUILT_URL if QWEN4_PREBUILT_URL.endswith(("/", "\\")) else QWEN4_PREBUILT_URL + "/"
+    asset = qwen4_asset()
+    try:
+        if is_local(base):
+            if not Path(base[7:] if base.lower().startswith("file://") else base, asset).exists():
+                raise FileNotFoundError(f"no {asset} in {base}")
+        else:
+            req = urllib.request.Request(base + asset, method="HEAD", headers={"User-Agent": "strata-setup"})
+            urllib.request.urlopen(req, timeout=60).close()
+    except OSError as e:
+        say(f"  No ready-made Qwen4 q4_lite engine for this checkout ({e})")
+        return False
+    eng.mkdir(exist_ok=True)
+    z = eng / asset
+    say("  Downloading the ready-made Qwen4 q4_lite engine ...")
+    download(base + asset, z, "Qwen4 q4_lite engine")
+    try:
+        verify_engine_archive(z, asset, base)
+    except UnverifiedEngine as e:
+        warn(f"the ready-made Qwen4 q4_lite engine is not installed ({e})")
+        return False
+    tmp = eng / "_unpack"
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        if WIN:
+            with zipfile.ZipFile(z) as f:
+                f.extractall(tmp)
+        else:
+            import tarfile
+            with tarfile.open(z) as f:
+                f.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    finally:
+        drop_archive(z)
+    new = json.loads((tmp / "BUILD.json").read_text(encoding="utf-8"))
+    archs = {int(x) for x in new.get("archs", [])}
+    if new.get("geometry") != "q4_lite" or new.get("src") != src or not cards <= archs:
+        warn(f"the ready-made Qwen4 q4_lite engine is built for {', '.join(f'sm_{x}' for x in sorted(archs))}, not for "
+             f"{', '.join(f'sm_{x}' for x in sorted(cards - archs)) or 'this source'}")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+    pip_cuda_libs(13)
+    why = qwen4_will_not_start(tmp)
+    if why:
+        warn(f"the ready-made Qwen4 q4_lite engine does not start here ({why}): it is compiled here instead")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+    # preserve any existing vision encoder metadata already in engine-qwen4/
+    if meta.get("vision") and meta.get("vision") != "none" and (eng / VEXE).exists():
+        new["vision"] = meta.get("vision")
+        new["vision_src"] = meta.get("vision_src")
+        (tmp / "BUILD.json").write_text(json.dumps(new, indent=1), encoding="utf-8")
+    for p in tmp.iterdir():
+        p.replace(eng / p.name)
+    shutil.rmtree(tmp, ignore_errors=True)
+    ok(f"ready-made Qwen4 q4_lite engine for {', '.join(f'sm_{x}' for x in sorted(archs))} (CUDA {new.get('cuda', '?')})")
+    return True
+
+
 def build_qwen4_engine(gpu, cuda_tk, yes, portable=False, vision="none") -> tuple[Path, list[str]]:
     """Compile the q4_lite shape of `strata` into engine-qwen4/ (the default `strata` and `strata-fourgbvram` must not be
     reconfigured).  The output is the `strata` executable, and its BUILD.json records the geometry, the CUDA libraries
     beside it and the image encoder (vision="gpu": with CUDA, "cpu": without, "none": leave what is there).  Compiled
     again only when the source, the card generations or the encoder's source changed."""
-    eng = ROOT / "engine-qwen4"
+    eng = ROOT / ENGINE_QWEN4_DIR
     eng.mkdir(exist_ok=True)
     stamp = eng / "BUILD.json"
     meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
     src = source_hash(ENGINE_SOURCES)
     archs = sorted({int(x) for x in gpu.get("archs", [gpu["arch"]])})
     built = {int(x) for x in meta.get("archs", [])}
-    engine_ok = (eng / EXE).exists() and meta.get("geometry") == "q4_lite" and meta.get("src") == src and \
-        set(archs) <= built and bool(meta.get("portable")) == bool(portable)
+    release = meta.get("source") == "release"
+    same = int(meta.get("toolkit", 13)) == int(cuda_tk)
+    portable_same = release or bool(meta.get("portable")) == bool(portable)
+    engine_ok = (eng / EXE).exists() and same and meta.get("geometry") == "q4_lite" and meta.get("src") == src and \
+        set(archs) <= built and portable_same
     vsrc = source_hash(VISION_SOURCES) if vision != "none" else None
     if vision == "none":                              # never delete an encoder already there
         vision_ok = True
     else:
         vision_ok = (eng / VEXE).exists() and meta.get("vision") == vision and meta.get("vision_src") == vsrc and \
-            bool(meta.get("portable")) == bool(portable) and (vision == "cpu" or set(archs) <= built)
+            portable_same and (vision == "cpu" or (same and set(archs) <= built))
     if engine_ok and vision_ok:
-        ok("the Qwen4 q4_lite engine is already built for this PC" +
+        ok(f"the Qwen4 q4_lite engine is already {'downloaded' if release else 'built'} for this PC" +
            (", with its image encoder" if vision != "none" else ""))
-        return eng / EXE, list(meta.get("cuda_dirs", []))
+        dirs = list(meta.get("cuda_dirs", [])) or (cuda_lib_dirs(int(cuda_tk)) if release else [])
+        return eng / EXE, dirs
     nvcc, vcvars = (None, None)
     if not engine_ok or vision == "gpu":              # a CPU encoder needs no CUDA toolkit
         nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": cuda_tk}, yes)
@@ -7517,6 +7629,8 @@ def update_qwen4_engine(cfg: dict, yes=False, cfg_path: Path | None = None) -> N
         if g is None:
             raise RuntimeError("no NVIDIA GPU found")
         toolkit = int(meta.get("toolkit") or config_toolkit(cfg) or 13)
+        if toolkit != 12:
+            get_qwen4_prebuilt(g)
         exe, dirs = build_qwen4_engine(g, toolkit, yes, bool(WIN and meta.get("portable")), cfg_vision)
         cfg["exe"], cfg["lib_dirs"] = str(exe), dirs
         if cfg_path is not None:
@@ -8753,6 +8867,8 @@ def install_qwen4(a, family, gpu, hip, cuda_tk, multi, ram, data, elsewhere, por
 
     step(4, "the Qwen4 q4_lite engine")
     llama = get_llama_cpp()
+    if not getattr(a, "build", False) and int(cuda_tk) != 12:
+        get_qwen4_prebuilt(gpu)
     exe, lib_dirs = build_qwen4_engine(gpu, cuda_tk, a.yes,
                                        bool(WIN and getattr(a, "max_compatibility", False)), vision)
     ok(f"engine: {exe}")

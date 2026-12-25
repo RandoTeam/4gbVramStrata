@@ -1,8 +1,8 @@
 # Automated release builder for Windows x86-64 (CUDA 13.0.2, portable AVX2, sm_75;80;86;89;120).
 #
-# Uses GitHub's windows-2022 runner with Jimver/cuda-toolkit + ilammy/msvc-dev-cmd + ccache so Windows release assets
-# (both `strata-fourgbvram-windows-x64-<src>.zip` for START-HERE.bat auto-download and `4gbVramStrata-v<ver>-windows-x64.zip`)
-# are built and uploaded from CI without needing a local Windows PC.
+# Uses GitHub's windows-2022 runners with Jimver/cuda-toolkit + ilammy/msvc-dev-cmd + ccache so Windows release assets
+# (`strata-fourgbvram-windows-x64-<src>.zip`, `strata-qwen4-windows-x64-<src>.zip`, and
+# `4gbVramStrata-v<ver>-windows-x64.zip`) are built in parallel and uploaded from CI without needing a local Windows PC.
 name: Build Windows x64 CUDA 13 Release
 
 on:
@@ -18,12 +18,21 @@ on:
         description: 'Optional tag or branch to build; defaults to release_tag, then the run ref'
         required: false
         default: ''
+      build_target:
+        description: 'Which Windows assets to build (all, fourgbvram, or qwen4)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - fourgbvram
+          - qwen4
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-windows-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+  group: release-windows-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}-${{ inputs.build_target || 'all' }}
   cancel-in-progress: false
 
 env:
@@ -35,11 +44,10 @@ env:
 
 jobs:
   build-windows-cuda13:
-    name: Windows x64 CUDA 13.0 (sm_75, sm_80, sm_86, sm_89, sm_120)
+    name: Windows x64 CUDA 13.0 fourgbvram (sm_75, 80, 86, 89, 120)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_target != 'qwen4' }}
     runs-on: windows-2022
     timeout-minutes: 330
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -71,7 +79,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: hendrikmuhs/ccache-action@v1.2.24
+      - uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           key: windows-cuda13-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: windows-cuda13-
@@ -112,44 +120,10 @@ jobs:
       - name: Pre-flight unpack llama.cpp vision source
         run: python -c "import setup; p = setup.get_llama_cpp(vision=True); print('vision llama.cpp:', p)"
 
-      - name: Compile the Qwen4 q4_lite engine on Windows (sm_86)
-        shell: bash
-        run: |
-          cmake -S . -B dist/build-qwen4 -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DSTRATA_ENABLE_CUDA=ON \
-            -DSTRATA_BUILD_POLY=OFF \
-            -DSTRATA_BUILD_TESTS=OFF \
-            -DSTRATA_GEOMETRY=q4_lite \
-            -DCMAKE_CUDA_ARCHITECTURES=86-real \
-            -DSTRATA_Q6K_EXPERTS=ON \
-            -DSTRATA_NATIVE_EXPERTS=ON \
-            -DSTRATA_OWN_CPU_QUANT=ON
-          cmake --build dist/build-qwen4 --target strata --parallel 4
-          # The build is proven by the executable it produced.  `--geometry` answers before any GPU is touched
-          # (src/program/generate.cpp:3719), so it is safe on a runner with no card.  Run 47555031185 failed here
-          # with exit 127 and no output: the loader could not find CUDA 13's runtime DLLs, which live in bin/x64,
-          # while the toolkit action only puts bin/ on PATH.  The step above fixes that.  Run 47568209645 then
-          # reached the probe but printed an advisory about the parent's disk priority before the geometry line,
-          # so require `q4_lite` as a line of the output rather than the whole output.  Strip the CR defensively
-          # (MSVC text-mode stdout is CRLF), keep the exit status, and print everything so a future failure names
-          # itself instead of costing another build.
-          set +e
-          geo="$(dist/build-qwen4/strata.exe --geometry 2>&1)"
-          rc=$?
-          set -e
-          geo="${geo//$'\r'/}"
-          echo "geometry probe: exit=$rc output=[$geo]"
-          if [ "$rc" -ne 0 ]; then echo "::error::the q4_lite engine could not report its geometry (exit $rc): [$geo]"; exit 1; fi
-          if ! printf '%s\n' "$geo" | grep -qx 'q4_lite'; then
-            echo "::error::expected a q4_lite line in the geometry output, got [$geo]"
-            exit 1
-          fi
-
       - name: Build portable CUDA 13 engine zip (make_fourgbvram_release.py)
         run: python tools/make_fourgbvram_release.py dist
 
-      - name: Package Windows installer zip and SHA256SUMS
+      - name: Package Windows installer zip and verify PE32+ binaries
         shell: bash
         run: |
           python - <<'PY'
@@ -205,17 +179,178 @@ jobs:
               h = hashlib.sha256(asset.read_bytes()).hexdigest()
               lines.append(f"{h}  {asset.name}")
               print(f"{asset.name}: {asset.stat().st_size:,} bytes, sha256 {h}")
-          (dist / "SHA256SUMS-windows.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          (dist / "SHA256SUMS-windows-fourgbvram.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 
-      - name: Upload Windows release artifacts
+      - name: Upload fourgbvram Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x64-cuda13-release
+          name: windows-x64-cuda13-fourgbvram
           path: |
             dist/4gbVramStrata-v*-windows-x64.zip
             dist/strata-fourgbvram-windows-x64-*.zip
-            dist/SHA256SUMS-windows.txt
+            dist/SHA256SUMS-windows-fourgbvram.txt
+
+  build-windows-qwen4-cuda13:
+    name: Windows x64 CUDA 13.0 q4_lite (sm_75, 80, 86, 89, 120)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_target != 'fourgbvram' }}
+    runs-on: windows-2022
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref != '' && inputs.source_ref || (env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.ref) }}
+          fetch-depth: 1
+
+      - name: Record source commit
+        shell: bash
+        run: |
+          echo "source ref: ${{ inputs.source_ref || '(default)' }}"
+          echo "destination release: ${TAG:-<none>}"
+          git rev-parse HEAD
+          git log -1 --format='%H %s'
+
+      - name: Install CUDA Toolkit 13.0.2
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: ${{ env.CUDA_VERSION }}
+          method: network
+          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "cublas", "cublas_dev", "nvrtc_dev", "nvml_dev", "visual_studio_integration"]'
+          use-github-cache: true
+
+      - name: MSVC x64 environment
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - uses: hendrikmuhs/ccache-action@v1.2.28
+        with:
+          key: windows-qwen4-cuda13-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: windows-qwen4-cuda13-
+          max-size: 4G
+
+      - name: Install Python build tools
+        run: python -m pip install --quiet cmake ninja jinja2 regex numpy
+
+      - name: Put the CUDA 13 x64 runtime on PATH and check its DLLs
+        shell: pwsh
+        run: |
+          $cuda_bin = Join-Path $env:CUDA_PATH "bin\x64"
+          if (-not (Test-Path $cuda_bin)) { throw "CUDA 13 x64 runtime directory not found: $cuda_bin" }
+          $cuda_bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          foreach ($dll in "cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll") {
+            $path = Join-Path $cuda_bin $dll
+            if (-not (Test-Path $path)) { throw "missing $dll at $path" }
+          }
+
+      - name: Build portable Qwen4 q4_lite CUDA 13 engine zip (make_qwen4_release.py)
+        run: python tools/make_qwen4_release.py dist
+
+      - name: Verify Qwen4 q4_lite zip, PE32+ binary, and --geometry probe
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, shutil, struct, subprocess, zipfile
+          from pathlib import Path
+          import setup
+
+          root = Path(".").resolve()
+          dist = root / "dist"
+          q4_zips = sorted(dist.glob("strata-qwen4-windows-x64-*.zip"))
+          assert len(q4_zips) == 1, q4_zips
+          eng_dir = root / "engine-qwen4"
+          shutil.rmtree(eng_dir, ignore_errors=True)
+          eng_dir.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(q4_zips[0]) as zf:
+              zf.extractall(eng_dir)
+
+          meta = json.loads((eng_dir / "BUILD.json").read_text(encoding="utf-8"))
+          assert meta["version"] == setup.source_version(), meta
+          assert meta["geometry"] == "q4_lite", meta
+          assert meta["archs"] == [75, 80, 86, 89, 120], meta
+          assert meta["src"] == setup.source_hash(setup.ENGINE_SOURCES), meta
+          assert meta["portable"] is True, meta
+          print("BUILD.json verified:", meta)
+
+          exe = eng_dir / "strata.exe"
+          assert exe.is_file(), f"missing {exe}"
+          size = exe.stat().st_size
+          assert size > 1_000_000, f"strata.exe unexpectedly small: {size} bytes"
+          with exe.open("rb") as f:
+              head = f.read(65536)
+          assert head[:2] == b"MZ", "strata.exe: missing MZ magic"
+          pe_off = struct.unpack_from("<I", head, 0x3C)[0]
+          sig, machine = struct.unpack_from("<4sH", head, pe_off)
+          assert sig == b"PE\x00\x00" and machine == 0x8664, f"strata.exe: bad PE header ({sig!r}, {machine:#x})"
+          opt_magic = struct.unpack_from("<H", head, pe_off + 24)[0]
+          assert opt_magic == 0x20B, f"strata.exe: expected PE32+ (0x20b), got {opt_magic:#x}"
+          print(f"PE32+ x64 verified: strata.exe ({size:,} bytes)")
+
+          dumpbin = shutil.which("dumpbin")
+          if dumpbin:
+              deps = subprocess.check_output([dumpbin, "/nologo", "/dependents", str(exe)], text=True)
+              print(f"=== strata.exe dependents ===\n{deps.strip()}")
+              assert "cublas64_13.dll" in deps.lower(), "cublas64_13.dll missing in strata.exe dependents"
+
+          # `--geometry` exits before touching any GPU (src/program/generate.cpp), so it is safe on a GPU-less runner.
+          proc = subprocess.run([str(exe), "--geometry"], capture_output=True, text=True, errors="replace", timeout=60)
+          out = (proc.stdout or "") + (proc.stderr or "")
+          lines = [line.strip() for line in out.replace("\r", "").splitlines() if line.strip()]
+          print(f"geometry probe: exit={proc.returncode} lines={lines}")
+          assert proc.returncode == 0 and "q4_lite" in lines, f"expected q4_lite, got rc={proc.returncode} out={out!r}"
+
+          h = hashlib.sha256(q4_zips[0].read_bytes()).hexdigest()
+          (dist / "SHA256SUMS-windows-qwen4.txt").write_text(f"{h}  {q4_zips[0].name}\n", encoding="utf-8")
+          print(f"{q4_zips[0].name}: {q4_zips[0].stat().st_size:,} bytes, sha256 {h}")
+          PY
+
+      - name: Upload Qwen4 q4_lite Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-cuda13-qwen4
+          path: |
+            dist/strata-qwen4-windows-x64-*.zip
+            dist/SHA256SUMS-windows-qwen4.txt
+
+  publish-windows-release:
+    name: Assemble Windows x64 CUDA 13 Release
+    needs: [build-windows-cuda13, build-windows-qwen4-cuda13]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS-windows.txt
+        shell: bash
+        run: |
+          set -eu
+          rm -f dist/SHA256SUMS-windows.txt
+          if [ -f dist/SHA256SUMS-windows-fourgbvram.txt ] && [ -f dist/SHA256SUMS-windows-qwen4.txt ]; then
+            cat dist/SHA256SUMS-windows-fourgbvram.txt dist/SHA256SUMS-windows-qwen4.txt > dist/SHA256SUMS-windows.txt
+            rm -f dist/SHA256SUMS-windows-fourgbvram.txt dist/SHA256SUMS-windows-qwen4.txt
+            cat dist/SHA256SUMS-windows.txt
+          else
+            # Partial single-target dispatch: keep the scoped checksum file so a tagged upload never clobbers
+            # the combined SHA256SUMS-windows.txt from a full release build.
+            cat dist/SHA256SUMS-windows-*.txt
+          fi
+          ls -lh dist/
+
+      - name: Upload combined Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-cuda13-release
+          path: dist/*
 
       - name: Upload assets to GitHub release (if tagged)
         if: ${{ env.TAG != '' }}
@@ -223,4 +358,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          gh release upload "$TAG" dist/4gbVramStrata-v*-windows-x64.zip dist/strata-fourgbvram-windows-x64-*.zip dist/SHA256SUMS-windows.txt --clobber
+          set -eu
+          shopt -s nullglob
+          assets=(dist/*.zip dist/SHA256SUMS-windows*.txt)
+          gh release upload "$TAG" "${assets[@]}" --clobber
