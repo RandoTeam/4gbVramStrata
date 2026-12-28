@@ -2296,7 +2296,7 @@ class StrataEngine:
         try:
             self.proc.stdin.write(f"{head} {','.join(str(int(t)) for t in ids)}\n")
             self.proc.stdin.flush()
-        except OSError:                                  # the pipe is gone: the engine died (not the client)
+        except (OSError, AttributeError):                # the pipe is gone (or a restart's close() took the process):
             raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
         done = False
         # #481: how long the engine may stay silent from here.  Until the first line: the request's first prompt
@@ -2411,7 +2411,7 @@ class StrataEngine:
                     try:
                         self.proc.stdin.write("STOP\n")
                         self.proc.stdin.flush()
-                    except OSError:
+                    except (OSError, AttributeError):
                         pass
                 # #481: never an untimed wait here - it holds the request FIFO, and an engine that lost step never
                 # answers.  An engine that honours STOP gets the current allowance in all (a STOP during a prompt
@@ -2537,7 +2537,7 @@ class StrataEngine:
         try:
             self.proc.stdin.write(f"{send} {path}\n")
             self.proc.stdin.flush()
-        except OSError:
+        except (OSError, AttributeError):
             raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
         silence = float(self.silence_s or 0)
         heard = time.monotonic()
@@ -3005,6 +3005,9 @@ class Vision:
                 except RuntimeError as e:                 # silent for VISION_ENCODE_S: the encoder was ended (#1317)
                     self.stopped = True                   # alive() is False, so the next request starts it again
                     raise ValueError(str(e)) from None
+            except (OSError, AttributeError):              # the encoder's handle is gone (an idle elastic stop took it,
+                self.stopped = True                       # or a restart's close() did): a 503, the next request restarts it
+                raise EngineDied("the vision encoder stopped unexpectedly") from None
             finally:                                                   # #352: also when the encoder's pipe is gone
                 img.unlink(missing_ok=True)
             if not line.startswith("OK"):
@@ -3047,6 +3050,9 @@ class Vision:
                 except RuntimeError as e:
                     self.stopped = True
                     raise ValueError(str(e)) from None
+            except (OSError, AttributeError):
+                self.stopped = True
+                raise EngineDied("the vision encoder stopped unexpectedly") from None
             finally:
                 vid.unlink(missing_ok=True)
             fields = line.split()
@@ -5749,8 +5755,8 @@ class Service:
                             src = fetched[item["source"]] = Vision.download(src)   # outside the FIFO, as in prepare()
                         with self._turn(cancel):  # the encoder takes its turn with the requests (see below)
                             self.vision.encode(src)
-                    except (ValueError, OSError) as e:
-                        why = str(e)
+                    except (ValueError, OSError, EngineDied) as e:   # a stopped encoder (an idle elastic stop) leaves
+                        why = str(e)                                 # the picture out instead of failing the request
                 if why is not None:
                     print(f"[strata] a picture a tool returned was left out of the prompt: {why}", flush=True)
                     content[n] = {"type": "text", "text": f"[image omitted: {why}]"}

@@ -1396,6 +1396,9 @@ class OutputParser:
         self.rescued = 0             # calls delivered from the reasoning
         self.refused = 0             # declared calls kept as reasoning text (quoted, or the turn was cut)
         self.fence, self.line, self.ticks = "", "", 0
+        # a fence the reasoning left open is inherited by the answer: it still pairs with a closing fence there,
+        # but it never makes the answer's own text code (#1058 protects fences the answer opens itself)
+        self.fence_inh = ""
         # recover (opt-in, the config's "tool_call_recovery"): a declared tool's call written next to the template's
         # form is the call - `<parameter=NAME>` as the opener, JSON inside <tool_call>, a bare <function=NAME> at the
         # start of a line outside code, or a second call in the same <tool_call> (which otherwise merges into one).
@@ -1406,10 +1409,10 @@ class OutputParser:
 
     def _ok_at(self, p: int) -> bool:
         """self.buf[p] would open a call: at the start of a line, outside a code fence and inline code."""
-        snap = (self.fence, self.line, self.ticks)
+        snap = (self.fence, self.line, self.ticks, self.fence_inh)
         self._track(self.buf[:p])
         ok = self._opener_ok()
-        self.fence, self.line, self.ticks = snap
+        self.fence, self.line, self.ticks, self.fence_inh = snap
         return ok
 
     def _follower(self, after: str) -> str:
@@ -1494,6 +1497,7 @@ class OutputParser:
                 if self.fence:
                     if s.startswith(self.fence * 3):
                         self.fence = ""
+                        self.fence_inh = ""
                 elif s[:3] in ("```", "~~~") and (s[0] * 3) not in s[3:]:
                     self.fence = s[0]
                 elif not s:
@@ -1508,11 +1512,18 @@ class OutputParser:
     def _opener_ok(self) -> bool:
         """The reasoning text so far puts a `<tool_call>` at the start of a line, outside a code fence and outside
         inline code."""
-        return not self.fence and not self.line.strip() and self.ticks % 2 == 0
+        return not self._fence_own() and not self.line.strip() and self.ticks % 2 == 0
+
+    def _fence_own(self) -> bool:
+        """A code fence the answer itself opened: an inherited one (still open across </think>) is not.
+        Without this, a budget close (#123) or an abandoned fence in the reasoning swallows the answer's
+        first real call: its opener would read as a quote (#1058), go out as content text, and the turn
+        would end without the call."""
+        return bool(self.fence) and self.fence != self.fence_inh
 
     def _in_code(self) -> bool:
         """The text so far leaves the next character inside a code fence or inline code."""
-        return bool(self.fence) or (self.ticks + self.line.count("`")) % 2 == 1
+        return self._fence_own() or (self.ticks + self.line.count("`")) % 2 == 1
 
     def _quoted_think_end(self, i: int) -> bool | None:
         """#537: the `</think>` at self.buf[i] is the model quoting the tag while it thinks, not the end of the
@@ -1781,10 +1792,12 @@ class OutputParser:
                 self.buf = self.buf[i + len(self.think_end):]
                 self.state, self.lead = "content", True
                 self.line, self.ticks = "", 0     # the answer's own text starts here (keep open fence across </think>)
+                self.fence_inh = self.fence       # inherited: pairs with a close in the answer, blocks nothing
             elif self.state == "content":
                 if self.opening:                                # the model's own opening of its reasoning
                     if self.buf.startswith(self.think_open):
                         self.buf, self.state, self.opening = self.buf[len(self.think_open):], "reasoning", False
+                        self.fence_inh = ""
                         continue
                     if self.call_format == "gemma" and self.buf.startswith(GEMMA_THOUGHT_PREFIX):
                         rest = self.buf[len(GEMMA_THOUGHT_PREFIX):]
@@ -1800,6 +1813,7 @@ class OutputParser:
                             self.buf, self.opening, self.lead = rest, False, True
                             continue
                         self.buf, self.state, self.opening = rest, "reasoning", False
+                        self.fence_inh = ""
                         continue
                     if self.think_open.startswith(self.buf):
                         return out
@@ -1855,10 +1869,10 @@ class OutputParser:
                     continue
                 # #1058: an opener inside a code fence or inline code is text (a quoted example), never a call.  The
                 # text before it decides, so streamed and whole outputs agree.  Mid-sentence openers still count.
-                snap = (self.fence, self.line, self.ticks)
+                snap = (self.fence, self.line, self.ticks, self.fence_inh)
                 self._track(self.buf[:i])
                 in_code = self._in_code()
-                self.fence, self.line, self.ticks = snap
+                self.fence, self.line, self.ticks, self.fence_inh = snap
                 if in_code:
                     out.append(Event("content", self._track(self.buf[:i + len(CALL_START)])))
                     self.buf = self.buf[i + len(CALL_START):]
