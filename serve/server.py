@@ -1172,24 +1172,49 @@ class StrataEngine:
         for q in slot_q:
             q.put(None)
 
-    def death_note(self) -> str:
-        """Why the engine most likely ended, from the end of its log: its own watchdog (issue #29), else RAM."""
-        if getattr(self, "silent_note", None):          # #481: the server ended it, not the OS or the engine itself
-            return self.silent_note
-        tail = wide = ""
+    def self_stop_line(self) -> str:
+        """The engine's own line when it ended on purpose - a stall its watchdog caught (issue #29): "" when it did
+        not.  #1705: STRATA_VERIFY_TRACE dumps are ~30 KB and push the watchdog's line out of a 4 KB tail, so the whole
+        read is scanned rather than the tail alone."""
         try:
             with open(self.log_path, "rb") as f:
                 f.seek(0, 2)
                 f.seek(max(0, f.tell() - 262144))
                 wide = f.read().decode("utf-8", "replace")
-            tail = wide[-4096:]
         except (OSError, TypeError):
-            pass
-        # #1705: STRATA_VERIFY_TRACE dumps are ~30 KB and push the watchdog's line out of a 4 KB tail
+            return ""
         for line in reversed(wide.splitlines()):
             if "issue #29" in line:
-                return ("The engine stopped itself because it had stopped making progress - a hang it caught. Its log "
-                        "line: " + line.strip() + " - please report it at github.com/RandoTeam/4gbVramStrata/issues.")
+                return line.strip()
+        return ""
+
+    def death_words(self) -> str:
+        """What a client is told when the engine is gone.  A stall the engine caught (#29) is a stop it chose, not a
+        crash: calling it unexpected sends the client looking for one that never happened.  Every other case keeps the
+        wording it had."""
+        rc = self.exit_code()
+        stopped = self.self_stop_line()
+        if stopped:
+            return (f"the engine stopped itself because it had stopped making progress (exit code {rc}); "
+                    f"its log line: {stopped}")
+        return f"the engine stopped unexpectedly (exit code {rc})"
+
+    def death_note(self) -> str:
+        """Why the engine most likely ended, from the end of its log: its own watchdog (issue #29), else RAM."""
+        if getattr(self, "silent_note", None):          # #481: the server ended it, not the OS or the engine itself
+            return self.silent_note
+        stopped = self.self_stop_line()
+        if stopped:
+            return ("The engine stopped itself because it had stopped making progress - a hang it caught. Its log "
+                    "line: " + stopped + " - please report it at github.com/RandoTeam/4gbVramStrata/issues.")
+        tail = ""
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 262144))
+                tail = f.read().decode("utf-8", "replace")[-4096:]
+        except (OSError, TypeError):
+            pass
         proc = self.proc                                 # None while a restart has not started the next one yet
         rc = proc.poll() if proc is not None else None
         # Linux ends a program short of RAM with SIGKILL; any other signal is a crash or another program's doing
@@ -1544,7 +1569,7 @@ class StrataEngine:
                 self.proc.stdin.write(text + "\n")
                 self.proc.stdin.flush()
         except (OSError, AttributeError):                # the pipe is gone (or a restart's close() took the process):
-            raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
+            raise EngineDied(self.death_words()) from None
 
     def _control(self, cancel, on_token, stop_when=None, on_quiet=None, want_lp=False):
         """Reads the control lines of the request on them (GEN / BGEN), yielding None heartbeats.  Calls on_token(id)
@@ -1574,7 +1599,7 @@ class StrataEngine:
                 continue
             beat = time.monotonic()
             if line is None:
-                raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
+                raise EngineDied(self.death_words())
             if not line.startswith(("PP ", "INFO")):
                 btrace("ctl<", self._ctl_mode, line.strip()[:60])
             if line.startswith("T "):
@@ -2109,7 +2134,7 @@ class StrataEngine:
                         continue
                     if line is None:
                         phase = "none"
-                        raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
+                        raise EngineDied(self.death_words())
                     if line.startswith("BT "):
                         t = int(line.split()[2])
                         out.append(t)
@@ -2297,7 +2322,7 @@ class StrataEngine:
             self.proc.stdin.write(f"{head} {','.join(str(int(t)) for t in ids)}\n")
             self.proc.stdin.flush()
         except (OSError, AttributeError):                # the pipe is gone (or a restart's close() took the process):
-            raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
+            raise EngineDied(self.death_words()) from None
         done = False
         # #481: how long the engine may stay silent from here.  Until the first line: the request's first prompt
         # chunk at the slowest prompt reading on top of silence_s; a PP line resets it to its own chunk's time.
@@ -2343,7 +2368,7 @@ class StrataEngine:
                     continue
                 if line is None:
                     done = True
-                    raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
+                    raise EngineDied(self.death_words())
                 heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                 beat = heard
                 if stall_state:
@@ -2538,7 +2563,7 @@ class StrataEngine:
             self.proc.stdin.write(f"{send} {path}\n")
             self.proc.stdin.flush()
         except (OSError, AttributeError):
-            raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
+            raise EngineDied(self.death_words()) from None
         silence = float(self.silence_s or 0)
         heard = time.monotonic()
 
@@ -2570,7 +2595,7 @@ class StrataEngine:
                 raise self._silent(f"the engine said nothing for {limit:.0f} s during a session {action}"
                                    + (f" (in a blocking step allowed {allow:.0f} s)" if allow > silence else "")) from None
             if line is None:
-                raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
+                raise EngineDied(self.death_words())
             f = line.split()
             head = f[0] if f else ""
             if head == "SESSION":                          # a large file moving: progress, and a heartbeat
@@ -5100,6 +5125,28 @@ class Service:
                 return False
             yield "ping", None
 
+    def _load_gate(self):
+        """Start the engine with keep-alives while it does.  #1619 covers the wait for the turn, not this one: after a
+        death the engine takes a minute or two to come back, and a client waiting for its first payload reads that
+        silence as a dead connection.  The start runs on a thread (as a slow tool call does, below) so this generator
+        keeps yielding; whatever ensure_loaded() raised is raised here once it has finished."""
+        box = {}
+
+        def work():
+            try:
+                self.ensure_loaded()
+            except BaseException as e:
+                box["e"] = e
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        while worker.is_alive():
+            worker.join(QUEUE_BEAT_S)
+            if worker.is_alive():
+                yield "ping", None
+        if "e" in box:
+            raise box["e"]
+
     def vram_state(self) -> dict:
         """The queued and last-applied resize, for /v1/status."""
         with self.vram_cv:
@@ -6244,12 +6291,12 @@ class Service:
         with turn:
             try:
                 if not par:
-                    self.ensure_loaded()
+                    yield from self._load_gate()      # keep-alives while the engine comes back (#1619's gap)
                 elif not (self.loaded() and not self._vision_down() and
                           getattr(self.engine, "asleep", False) is not True and
                           not getattr(self, "external_sleep", False)):
                     with self.fifo:
-                        self.ensure_loaded()
+                        yield from self._load_gate()
             except BaseException:
                 with self.status_lock:
                     self.status["queued"] -= 1
@@ -6535,12 +6582,12 @@ class Service:
                     # loaded engine has nothing to start, so it does not wait for the fifo at all
                     try:
                         if not par:
-                            self.ensure_loaded()
+                            yield from self._load_gate()   # keep-alives while the engine comes back
                         elif not (self.loaded() and not self._vision_down() and
                                   getattr(self.engine, "asleep", False) is not True and
                                   not getattr(self, "external_sleep", False)):
                             with self.fifo:
-                                self.ensure_loaded()
+                                yield from self._load_gate()
                     except BaseException:
                         if par:
                             with self.status_lock:
